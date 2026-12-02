@@ -63,6 +63,7 @@ const emit = defineEmits<{
   'update:selectedIds': [ids: string[]];
   'busy-change': [busy: boolean];
   changed: [payload?: { deletedTagId?: string }];
+  'tags-loaded': [tags: Array<{ id: string; name: string }>];
 }>();
 const { t } = useI18n();
 const query = ref('');
@@ -95,6 +96,7 @@ async function load(reset = true) {
     if (version !== requestVersion) return;
     const rows = (res.data?.data || []).map((tag: Tag) => ({ ...tag, id: String(tag.id) }));
     tags.value = reset ? rows : [...tags.value, ...rows];
+    emit('tags-loaded', tags.value.map((t) => ({ id: t.id, name: t.name })));
     hasMore.value = tags.value.length < (res.data?.total || 0);
     page.value++;
   } catch (error) { if (version === requestVersion) reportError(error); }
@@ -123,6 +125,11 @@ async function createTag() {
   try {
     const res: any = await createKnowledgeBaseTag(props.kbId, { name });
     const tag = res.data || res;
+    const created = { id: String(tag.id), seq_id: tag.seq_id || 0, name: tag.name || name };
+    if (!tags.value.some((item) => item.id === created.id)) {
+      tags.value = [...tags.value, created];
+    }
+    emit('tags-loaded', tags.value.map((t) => ({ id: t.id, name: t.name })));
     emit('update:selectedIds', [...new Set([...props.selectedIds, String(tag.id)])]);
     emit('changed');
     query.value = '';

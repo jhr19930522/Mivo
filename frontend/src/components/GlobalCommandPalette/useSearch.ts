@@ -4,6 +4,7 @@ import { searchMessages, type MessageSearchGroupItem } from '@/api/chat-history'
 import { useOrganizationStore } from '@/stores/organization'
 import { useChatResourcesStore } from '@/stores/chatResources'
 import { useMenuStore } from '@/stores/menu'
+import { isWorkbenchOnlyMode } from '@/config/mivoMode'
 
 export interface CmdkKb {
   id: string
@@ -80,6 +81,7 @@ export function useCmdkSearch(options: {
   agentsEnabled?: () => boolean
 }) {
   const debounceMs = options.debounceMs ?? 350
+  const workbenchOnly = isWorkbenchOnlyMode()
   let disposed = false
   const isEnabled = () => options.enabled?.() !== false
   const query = ref('')
@@ -160,7 +162,7 @@ export function useCmdkSearch(options: {
   // Agents (own + shared). Lazily loaded & cached; no backend search endpoint
   // exists so we always filter client-side.
   const ensureAgents = async (): Promise<void> => {
-    if (disposed || options.agentsEnabled?.() === false) return
+    if (disposed || workbenchOnly || options.agentsEnabled?.() === false) return
     if (agentsLoaded.value) return
     if (agentsLoadingPromise) return agentsLoadingPromise
     agentsLoadingPromise = (async () => {
@@ -201,7 +203,7 @@ export function useCmdkSearch(options: {
   }
 
   const agentMatches = computed<CmdkAgent[]>(() => {
-    if (options.agentsEnabled?.() === false) return []
+    if (workbenchOnly || options.agentsEnabled?.() === false) return []
     const q = query.value.trim().toLowerCase()
     if (!q) return []
     return agents.value
@@ -226,6 +228,7 @@ export function useCmdkSearch(options: {
   })
 
   const sessionMatches = computed<CmdkSessionItem[]>(() => {
+    if (workbenchOnly) return []
     const q = query.value.trim().toLowerCase()
     if (!q) return []
     // If a session already appears in the message-content group, suppress it
@@ -297,7 +300,7 @@ export function useCmdkSearch(options: {
             })
         : Promise.resolve([])
 
-    const messagesPromise = scoped
+    const messagesPromise = scoped || workbenchOnly
       ? Promise.resolve({ items: [], total: 0 })
       : searchMessages({ query: q, mode: 'hybrid', limit: 30 })
           .then((res: any) => {

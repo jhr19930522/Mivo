@@ -55,6 +55,20 @@ export default {
     closeConfirmKeep: 'Keep uploading'
   },
   knowledgeBase: {
+    workbench: {
+      spacesHeading: 'Spaces',
+      createSpace: 'New Space',
+      emptySpaces: 'No spaces yet',
+      selectSpaceHint: 'Select or create a space to browse documents',
+      spaceTypePublicPlaza: 'Public Plaza',
+      spaceTypeDepartmentProject: 'Department & Project',
+      spaceTypePersonalVault: 'Personal Vault',
+      tagsHeading: 'Tags',
+      clearTagFilter: 'Clear',
+      collapseLeftPane: 'Collapse navigation',
+      expandLeftPane: 'Expand navigation',
+      closeReader: 'Close reading pane (Esc)'
+    },
     tagAddAction: 'Add tags',
     documentCount: '{count} document | {count} documents',
     filters: 'Filters',

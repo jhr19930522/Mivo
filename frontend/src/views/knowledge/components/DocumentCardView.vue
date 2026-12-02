@@ -46,6 +46,8 @@ const props = defineProps<{
   canDownload: boolean;
   canMutateKnowledge: boolean;
   traceAvailableById: Record<string, boolean>;
+  /** Optional optimistic tag save handler delegated from parent workbench. */
+  saveTags?: (knowledgeId: string, tagIds: string[], tags: Array<{ id: string; name: string; color?: string }>) => Promise<void> | void;
   /** Every folder of the knowledge base, for the "move to folder" picker. */
   folderOptions?: FolderOption[];
   /**
@@ -594,6 +596,7 @@ const handleAction = (action: 'download' | 'edit' | 'view-trace' | 'reparse' | '
         <KnowledgeTagPopover v-if="canEdit || item.tags?.length" class="card-tags-anchor"
           :kb-id="kbId" :knowledge-id="item.id" :tags="item.tags || []" :disabled="!canEdit"
           :visible="tagEditorId === item.id"
+          :save-tags="saveTags"
           @update:visible="(visible: boolean) => { if (visible) tagEditorId = item.id; else if (tagEditorId === item.id) tagEditorId = null }"
           @changed="emit('tags-changed', $event)">
           <div class="card-tags">

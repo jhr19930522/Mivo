@@ -51,7 +51,19 @@ import DocumentBatchBar from './components/DocumentBatchBar.vue';
 import AssistantActionsButton from '@/components/assistant/AssistantActionsButton.vue';
 import KbUploadSourceDropdown from './components/KbUploadSourceDropdown.vue';
 import KbFolderTree from './components/KbFolderTree.vue';
+import WorkbenchLeftPane from './components/WorkbenchLeftPane.vue';
 import BatchTagDialog from './components/BatchTagDialog.vue';
+import { isWorkbenchHiddenKbTab, isWorkbenchOnlyMode } from '../../config/mivoMode';
+import { pickDefaultSpaceId, type WorkbenchSpaceItem } from './workbenchSpaces';
+import { createWorkbenchDrawerScrollState, shouldCloseDrawerOnEscape } from './workbenchDrawer';
+import {
+  applyOptimisticDocumentTags,
+  applyOptimisticFolderRename,
+  applyOptimisticMoveToFolder,
+  cloneDocumentCards,
+  cloneFolderTree,
+  type OptimisticTag,
+} from './optimisticMutations';
 import type { KnowledgeProcessOverrides } from '@/types/knowledgeProcess';
 import { useUploadConfirmStore, type UploadConfirmResult } from '@/stores/uploadConfirm';
 import { useUploadTasksStore } from '@/stores/uploadTasks';
@@ -90,16 +102,22 @@ import { useAssistantPageContext } from '@/composables/useAssistantPageContext';
 import type { ParserEngineInfo } from '@/api/system';
 const route = useRoute();
 const { t } = useI18n();
+const workbenchOnly = isWorkbenchOnlyMode();
+const WORKBENCH_LAST_SPACE_KEY = 'mivo.workbench.lastSpaceId';
 const kbId = computed(() => (route.params as any).kbId as string || '');
 const kbInfo = ref<any>(null);
 const uploadSourceRef = ref<InstanceType<typeof KbUploadSourceDropdown> | null>(null);
 const kbLoading = ref(false);
+const kbListLoading = ref(false);
 const docListLoading = ref(true);
 const isFAQ = computed(() => (kbInfo.value?.type || '') === 'faq');
-const isWiki = computed(() => !!kbInfo.value?.indexing_strategy?.wiki_enabled);
+const isWiki = computed(() => !workbenchOnly && !!kbInfo.value?.indexing_strategy?.wiki_enabled);
 const validTabs = ['documents', 'wiki', 'graph', 'gallery'] as const
 type KbTab = typeof validTabs[number]
-const initTab = validTabs.includes(route.query.tab as any) ? (route.query.tab as KbTab) : 'documents'
+const rawInitTab = route.query.tab as string | undefined
+const initTab: KbTab = validTabs.includes(rawInitTab as any) && !isWorkbenchHiddenKbTab(rawInitTab, workbenchOnly)
+  ? (rawInitTab as KbTab)
+  : 'documents'
 const activeKbTab = ref<KbTab>(initTab);
 
 // Wiki 状态用于面包屑上的索引中指示。父组件自行拉取，避免依赖 WikiBrowser 挂载状态
@@ -377,7 +395,7 @@ const canDownloadKnowledge = computed(() => {
   return !permission || permission === 'owner' || permission === 'admin' || permission === 'editor';
 });
 
-const knowledgeList = ref<Array<{ id: string; name: string; type?: string }>>([]);
+const knowledgeList = ref<WorkbenchSpaceItem[]>([]);
 let { cardList, total, moreIndex, details, getKnowled, onVisibleChange: _onVisibleChange, getCardDetails, getfDetails } = useKnowledgeBase(kbId.value)
 
 const showKbDetailContextualGuide = computed(() => {
@@ -1030,47 +1048,149 @@ const folderOptions = computed(() => {
   return result;
 });
 
+let suppressNextFolderReload = false;
+
 const moveKnowledgeIntoFolder = async (ids: string[], folderPath: string) => {
-  if (!kbId.value || ids.length === 0) return;
+  const targetKbId = kbId.value;
+  if (!targetKbId || ids.length === 0) return;
+
+  const snapshotCards = cloneDocumentCards(cardList.value || []);
+  const snapshotTotal = total.value;
+  const snapshotTree = cloneFolderTree(folderTree.value);
+  const snapshotSelected = new Set(selectedIds.value);
+  const snapshotBatchMode = batchMode.value;
+
+  const optimistic = applyOptimisticMoveToFolder({
+    cards: cardList.value || [],
+    total: total.value,
+    folderTree: folderTree.value,
+    selectedFolderPath: selectedFolderPath.value,
+    isFiltering: isFiltering.value,
+    ids,
+    targetFolderPath: folderPath,
+  });
+  cardList.value = optimistic.cards;
+  total.value = optimistic.total;
+  folderTree.value = optimistic.folderTree;
+  clearSelection();
+  batchMode.value = false;
+
   try {
-    await moveKnowledgeToFolder(kbId.value, ids, folderPath);
+    const res: any = await moveKnowledgeToFolder(targetKbId, ids, folderPath);
+    if (res && res.success === false) {
+      throw new Error(res.message || t('knowledgeBase.moveToFolder.failed'));
+    }
     MessagePlugin.success(t('knowledgeBase.moveToFolder.success', { count: ids.length }));
-    clearSelection();
-    batchMode.value = false;
-    resetPage();
-    await loadKnowledgeFiles(kbId.value);
-    await loadFolderTree(kbId.value);
+    if (isCurrentKb(targetKbId)) {
+      resetPage();
+      await loadKnowledgeFiles(targetKbId);
+      await loadFolderTree(targetKbId);
+    }
   } catch (error: any) {
+    if (isCurrentKb(targetKbId)) {
+      cardList.value = snapshotCards;
+      total.value = snapshotTotal;
+      folderTree.value = snapshotTree;
+      selectedIds.value = snapshotSelected;
+      batchMode.value = snapshotBatchMode;
+    }
     MessagePlugin.error(error?.message || t('knowledgeBase.moveToFolder.failed'));
   }
 };
 
 const handleFolderRename = async ({ from, to }: { from: string; to: string }) => {
-  if (!kbId.value || !to || from === to) return;
+  const targetKbId = kbId.value;
+  if (!targetKbId || !to || from === to) return;
   if (!canMoveFolderTo(from, to)) {
     MessagePlugin.warning(t('knowledgeBase.folderTree.renameInvalid'));
     return;
   }
+
+  const snapshotCards = cloneDocumentCards(cardList.value || []);
+  const snapshotTree = cloneFolderTree(folderTree.value);
+  const snapshotSelectedPath = selectedFolderPath.value;
+
+  const optimistic = applyOptimisticFolderRename({
+    cards: cardList.value || [],
+    folderTree: folderTree.value,
+    selectedFolderPath: selectedFolderPath.value,
+    from,
+    to,
+  });
+  folderTree.value = optimistic.folderTree;
+  cardList.value = optimistic.cards;
+  if (optimistic.selectedFolderPath !== selectedFolderPath.value) {
+    suppressNextFolderReload = true;
+    selectedFolderPath.value = optimistic.selectedFolderPath;
+  }
+
   try {
-    const res: any = await renameKnowledgeFolder(kbId.value, from, to);
+    const res: any = await renameKnowledgeFolder(targetKbId, from, to);
     const movedCount = res?.data?.moved_count ?? 0;
-    if (movedCount === 0) {
-      MessagePlugin.warning(t('knowledgeBase.folderTree.renameFailed'));
-      await loadFolderTree(kbId.value);
-      return;
+    if ((res && res.success === false) || movedCount === 0) {
+      throw new Error(res?.message || t('knowledgeBase.folderTree.renameFailed'));
     }
     MessagePlugin.success(t('knowledgeBase.folderTree.renameSuccess'));
-    // Follow the folder to its new path so the user stays where they were.
-    if (selectedFolderPath.value === from) {
-      selectedFolderPath.value = to;
-    } else if (selectedFolderPath.value.startsWith(`${from}/`)) {
-      selectedFolderPath.value = to + selectedFolderPath.value.slice(from.length);
+    if (isCurrentKb(targetKbId)) {
+      resetPage();
+      await loadKnowledgeFiles(targetKbId);
+      await loadFolderTree(targetKbId);
     }
-    resetPage();
-    await loadKnowledgeFiles(kbId.value);
-    await loadFolderTree(kbId.value);
   } catch (error: any) {
+    if (isCurrentKb(targetKbId)) {
+      folderTree.value = snapshotTree;
+      cardList.value = snapshotCards;
+      if (selectedFolderPath.value !== snapshotSelectedPath) {
+        suppressNextFolderReload = true;
+        selectedFolderPath.value = snapshotSelectedPath;
+      }
+    }
     MessagePlugin.error(error?.message || t('knowledgeBase.folderTree.renameFailed'));
+  }
+};
+
+const saveDocumentTagsOptimistic = async (
+  knowledgeId: string,
+  tagIds: string[],
+  nextTags: OptimisticTag[],
+) => {
+  const targetKbId = kbId.value;
+  if (!targetKbId || !knowledgeId) return;
+
+  const snapshotCards = cloneDocumentCards(cardList.value || []);
+  const shouldSyncDetails = details.id === knowledgeId;
+  const snapshotDetailsTags = shouldSyncDetails
+    ? (details.tags || []).map((tag: any) => ({ ...tag }))
+    : null;
+
+  const resolvedTags: OptimisticTag[] = nextTags.map((tag) => ({
+    id: tag.id,
+    name: tag.name || tagMap.value[tag.id]?.name || tag.id,
+    color: tag.color || tagMap.value[tag.id]?.color,
+  }));
+
+  cardList.value = applyOptimisticDocumentTags(cardList.value || [], [knowledgeId], resolvedTags);
+  if (shouldSyncDetails) {
+    details.tags = resolvedTags.map((tag) => ({ ...tag }));
+  }
+
+  try {
+    const res: any = await updateKnowledgeTagBatch({ updates: { [knowledgeId]: [...tagIds] } });
+    if (res && res.success === false) {
+      throw new Error(res.message || t('common.operationFailed'));
+    }
+    MessagePlugin.success(t('knowledgeBase.tagUpdateSuccess'));
+    if (isCurrentKb(targetKbId)) {
+      void loadTags(targetKbId, true);
+    }
+  } catch (error: any) {
+    if (isCurrentKb(targetKbId)) {
+      cardList.value = snapshotCards;
+      if (shouldSyncDetails && details.id === knowledgeId && snapshotDetailsTags) {
+        details.tags = snapshotDetailsTags;
+      }
+    }
+    MessagePlugin.error(error?.message || t('common.operationFailed'));
   }
 };
 
@@ -1208,22 +1328,53 @@ const loadKnowledgeBaseInfo = async (targetKbId: string, force = false) => {
   }
 };
 
+const readLastSpaceId = (): string | null => {
+  try {
+    return localStorage.getItem(WORKBENCH_LAST_SPACE_KEY);
+  } catch {
+    return null;
+  }
+};
+
+const writeLastSpaceId = (spaceId: string) => {
+  if (!spaceId) return;
+  try {
+    localStorage.setItem(WORKBENCH_LAST_SPACE_KEY, spaceId);
+  } catch {
+    // Ignore storage quota / private mode failures.
+  }
+};
+
 const loadKnowledgeList = async () => {
+  kbListLoading.value = true;
   try {
     await chatResources.ensureKnowledgeBases();
-    const myKbs = chatResources.rawKnowledgeBases.map((item: any) => ({
+    if (workbenchOnly && !(orgStore.sharedKnowledgeBases || []).length) {
+      await orgStore.fetchSharedKnowledgeBases?.();
+    }
+    const myKbs: WorkbenchSpaceItem[] = chatResources.rawKnowledgeBases.map((item: any) => ({
       id: String(item.id),
       name: item.name,
       type: item.type || 'document',
+      space_type: item.space_type,
+      isMine: true,
+      creator_id: item.creator_id,
+      is_pinned: item.is_pinned,
+      knowledge_count: item.knowledge_count,
     }));
 
     // Also include shared knowledge bases from orgStore
-    const sharedKbs = (orgStore.sharedKnowledgeBases || [])
+    const sharedKbs: WorkbenchSpaceItem[] = (orgStore.sharedKnowledgeBases || [])
       .filter(s => s.knowledge_base != null)
       .map(s => ({
         id: String(s.knowledge_base.id),
         name: s.knowledge_base.name,
         type: s.knowledge_base.type || 'document',
+        space_type: (s.knowledge_base as any).space_type,
+        isMine: false,
+        creator_id: (s.knowledge_base as any).creator_id,
+        knowledge_count: s.knowledge_base.knowledge_count,
+        permission: s.permission,
       }));
 
     // Merge and deduplicate by id (my KBs take precedence)
@@ -1231,8 +1382,21 @@ const loadKnowledgeList = async () => {
     const uniqueSharedKbs = sharedKbs.filter(kb => !myKbIds.has(kb.id));
 
     knowledgeList.value = [...myKbs, ...uniqueSharedKbs];
+
+    if (workbenchOnly && !kbId.value && knowledgeList.value.length > 0) {
+      const defaultSpaceId = pickDefaultSpaceId(
+        knowledgeList.value,
+        readLastSpaceId(),
+        authStore.user?.id,
+      );
+      if (defaultSpaceId) {
+        router.replace?.(`/platform/knowledge-bases/${defaultSpaceId}`);
+      }
+    }
   } catch (error) {
     console.error('Failed to load knowledge list:', error);
+  } finally {
+    kbListLoading.value = false;
   }
 };
 
@@ -1279,6 +1443,9 @@ watch(() => kbId.value, (newKbId, oldKbId) => {
     uiStore.clearSelectedTagIds();
     folderTree.value = null;
     selectedFolderPath.value = ROOT_FOLDER_PATH;
+  }
+  if (newKbId) {
+    writeLastSpaceId(newKbId);
   }
   loadKnowledgeBaseInfo(newKbId);
 }, { immediate: true });
@@ -1340,6 +1507,10 @@ watch([selectedParseStatus, selectedSource, updatedTimeRange], () => {
 // 切换目录只改变列表范围，行为与其他筛选一致。浏览态与筛选态之间的切换由各筛选项
 // 自身的 watcher 触发刷新，这里不重复请求。
 watch(selectedFolderPath, () => {
+  if (suppressNextFolderReload) {
+    suppressNextFolderReload = false;
+    return;
+  }
   if (!kbId.value || isFAQ.value) return;
   clearSelection();
   resetPage();
@@ -1462,6 +1633,7 @@ onMounted(() => {
   window.addEventListener('openURLImportDialog', handleOpenURLImportDialog as EventListener);
   window.addEventListener('weknora:knowledge-file-drop', handleKnowledgeFileDrop as EventListener);
   window.addEventListener('weknora:open-knowledge', handleOpenKnowledgeEvent as EventListener);
+  window.addEventListener('keydown', handleWorkbenchEscape as EventListener);
 });
 
 onUnmounted(() => {
@@ -1469,6 +1641,8 @@ onUnmounted(() => {
   window.removeEventListener('openURLImportDialog', handleOpenURLImportDialog as EventListener);
   window.removeEventListener('weknora:knowledge-file-drop', handleKnowledgeFileDrop as EventListener);
   window.removeEventListener('weknora:open-knowledge', handleOpenKnowledgeEvent as EventListener);
+  window.removeEventListener('keydown', handleWorkbenchEscape as EventListener);
+  drawerScrollState.clear();
   stopMovePoll();
   statusPollingDisposed = true;
   resetStatusPolling();
@@ -1644,8 +1818,48 @@ const updateStatus = (analyzeList: KnowledgeCard[], delay = STATUS_POLL_INTERVAL
 
 // 恢复文档处理状态（用于刷新后恢复）
 
+const drawerScrollState = createWorkbenchDrawerScrollState();
+
+const restoreDocumentListScroll = () => {
+  const target = drawerScrollState.restoreAfterClose(knowledgeScroll.value);
+  if (target === null) return;
+  void nextTick(() => {
+    if (knowledgeScroll.value) {
+      knowledgeScroll.value.scrollTop = target;
+    }
+    if (typeof requestAnimationFrame === 'function') {
+      requestAnimationFrame(() => {
+        if (!isCardDetails.value && knowledgeScroll.value) {
+          knowledgeScroll.value.scrollTop = target;
+        }
+      });
+    }
+  });
+};
+
 const closeDoc = () => {
+  if (!isCardDetails.value) return;
   isCardDetails.value = false;
+  restoreDocumentListScroll();
+};
+
+const handleWorkbenchEscape = (event: KeyboardEvent) => {
+  const hasBlockingOverlay = Boolean(
+    (typeof document !== 'undefined' && (document as any).fullscreenElement)
+    || docContentRef.value?.isTimelineOpen?.()
+    || uiStore.showSettingsModal
+    || uiStore.showKBEditorModal
+    || batchTagDialogVisible.value,
+  );
+  if (!shouldCloseDrawerOnEscape(event, { drawerOpen: isCardDetails.value, hasBlockingOverlay })) {
+    return;
+  }
+  event.preventDefault();
+  closeDoc();
+};
+
+const handleCreateSpaceFromWorkbench = () => {
+  uiStore.openCreateKB?.();
 };
 
 useAssistantDataChange((changes) => {
@@ -1723,12 +1937,14 @@ const settleThenReload = async (
 };
 
 const openCardDetails = (item: KnowledgeCard) => {
+  drawerScrollState.captureBeforeOpen(isCardDetails.value, knowledgeScroll.value);
   isCardDetails.value = true;
   getCardDetails(item);
 };
 
 // Open source document preview from WikiBrowser
 const openSourceDoc = (knowledgeId: string) => {
+  drawerScrollState.captureBeforeOpen(isCardDetails.value, knowledgeScroll.value);
   isCardDetails.value = true;
   getCardDetails({ id: knowledgeId });
 };
@@ -2377,23 +2593,42 @@ const handleBatchTag = () => {
 };
 
 const onBatchTagConfirm = async (tagIds: string[]) => {
-  if (batchTagging.value || selectedIds.value.size === 0) return;
+  const targetKbId = kbId.value;
+  if (batchTagging.value || !targetKbId || selectedIds.value.size === 0) return;
   const ids = Array.from(selectedIds.value);
   const updateMap: Record<string, string[]> = {};
   for (const id of ids) {
     updateMap[id] = tagIds;
   }
+  const snapshotCards = cloneDocumentCards(cardList.value || []);
+  const snapshotSelected = new Set(selectedIds.value);
+  const snapshotBatchMode = batchMode.value;
+  const resolvedTags: OptimisticTag[] = tagIds.map((id) => ({
+    id,
+    name: tagMap.value[id]?.name || selectedTagNames.value[id] || id,
+    color: tagMap.value[id]?.color,
+  }));
+
+  cardList.value = applyOptimisticDocumentTags(cardList.value || [], ids, resolvedTags);
+  batchTagDialogVisible.value = false;
+  clearSelection();
+  batchMode.value = false;
   batchTagging.value = true;
   try {
-    await updateKnowledgeTagBatch({ updates: updateMap });
+    const res: any = await updateKnowledgeTagBatch({ updates: updateMap });
+    if (res && res.success === false) {
+      throw new Error(res.message || t('knowledgeBase.batchTagFailed'));
+    }
     MessagePlugin.success(t('knowledgeBase.batchTagSuccess', { count: ids.length }));
-    batchTagDialogVisible.value = false;
-    clearSelection();
-    batchMode.value = false;
-    resetPage();
-    loadKnowledgeFiles(kbId.value);
-    loadTags(kbId.value, true);
+    if (isCurrentKb(targetKbId)) {
+      loadTags(targetKbId, true);
+    }
   } catch (e: any) {
+    if (isCurrentKb(targetKbId)) {
+      cardList.value = snapshotCards;
+      selectedIds.value = snapshotSelected;
+      batchMode.value = snapshotBatchMode;
+    }
     MessagePlugin.error(e?.message || t('knowledgeBase.batchTagFailed'));
   } finally {
     batchTagging.value = false;
@@ -2588,13 +2823,47 @@ const handleKBEditorSuccess = (kbIdValue: string) => {
       <!-- wiki/graph tabs only exist on wiki KBs; a stale tab (?tab= or one
            carried over from a previous KB) falls back to documents. -->
       <template v-if="activeKbTab === 'documents' || (!isWiki && activeKbTab !== 'gallery')">
-        <div class="knowledge-main">
-          <KbFolderTree v-if="showFolderTree && !folderTreeCollapsed" :tree="folderTree" :selected-path="selectedFolderPath"
+        <div class="knowledge-main" :class="{ 'knowledge-main--workbench': workbenchOnly, 'knowledge-main--reading': workbenchOnly && isCardDetails }">
+          <WorkbenchLeftPane
+            v-if="workbenchOnly"
+            :spaces="knowledgeList"
+            :current-space-id="kbId"
+            :current-user-id="authStore.user?.id || ''"
+            :can-create-space="authStore.hasRole('contributor')"
+            :folder-tree="folderTree"
+            :selected-folder-path="selectedFolderPath"
+            :folder-tree-loading="folderTreeLoading"
+            :can-edit="canEdit"
+            :root-label="kbInfo?.name"
+            :tags="filterTagOptions"
+            :selected-tag-ids="selectedTagIds"
+            :tag-search-query="tagSearchQuery"
+            :tag-loading="tagLoading"
+            :tag-has-more="tagHasMore"
+            :tag-loading-more="tagLoadingMore"
+            :collapsed="folderTreeCollapsed"
+            @select-space="(id: string) => handleKnowledgeDropdownSelect({ value: id })"
+            @create-space="handleCreateSpaceFromWorkbench"
+            @select-folder="handleFolderSelect"
+            @rename-folder="handleFolderRename"
+            @update:selected-tag-ids="handleTagFilterChange"
+            @update:tag-search-query="(val: string) => { tagSearchQuery = val }"
+            @load-more-tags="kbId && loadTags(kbId)"
+            @update:collapsed="handleFolderTreeCollapsedChange"
+          />
+          <KbFolderTree v-else-if="showFolderTree && !folderTreeCollapsed" :tree="folderTree" :selected-path="selectedFolderPath"
             :loading="folderTreeLoading" :can-edit="canEdit" :root-label="kbInfo?.name"
             @select="handleFolderSelect" @update:collapsed="handleFolderTreeCollapsedChange"
             @rename="handleFolderRename" />
           <div class="tag-content">
-            <div class="doc-card-area">
+            <div v-if="workbenchOnly && !kbId && !kbListLoading" class="workbench-no-space-state">
+              <p class="workbench-no-space-state__hint">{{ $t('knowledgeBase.workbench.selectSpaceHint') }}</p>
+              <t-button v-if="authStore.hasRole('contributor')" theme="primary" @click="handleCreateSpaceFromWorkbench">
+                <template #icon><t-icon name="add" size="16px" /></template>
+                {{ $t('knowledgeBase.workbench.createSpace') }}
+              </t-button>
+            </div>
+            <div v-else class="doc-card-area">
               <div class="doc-filter-bar">
                 <nav class="doc-folder-path" :aria-label="$t('knowledgeBase.folderTree.title')">
                   <button v-if="showFolderTree && folderTreeCollapsed" type="button" class="doc-folder-path__tree-toggle"
@@ -2788,6 +3057,7 @@ const handleKBEditorSuccess = (kbIdValue: string) => {
                     :can-download="canDownloadKnowledge"
                     :can-mutate-knowledge="canMutateKnowledge"
                     :trace-available-by-id="traceAvailableById"
+                    :save-tags="saveDocumentTagsOptimistic"
                     :move-menu-mode="moveMenuMode"
                     :move-target-kbs="moveTargetKbs"
                     :move-targets-loading="moveTargetsLoading"
@@ -2812,8 +3082,10 @@ const handleKBEditorSuccess = (kbIdValue: string) => {
                   <DocumentListView :kb-id="kbId" :items="cardList" :folder-options="folderOptions"
                     :sub-folders="visibleSubFolders"
                     :selected-ids="selectedIds"
+                    :active-document-id="isCardDetails ? details.id : ''"
                     :can-edit="canEdit" :can-download="canDownloadKnowledge" :can-mutate-knowledge="canMutateKnowledge"
                     :trace-visible-ids="traceAvailableById"
+                    :save-tags="saveDocumentTagsOptimistic"
                     :move-menu-mode="moveMenuMode"
                     :move-target-kbs="moveTargetKbs"
                     :move-targets-loading="moveTargetsLoading"
@@ -2858,7 +3130,7 @@ const handleKBEditorSuccess = (kbIdValue: string) => {
                   @batch-tag="handleBatchTag" @download="handleBatchDownload" @select-loaded="toggleSelectAll(true)"
                   @move-to-folder="(path: string) => moveKnowledgeIntoFolder(Array.from(selectedIds), path)">
                   <template #assistant>
-                    <AssistantActionsButton v-if="selectedIds.size" :label="$t('assistant.actions.processSelected')"
+                    <AssistantActionsButton v-if="!workbenchOnly && selectedIds.size" :label="$t('assistant.actions.processSelected')"
                       :actions="selectedDocumentAssistantActions"
                       :disabled="batchDeleting || batchReparsing || batchTagging || batchDownloading" />
                   </template>
@@ -2866,11 +3138,18 @@ const handleKBEditorSuccess = (kbIdValue: string) => {
               </div>
             </div>
           </div>
+          <!-- Docked in-place slide-over reading drawer (column 3 of Mivo workbench) -->
+          <DocContent v-if="workbenchOnly && shownKbTab === 'documents'" ref="docContentRef" :docked="workbenchOnly"
+            :visible="isCardDetails" :details="details" :canEditKB="canEdit"
+            :canDownloadKB="canDownloadKnowledge" :kbId="kbId"
+            @closeDoc="closeDoc" @getDoc="getDoc" @summaryStateChange="syncDocumentSummaryState">
+          </DocContent>
         </div>
       </template>
 
-      <!-- DocContent drawer (shared by documents tab and wiki source refs) -->
-      <DocContent ref="docContentRef" :visible="isCardDetails" :details="details" :canEditKB="canEdit"
+      <!-- Overlay DocContent drawer (non-workbench mode or gallery/wiki tabs) -->
+      <DocContent v-if="!workbenchOnly || shownKbTab !== 'documents'" ref="docContentRef" :docked="false"
+        :visible="isCardDetails" :details="details" :canEditKB="canEdit"
         :canDownloadKB="canDownloadKnowledge" :kbId="kbId"
         @closeDoc="closeDoc" @getDoc="getDoc" @summaryStateChange="syncDocumentSummaryState">
       </DocContent>
@@ -2984,8 +3263,25 @@ const handleKBEditorSuccess = (kbIdValue: string) => {
   display: flex;
   flex: 1;
   min-height: 0;
+  min-width: 0;
   background: transparent;
   border: none;
+}
+
+.workbench-no-space-state {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  padding: 32px;
+  color: var(--td-text-color-secondary);
+
+  &__hint {
+    margin: 0;
+    font-size: var(--app-text-base);
+  }
 }
 
 @media (max-width: 1000px) {
