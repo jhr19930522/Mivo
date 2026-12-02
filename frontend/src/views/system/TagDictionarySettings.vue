@@ -23,6 +23,32 @@
         </t-tag>
       </div>
 
+      <div class="td-presets-row">
+        <span class="td-presets-row__label">{{ t('tagDictionary.llm.presetsLabel') }}</span>
+        <div class="td-presets-row__list">
+          <button
+            v-for="preset in AUTO_TAG_LLM_PRESETS"
+            :key="preset.id"
+            type="button"
+            class="td-preset-chip"
+            :class="{ 'td-preset-chip--active': activeLLMPreset?.id === preset.id }"
+            @click="selectLLMPreset(preset.id)"
+          >
+            {{ t(preset.labelKey) }}
+          </button>
+        </div>
+        <a
+          v-if="activeLLMPreset?.docsUrl"
+          :href="activeLLMPreset.docsUrl"
+          target="_blank"
+          rel="noopener noreferrer"
+          class="td-preset-doc-link"
+        >
+          {{ t('tagDictionary.llm.presetDocsLink') }}
+          <t-icon name="jump" size="12px" />
+        </a>
+      </div>
+
       <div class="td-llm-grid">
         <div class="td-field">
           <label>{{ t('tagDictionary.llm.baseUrlLabel') }}</label>
@@ -51,7 +77,7 @@
             v-model="llmForm.apiKeyInput"
             type="password"
             autocomplete="new-password"
-            :placeholder="llmStatus.hasApiKey ? t('tagDictionary.llm.apiKeyKeepPlaceholder') : t('tagDictionary.llm.apiKeyPlaceholder')"
+            :placeholder="llmStatus.hasApiKey ? t('tagDictionary.llm.apiKeyKeepPlaceholder') : (activeLLMPreset?.apiKeyPlaceholder || t('tagDictionary.llm.apiKeyPlaceholder'))"
             clearable
           />
           <div v-if="llmStatus.hasApiKey" class="td-field__hint-row">
@@ -258,10 +284,14 @@ import {
   updateTagDictionaryEntry,
 } from '@/api/system'
 import {
+  applyAutoTagLLMPreset,
+  AUTO_TAG_LLM_PRESETS,
   buildAutoTagLLMUpdatePayload,
   filterTagDictionaryEntries,
+  matchAutoTagLLMPreset,
   TAG_DICTIONARY_PRESET_COLORS,
   validateTagDictionaryForm,
+  type AutoTagLLMPresetId,
   type TagDictionaryEntry,
 } from './tagDictionaryState'
 
@@ -294,6 +324,14 @@ const llmForm = reactive({
   apiKeyInput: '',
   clearApiKey: false,
 })
+
+const activeLLMPreset = computed(() => matchAutoTagLLMPreset(llmForm.baseUrl))
+
+function selectLLMPreset(presetId: AutoTagLLMPresetId) {
+  const next = applyAutoTagLLMPreset(llmForm, presetId)
+  llmForm.baseUrl = next.baseUrl
+  llmForm.modelName = next.modelName
+}
 
 const availableCategories = computed(() => {
   const set = new Set<string>()
@@ -470,6 +508,61 @@ onMounted(() => {
   margin: 0;
   font-size: var(--app-text-sm);
   color: var(--td-text-color-secondary);
+}
+
+.td-presets-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.td-presets-row__label {
+  font-size: var(--app-text-sm);
+  color: var(--td-text-color-secondary);
+  flex-shrink: 0;
+}
+
+.td-presets-row__list {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.td-preset-chip {
+  padding: 4px 10px;
+  border: 1px solid var(--td-component-border);
+  border-radius: var(--app-radius-sm);
+  background: var(--td-bg-color-secondarycontainer);
+  color: var(--td-text-color-primary);
+  font-size: var(--app-text-xs);
+  line-height: 1.4;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background-color 0.15s ease, color 0.15s ease;
+  &:hover {
+    border-color: var(--td-brand-color);
+    color: var(--td-brand-color);
+  }
+  &--active {
+    border-color: var(--td-brand-color);
+    background: var(--td-brand-color-light);
+    color: var(--td-brand-color);
+    font-weight: 500;
+  }
+}
+
+.td-preset-doc-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: var(--app-text-xs);
+  color: var(--td-brand-color);
+  text-decoration: none;
+  margin-left: auto;
+  &:hover {
+    text-decoration: underline;
+  }
 }
 
 .td-llm-grid {

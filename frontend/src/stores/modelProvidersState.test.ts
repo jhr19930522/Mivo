@@ -10,6 +10,7 @@ import {
   extraFieldPlaceholder,
   extraFieldsForModelType,
   loadProvidersForType,
+  matchesProviderQuery,
   mergeProviderIndex,
   normalizeModelType,
   pickLocalized,
@@ -257,4 +258,26 @@ test('extraFieldPlaceholder resolves the locale and tolerates no placeholder', (
     'match the reranker actually deployed behind this endpoint',
   )
   assert.equal(extraFieldPlaceholder({ key: 'k', label: 'k', type: 'string' }, 'zh-CN'), '')
+})
+
+test('matchesProviderQuery matches Google AI Studio across name, id, description, website, and reordered tokens', () => {
+  const gemini = provider({
+    value: 'gemini',
+    label: 'Google AI Studio (Gemini)',
+    labels: { 'zh-CN': 'Google AI Studio (Gemini)' },
+    description: 'Google AI Studio Gemini API (gemini-2.5-flash, gemini-2.5-pro)',
+    website: 'https://aistudio.google.com/apikey',
+  })
+  const openai = provider({
+    value: 'openai',
+    label: 'OpenAI',
+    description: 'gpt-5.5, gpt-4.1',
+    website: 'https://developers.openai.com',
+  })
+
+  for (const query of ['', '   ', 'Google AI Studio', 'google studio ai', 'aistudio', 'gemini', '2.5-flash']) {
+    assert.equal(matchesProviderQuery(gemini, query, 'zh-CN'), true, `expected match for ${JSON.stringify(query)}`)
+  }
+  assert.equal(matchesProviderQuery(openai, 'google studio ai', 'zh-CN'), false)
+  assert.equal(matchesProviderQuery(null, 'gemini', 'zh-CN'), false)
 })

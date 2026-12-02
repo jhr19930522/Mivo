@@ -637,7 +637,16 @@ export default {
     description: '전역 태그 사전과 공간 관리자가 AI 자동 태깅을 활성화할 때 사용하는 전역 외부 OpenAI 호환 LLM 자격 증명을 관리합니다.',
     llm: {
       title: '전역 AI 자동 태깅 LLM',
-      description: 'AI 자동 태깅을 명시적으로 활성화한 공간이 공유하는 단일 외부 OpenAI 호환 LLM 엔드포인트입니다. API 키는 암호화되어 저장되며 전체 값이 노출되지 않습니다.',
+      description: 'AI 자동 태깅을 명시적으로 활성화한 공간이 공유하는 단일 외부 LLM 엔드포인트입니다 (Google AI Studio / Gemini 네이티브 및 OpenAI 호환 API 지원). API 키는 암호화되어 저장되며 전체 값이 노출되지 않습니다.',
+      presetsLabel: '빠른 프리셋',
+      presetDocsLink: 'Google AI Studio API 키 발급',
+      presets: {
+        googleAiStudio: 'Google AI Studio (Gemini)',
+        googleAiStudioOpenai: 'Google AI Studio (OpenAI 호환)',
+        openai: 'OpenAI',
+        deepseek: 'DeepSeek',
+        aliyun: 'Alibaba Cloud DashScope'
+      },
       statusConfigured: '구성됨',
       statusNotConfigured: '미구성',
       baseUrlLabel: 'API Base URL',

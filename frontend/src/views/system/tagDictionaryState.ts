@@ -48,6 +48,93 @@ export interface AutoTagLLMValidationResult {
   payload?: AutoTagLLMUpdatePayload
 }
 
+export type AutoTagLLMPresetId =
+  | 'google-ai-studio'
+  | 'google-ai-studio-openai'
+  | 'openai'
+  | 'deepseek'
+  | 'aliyun'
+
+export interface AutoTagLLMPreset {
+  id: AutoTagLLMPresetId
+  labelKey: string
+  baseUrl: string
+  modelName: string
+  apiKeyPlaceholder: string
+  docsUrl?: string
+}
+
+export const AUTO_TAG_LLM_PRESETS: readonly AutoTagLLMPreset[] = [
+  {
+    id: 'google-ai-studio',
+    labelKey: 'tagDictionary.llm.presets.googleAiStudio',
+    baseUrl: 'https://generativelanguage.googleapis.com/v1beta',
+    modelName: 'gemini-2.5-flash',
+    apiKeyPlaceholder: 'AIza...',
+    docsUrl: 'https://aistudio.google.com/apikey',
+  },
+  {
+    id: 'google-ai-studio-openai',
+    labelKey: 'tagDictionary.llm.presets.googleAiStudioOpenai',
+    baseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai',
+    modelName: 'gemini-2.5-flash',
+    apiKeyPlaceholder: 'AIza...',
+    docsUrl: 'https://aistudio.google.com/apikey',
+  },
+  {
+    id: 'openai',
+    labelKey: 'tagDictionary.llm.presets.openai',
+    baseUrl: 'https://api.openai.com/v1',
+    modelName: 'gpt-4o-mini',
+    apiKeyPlaceholder: 'sk-...',
+  },
+  {
+    id: 'deepseek',
+    labelKey: 'tagDictionary.llm.presets.deepseek',
+    baseUrl: 'https://api.deepseek.com/v1',
+    modelName: 'deepseek-chat',
+    apiKeyPlaceholder: 'sk-...',
+  },
+  {
+    id: 'aliyun',
+    labelKey: 'tagDictionary.llm.presets.aliyun',
+    baseUrl: 'https://dashscope.aliyuncs.com/compatible-mode/v1',
+    modelName: 'qwen-plus',
+    apiKeyPlaceholder: 'sk-...',
+  },
+] as const
+
+function normalizeBaseUrl(raw: string): string {
+  return String(raw || '').trim().replace(/\/+$/, '').toLowerCase()
+}
+
+export function matchAutoTagLLMPreset(baseUrl: string): AutoTagLLMPreset | undefined {
+  const normalized = normalizeBaseUrl(baseUrl)
+  if (!normalized) return undefined
+  const exact = AUTO_TAG_LLM_PRESETS.find((preset) => normalizeBaseUrl(preset.baseUrl) === normalized)
+  if (exact) return exact
+  if (normalized.includes('generativelanguage.googleapis.com')) {
+    const id: AutoTagLLMPresetId = normalized.endsWith('/openai')
+      ? 'google-ai-studio-openai'
+      : 'google-ai-studio'
+    return AUTO_TAG_LLM_PRESETS.find((preset) => preset.id === id)
+  }
+  return undefined
+}
+
+export function applyAutoTagLLMPreset(
+  values: AutoTagLLMFormValues,
+  presetId: AutoTagLLMPresetId,
+): AutoTagLLMFormValues {
+  const preset = AUTO_TAG_LLM_PRESETS.find((item) => item.id === presetId)
+  if (!preset) return { ...values }
+  return {
+    ...values,
+    baseUrl: preset.baseUrl,
+    modelName: preset.modelName,
+  }
+}
+
 export const TAG_DICTIONARY_PRESET_COLORS = [
   '#1677ff',
   '#52c41a',

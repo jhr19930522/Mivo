@@ -637,7 +637,16 @@ export default {
     description: '管理全域標籤字典，以及空間管理員主動開啟 AI 自動標記後使用的全域外部 OpenAI 相容 LLM 憑證。',
     llm: {
       title: '全域 AI 自動標記 LLM',
-      description: '供已明確開啟 AI 自動標記的空間共用的單一外部 OpenAI 相容 LLM 端點。API Key 加密儲存，不會明文回傳。',
+      description: '供已明確開啟 AI 自動標記的空間共用的單一外部 LLM 端點（支援 Google AI Studio / Gemini 原生與 OpenAI 相容協議）。API Key 加密儲存，不會明文回傳。',
+      presetsLabel: '快速預設',
+      presetDocsLink: '取得 Google AI Studio API Key',
+      presets: {
+        googleAiStudio: 'Google AI Studio (Gemini)',
+        googleAiStudioOpenai: 'Google AI Studio (OpenAI 相容)',
+        openai: 'OpenAI',
+        deepseek: 'DeepSeek',
+        aliyun: '阿里雲 DashScope'
+      },
       statusConfigured: '已設定',
       statusNotConfigured: '未設定',
       baseUrlLabel: 'API Base URL',

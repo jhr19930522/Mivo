@@ -68,22 +68,31 @@ const GeminiOpenAICompatBaseURL = GeminiBaseURL + "/openai"
 func newGeminiProvider() *Definition {
 	return &Definition{
 		ID:    GeminiID,
-		Name:  "Google Gemini",
-		Names: map[string]string{"zh-CN": "Google Gemini"},
-		Description: "gemini-3.8-flash, gemini-3.1-pro-preview, gemini-2.5-pro, gemini-embedding-2, etc. " +
-			"Native generateContent by default; set base_url to " + GeminiOpenAICompatBaseURL +
-			" to keep the OpenAI-compatible protocol.",
+		Name:  "Google AI Studio (Gemini)",
+		Names: map[string]string{"zh-CN": "Google AI Studio (Gemini)"},
+		Description: "Google AI Studio Gemini API (gemini-3.8-flash, gemini-3.1-pro-preview, gemini-2.5-pro, " +
+			"gemini-2.5-flash, gemini-embedding-2, etc.). Native generateContent by default; set base_url to " +
+			GeminiOpenAICompatBaseURL + " for the OpenAI-compatible endpoint.",
 		Descriptions: map[string]string{
-			"zh-CN": "gemini-3.8-flash, gemini-3.1-pro-preview, gemini-2.5-pro, gemini-embedding-2 等。" +
-				"默认走原生 generateContent 协议；将 base_url 指向 " + GeminiOpenAICompatBaseURL + " 可继续使用 OpenAI 兼容协议。",
+			"zh-CN": "Google AI Studio Gemini API（gemini-3.8-flash、gemini-3.1-pro-preview、gemini-2.5-pro、" +
+				"gemini-2.5-flash、gemini-embedding-2 等）。默认走原生 generateContent 协议；" +
+				"将 base_url 指向 " + GeminiOpenAICompatBaseURL + " 可使用 OpenAI 兼容协议。",
 		},
-		Website:      "https://aistudio.google.com",
+		Website:      "https://aistudio.google.com/apikey",
 		Icon:         geminiIcon,
 		API:          api.APIGoogleGenerativeAI,
 		EmbeddingAPI: api.EmbeddingGoogle,
 		Order:        33,
 		RequiresAuth: true,
 		Auth:         AuthGoogleAPIKey,
+		CredentialLabels: []CredentialLabel{{
+			Label:        "API Key",
+			Labels:       map[string]string{"zh-CN": "API Key"},
+			Placeholder:  "AIza...",
+			Placeholders: map[string]string{"zh-CN": "AIza...（Google AI Studio API Key）"},
+			Hint:         "Create an API key at Google AI Studio (aistudio.google.com/apikey).",
+			Hints:        map[string]string{"zh-CN": "可在 Google AI Studio（aistudio.google.com/apikey）创建并获取 API Key。"},
+		}},
 		// The OpenAI-compatible facade documents only Authorization: Bearer.
 		// Sending x-goog-api-key there would change the credential of every
 		// row stored before the native protocol became the default — they all
@@ -95,10 +104,12 @@ func newGeminiProvider() *Definition {
 		DefaultBaseURLs: map[types.ModelType]string{
 			types.ModelTypeKnowledgeQA: GeminiBaseURL,
 			types.ModelTypeEmbedding:   GeminiBaseURL,
+			types.ModelTypeVLLM:        GeminiBaseURL,
 		},
 		ModelTypes: []types.ModelType{
 			types.ModelTypeKnowledgeQA,
 			types.ModelTypeEmbedding,
+			types.ModelTypeVLLM,
 		},
 		Compat: VendorCompat{
 			// https://ai.google.dev/api/embeddings: per request model, content

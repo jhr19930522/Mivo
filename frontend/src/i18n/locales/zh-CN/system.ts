@@ -637,7 +637,16 @@ export default {
     description: '管理全局标签字典，以及空间管理员主动开启 AI 自动打标后使用的全局外部 OpenAI 兼容 LLM 凭据。',
     llm: {
       title: '全局 AI 自动打标 LLM',
-      description: '供已显式开启 AI 自动打标的空间共用的单一外部 OpenAI 兼容 LLM 接口。API Key 加密落盘存储，不会明文回传。',
+      description: '供已显式开启 AI 自动打标的空间共用的单一外部 LLM 接口（支持 Google AI Studio / Gemini 原生及 OpenAI 兼容协议）。API Key 加密落盘存储，不会明文回传。',
+      presetsLabel: '快速预设',
+      presetDocsLink: '获取 Google AI Studio API Key',
+      presets: {
+        googleAiStudio: 'Google AI Studio (Gemini)',
+        googleAiStudioOpenai: 'Google AI Studio (OpenAI 兼容)',
+        openai: 'OpenAI',
+        deepseek: 'DeepSeek',
+        aliyun: '阿里云 DashScope'
+      },
       statusConfigured: '已配置',
       statusNotConfigured: '未配置',
       baseUrlLabel: 'API Base URL',

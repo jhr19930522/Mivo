@@ -99,6 +99,36 @@ export function providerDescription(provider: ModelProviderOption | null | undef
   return pickLocalized(provider.descriptions, locale, provider.description || '')
 }
 
+/**
+ * Case-insensitive token match across a provider's id, localized names,
+ * descriptions, and website so queries like "Google Studio AI", "AI Studio",
+ * or "aistudio" match Google AI Studio (Gemini) cleanly.
+ */
+export function matchesProviderQuery(
+  provider: ModelProviderOption | null | undefined,
+  query: string | null | undefined,
+  locale?: string,
+): boolean {
+  const normalized = String(query || '').trim().toLowerCase()
+  if (!normalized) return true
+  if (!provider) return false
+  const tokens = normalized.split(/\s+/).filter(Boolean)
+  if (tokens.length === 0) return true
+  const haystack = [
+    provider.value || '',
+    provider.label || '',
+    providerLabel(provider, locale),
+    ...Object.values(provider.labels || {}),
+    provider.description || '',
+    providerDescription(provider, locale),
+    ...Object.values(provider.descriptions || {}),
+    provider.website || '',
+  ]
+    .join(' ')
+    .toLowerCase()
+  return tokens.every((token) => haystack.includes(token))
+}
+
 /** `<img src>`-ready icon, or '' when the vendor ships none. */
 export function providerIcon(provider: ModelProviderOption | null | undefined): string {
   const icon = provider?.icon

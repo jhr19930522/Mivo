@@ -637,7 +637,16 @@ export default {
     description: 'Manage the global Tag Dictionary and external OpenAI-compatible LLM credential used when Space Admins opt in to AI Auto-Tagging.',
     llm: {
       title: 'Global AI Auto-Tagging LLM',
-      description: 'Single external OpenAI-compatible LLM endpoint shared by opted-in Spaces for document classification. API keys are encrypted at rest and never exposed in full.',
+      description: 'Single external LLM endpoint shared by opted-in Spaces for document classification (supports Google AI Studio / Gemini native and OpenAI-compatible APIs). API keys are encrypted at rest and never exposed in full.',
+      presetsLabel: 'Quick presets',
+      presetDocsLink: 'Get Google AI Studio API Key',
+      presets: {
+        googleAiStudio: 'Google AI Studio (Gemini)',
+        googleAiStudioOpenai: 'Google AI Studio (OpenAI-compatible)',
+        openai: 'OpenAI',
+        deepseek: 'DeepSeek',
+        aliyun: 'Alibaba Cloud DashScope'
+      },
       statusConfigured: 'Configured',
       statusNotConfigured: 'Not configured',
       baseUrlLabel: 'API Base URL',

@@ -173,7 +173,7 @@
           <div class="form-item">
             <label class="form-label">{{ $t('model.editor.providerLabel') }}</label>
             <t-select v-model="formData.provider" :placeholder="$t('model.editor.providerPlaceholder')"
-              :loading="loadingProviders" filterable
+              :loading="loadingProviders" filterable :filter="handleProviderFilter"
               @change="handleProviderChange"
               :popup-props="{ overlayClassName: 'wk-popover provider-select-popup', overlayInnerStyle: matchTriggerWidth }">
               <!--
@@ -641,6 +641,7 @@ import {
   extraFieldOptionLabel,
   extraFieldPlaceholder,
   extraFieldsForModelType,
+  matchesProviderQuery,
   pickLocalized,
   providerDescription,
   providerIcon,
@@ -786,6 +787,15 @@ const selectedProvider = computed<ModelProviderOption | undefined>(() => {
 const currentLocale = computed(() => String(locale.value || ''))
 const providerDisplayLabel = (p: ModelProviderOption) => providerLabel(p, currentLocale.value)
 const providerDisplayDescription = (p: ModelProviderOption) => providerDescription(p, currentLocale.value)
+const handleProviderFilter = (filterWords: string, option: any): boolean => {
+  const value = String(option?.value ?? '')
+  const provider = providerOptions.value.find(p => p.value === value)
+  if (!provider) {
+    const label = String(option?.label ?? value).toLowerCase()
+    return label.includes(String(filterWords || '').trim().toLowerCase())
+  }
+  return matchesProviderQuery(provider, filterWords, currentLocale.value)
+}
 const selectedProviderIcon = computed(() => providerIcon(selectedProvider.value))
 /** Localized vendor name, or the raw stored id when the catalog no longer has it. */
 const selectedProviderDisplayLabel = computed(() => (

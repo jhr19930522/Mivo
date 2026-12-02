@@ -2,8 +2,11 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 
 import {
+  applyAutoTagLLMPreset,
+  AUTO_TAG_LLM_PRESETS,
   buildAutoTagLLMUpdatePayload,
   filterTagDictionaryEntries,
+  matchAutoTagLLMPreset,
   validateTagDictionaryForm,
   type TagDictionaryEntry,
 } from './tagDictionaryState'
@@ -90,4 +93,37 @@ test('filterTagDictionaryEntries filters by category and case-insensitive keywor
     filterTagDictionaryEntries(entries, 'soc2', '').map((e) => e.id),
     ['1'],
   )
+})
+
+test('matchAutoTagLLMPreset and applyAutoTagLLMPreset support Google AI Studio native and OpenAI-compatible modes', () => {
+  assert.ok(AUTO_TAG_LLM_PRESETS.some((p) => p.id === 'google-ai-studio'))
+  assert.ok(AUTO_TAG_LLM_PRESETS.some((p) => p.id === 'google-ai-studio-openai'))
+
+  const nativePreset = matchAutoTagLLMPreset('https://generativelanguage.googleapis.com/v1beta/')
+  assert.equal(nativePreset?.id, 'google-ai-studio')
+  assert.equal(nativePreset?.apiKeyPlaceholder, 'AIza...')
+
+  const openaiPreset = matchAutoTagLLMPreset('https://generativelanguage.googleapis.com/v1beta/openai/')
+  assert.equal(openaiPreset?.id, 'google-ai-studio-openai')
+
+  assert.equal(matchAutoTagLLMPreset('https://custom.internal.example/v1'), undefined)
+
+  const filled = applyAutoTagLLMPreset(
+    { baseUrl: '', modelName: '', apiKeyInput: 'AIza-keep-me', clearApiKey: false },
+    'google-ai-studio',
+  )
+  assert.deepEqual(filled, {
+    baseUrl: 'https://generativelanguage.googleapis.com/v1beta',
+    modelName: 'gemini-2.5-flash',
+    apiKeyInput: 'AIza-keep-me',
+    clearApiKey: false,
+  })
+
+  const payload = buildAutoTagLLMUpdatePayload(filled)
+  assert.equal(payload.valid, true)
+  assert.deepEqual(payload.payload, {
+    base_url: 'https://generativelanguage.googleapis.com/v1beta',
+    model_name: 'gemini-2.5-flash',
+    api_key: 'AIza-keep-me',
+  })
 })

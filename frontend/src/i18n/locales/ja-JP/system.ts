@@ -637,7 +637,16 @@ export default {
     description: 'グローバルタグ辞書と、スペース管理者が AI 自動タグ付けを有効にした際に使用する外部 OpenAI 互換 LLM 認証情報を管理します。',
     llm: {
       title: 'グローバル AI 自動タグ付け LLM',
-      description: 'AI 自動タグ付けを有効化したスペースで共有される単一の外部 OpenAI 互換 LLM エンドポイントです。API キーは暗号化して保存され、全文は表示されません。',
+      description: 'AI 自動タグ付けを有効化したスペースで共有される単一の外部 LLM エンドポイントです（Google AI Studio / Gemini ネイティブおよび OpenAI 互換 API に対応）。API キーは暗号化して保存され、全文は表示されません。',
+      presetsLabel: 'クイックプリセット',
+      presetDocsLink: 'Google AI Studio API キーを取得',
+      presets: {
+        googleAiStudio: 'Google AI Studio (Gemini)',
+        googleAiStudioOpenai: 'Google AI Studio (OpenAI 互換)',
+        openai: 'OpenAI',
+        deepseek: 'DeepSeek',
+        aliyun: 'Alibaba Cloud DashScope'
+      },
       statusConfigured: '設定済み',
       statusNotConfigured: '未設定',
       baseUrlLabel: 'API Base URL',

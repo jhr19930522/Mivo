@@ -637,7 +637,16 @@ export default {
     description: 'Управление глобальным словарём тегов и внешними учётными данными OpenAI-совместимой LLM для пространств с включённым AI-автотегированием.',
     llm: {
       title: 'Глобальная LLM для AI-автотегирования',
-      description: 'Единая внешняя OpenAI-совместимая LLM, используемая пространствами с явным согласием на AI-автотегирование. API-ключ шифруется при хранении и не возвращается полностью.',
+      description: 'Единая внешняя LLM для пространств с явным согласием на AI-автотегирование (поддерживаются нативный Google AI Studio / Gemini и OpenAI-совместимые API). API-ключ шифруется при хранении и не возвращается полностью.',
+      presetsLabel: 'Быстрые пресеты',
+      presetDocsLink: 'Получить API-ключ Google AI Studio',
+      presets: {
+        googleAiStudio: 'Google AI Studio (Gemini)',
+        googleAiStudioOpenai: 'Google AI Studio (OpenAI-совместимый)',
+        openai: 'OpenAI',
+        deepseek: 'DeepSeek',
+        aliyun: 'Alibaba Cloud DashScope'
+      },
       statusConfigured: 'Настроено',
       statusNotConfigured: 'Не настроено',
       baseUrlLabel: 'API Base URL',
