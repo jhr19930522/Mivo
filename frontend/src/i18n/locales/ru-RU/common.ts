@@ -134,7 +134,13 @@ export default {
     htmlSource: 'Исходный код',
     audioLoading: 'Загрузка аудио…',
     audioNotSupported: 'Ваш браузер не поддерживает воспроизведение аудио',
-    videoNotSupported: 'Ваш браузер не поддерживает воспроизведение видео'
+    videoNotSupported: 'Ваш браузер не поддерживает воспроизведение видео',
+    officePdfPending: 'Подготовка PDF-предпросмотра…',
+    officePdfPendingHint: 'Документ конвертируется для онлайн-просмотра. Вы можете скачать исходный файл прямо сейчас.',
+    officePdfFailed: 'Онлайн-просмотр PDF недоступен',
+    officePdfFailedHint: 'Не удалось конвертировать документ в PDF. Вы всё ещё можете скачать и открыть исходный файл.',
+    downloadOriginal: 'Скачать оригинал',
+    refreshPreview: 'Обновить предпросмотр'
   },
   promptTemplate: {
     noTemplates: 'No templates available',

@@ -134,7 +134,13 @@ export default {
     htmlSource: '查看源码',
     audioLoading: '加载音频中…',
     audioNotSupported: '您的浏览器不支持音频播放',
-    videoNotSupported: '您的浏览器不支持视频播放'
+    videoNotSupported: '您的浏览器不支持视频播放',
+    officePdfPending: '正在生成 PDF 预览…',
+    officePdfPendingHint: '文档正在后台转换为在线预览格式，您也可以直接下载原文件查看。',
+    officePdfFailed: '暂无法在线预览此文档',
+    officePdfFailedHint: '预览 PDF 转换失败，您仍可立即下载原文件使用本地应用打开。',
+    downloadOriginal: '下载原文件',
+    refreshPreview: '刷新预览'
   },
   promptTemplate: {
     noTemplates: '暂无模板',

@@ -2161,7 +2161,8 @@ const handleChunkPageChange = (pageInfo: { current: number }) => {
 
           <div v-else-if="viewMode === 'preview'">
             <DocumentPreview :knowledgeId="details.id" :fileType="details.file_type" :fileName="details.title"
-              :active="viewMode === 'preview'" />
+              :previewStatus="details.preview_status" :canDownload="canDownloadKB" :active="viewMode === 'preview'"
+              source-mode @download="downloadFile()" />
           </div>
         </section>
       </div>

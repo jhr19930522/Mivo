@@ -24,6 +24,10 @@ service DocReader {
   rpc PreprocessImage(PreprocessImageRequest) returns (PreprocessImageResponse) {}
   // GetInfo reports the build identity of the running docreader instance.
   rpc GetInfo(GetInfoRequest) returns (GetInfoResponse) {}
+  // ConvertToPDF converts an Office document (.doc, .docx, .ppt, .pptx) into
+  // a PDF via isolated headless LibreOffice so the frontend can render it in
+  // the unified PDF.js viewer (ADR-0004).
+  rpc ConvertToPDF(ConvertToPDFRequest) returns (ConvertToPDFResponse) {}
 }
 
 // PreprocessImageRequest carries one photographed page.
@@ -134,4 +138,17 @@ message GetInfoRequest {}
 message GetInfoResponse {
   string version = 1;
   string commit_id = 2;
+}
+
+message ConvertToPDFRequest {
+  bytes  file_content = 1;
+  string file_name = 2;
+  string file_type = 3;
+  string request_id = 4;
+}
+
+message ConvertToPDFResponse {
+  bytes  pdf_content = 1;
+  int32  page_count = 2;
+  string error = 3;
 }

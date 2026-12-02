@@ -41,12 +41,15 @@
       :knowledge-id="target.knowledgeId"
       :file-type="isManual ? 'md' : meta.fileType"
       :file-name="meta.fileName || displayName"
+      :preview-status="meta.previewStatus"
+      :can-download="!isManual"
       :active="active"
       source-mode
       fill-height
       :toolbar-target="toolbarSlot"
       :locate="locate"
       @located="onLocated"
+      @download="downloadOriginal"
     />
 
     <div v-else-if="mode === 'web'" class="reference-source__web">
@@ -68,7 +71,7 @@ import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
 import DocumentPreview from '@/components/document-preview.vue'
 import ArtifactFileIcon from '@/views/chat/components/ArtifactFileIcon.vue'
-import { getChunkByIdOnly, getKnowledgeDetails } from '@/api/knowledge-base/index'
+import { downKnowledgeDetails, getChunkByIdOnly, getKnowledgeDetails } from '@/api/knowledge-base/index'
 import { useChatResourcesStore } from '@/stores/chatResources'
 import { isKnownPreviewableFile } from '@/utils/filePreview'
 import type { ReferenceSourceTarget } from '@/utils/referenceSources'
@@ -118,7 +121,7 @@ const edited = ref(false)
 const imageDigest = ref<string>()
 const imageContext = ref<SourceLocateRequest['imageContext']>()
 let locateToken = 0
-const meta = reactive({ fileName: '', fileType: '', knowledgeSource: '', knowledgeType: '', title: '' })
+const meta = reactive({ fileName: '', fileType: '', knowledgeSource: '', knowledgeType: '', title: '', previewStatus: '' })
 let loadVersion = 0
 /** The knowledge whose file the preview currently shows. */
 let shownKnowledgeId = ''
@@ -197,6 +200,7 @@ async function loadMeta(version: number) {
     meta.knowledgeSource = meta.knowledgeSource || data.source || ''
     meta.knowledgeType = data.type || ''
     meta.title = meta.title || data.title || ''
+    meta.previewStatus = data.preview_status || ''
   } catch {
     // Without details the file name from the reference decides below.
   }
@@ -350,6 +354,21 @@ function onLocated(result: { found: boolean; precise: boolean; page?: number; gr
 function openWebSource() {
   const url = textFragmentUrl(meta.knowledgeSource, webQuote.value.slice(0, 120))
   window.open(url, '_blank', 'noopener,noreferrer')
+}
+
+function downloadOriginal() {
+  if (!props.target.knowledgeId) return
+  void downKnowledgeDetails(props.target.knowledgeId).then((blob: Blob) => {
+    const url = URL.createObjectURL(blob)
+    const link = document.createElement('a')
+    link.href = url
+    link.download = meta.fileName || displayName.value || 'document'
+    link.style.display = 'none'
+    document.body.appendChild(link)
+    link.click()
+    document.body.removeChild(link)
+    URL.revokeObjectURL(url)
+  }).catch(() => {})
 }
 
 watch(

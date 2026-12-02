@@ -10,6 +10,7 @@
 
 export type FilePreviewKind =
   | 'pdf'
+  | 'office-pdf'
   | 'docx'
   | 'pptx'
   | 'image'
@@ -37,12 +38,16 @@ function register(kind: FilePreviewKind, exts: string[]) {
 }
 
 register('pdf', ['pdf'])
-// .doc (Word 97-2003) and .ppt (PowerPoint 97-2003) are legacy OLE2 binary
-// formats, while the docx/pptx previewers only parse OOXML (ZIP/XML) and
-// would fail with a raw zip error; leaving them unregistered degrades to the
-// unsupported-preview state with a download entry instead.
+// Mivo Phase 1 (ADR-0004): Word (.doc, .docx) and PowerPoint (.ppt, .pptx)
+// Documents convert asynchronously into cached preview PDFs on the backend and
+// render via the unified PDF.js viewer. Legacy .doc/.ppt are registered as
+// 'office-pdf' so Document drawers recognize them while raw blob previews
+// without backend conversion degrade safely instead of feeding OLE2 to OOXML parsers.
+register('office-pdf', ['doc', 'ppt'])
 register('docx', ['docx'])
 register('pptx', ['pptx'])
+
+const OFFICE_PDF_PREVIEW_EXTS = new Set(['doc', 'docx', 'ppt', 'pptx'])
 register('image', [
   'jpg', 'jpeg', 'png', 'gif', 'bmp', 'webp', 'tiff', 'tif', 'svg', 'svgz',
   'ico', 'avif', 'apng', 'jfif', 'pjpeg', 'pjp', 'heic', 'heif',
@@ -218,6 +223,7 @@ const JSON_PRETTY_EXTS = new Set(['json', 'jsonc', 'geojson', 'ipynb', 'har'])
 
 const DEFAULT_EXT_BY_KIND: Record<FilePreviewKind, string> = {
   pdf: 'pdf',
+  'office-pdf': 'pdf',
   docx: 'docx',
   pptx: 'pptx',
   image: 'png',
@@ -262,6 +268,20 @@ export function isKnownPreviewableExt(ext: string): boolean {
 
 export function isKnownPreviewableFile(fileName?: string, fileType?: string): boolean {
   return isKnownPreviewableExt(resolveFilePreviewExt(fileName, fileType))
+}
+
+/**
+ * True when an uploaded Knowledge Document (.doc, .docx, .ppt, .pptx) should
+ * be streamed from GET /api/v1/knowledge/:id/preview-pdf and rendered in the
+ * unified PDF.js viewer (ADR-0004).
+ */
+export function isOfficePdfPreviewExt(ext: string): boolean {
+  const normalized = String(ext || '').trim().replace(/^\./, '').toLowerCase()
+  return OFFICE_PDF_PREVIEW_EXTS.has(normalized)
+}
+
+export function isOfficePdfPreviewFile(fileName?: string, fileType?: string): boolean {
+  return isOfficePdfPreviewExt(resolveFilePreviewExt(fileName, fileType))
 }
 
 export function getPreviewMimeType(ext: string): string {

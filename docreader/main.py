@@ -16,11 +16,14 @@ from docreader.auth import AuthInterceptor, TLSConfigError, load_tls_credentials
 from docreader import config
 from docreader.config import CONFIG
 from docreader.parser import Parser
+from docreader.parser.office_pdf import convert_office_to_pdf
 from docreader.parser.stream import ParsedDocumentStream
 from docreader.preprocess import PreprocessLimits, PreprocessRunner
 from docreader.proto import docreader_pb2_grpc
 from docreader.parser.registry import registry
 from docreader.proto.docreader_pb2 import (
+    ConvertToPDFRequest,
+    ConvertToPDFResponse,
     ReadRequest,
     ReadResponse,
     ImageRef,
@@ -387,6 +390,38 @@ class DocReaderServicer(docreader_pb2_grpc.DocReaderServicer):
             for e in engines_data
         ]
         return ListEnginesResponse(engines=engines)
+
+    def ConvertToPDF(self, request: ConvertToPDFRequest, context):
+        """Convert an uploaded Office document (.doc/.docx/.ppt/.pptx) to PDF."""
+        request_id = request.request_id or str(uuid.uuid4())
+
+        with request_id_context(request_id):
+            try:
+                file_content = request.file_content
+                track_request_size(len(file_content))
+                _validate_file_content_size(file_content)
+                file_type = (
+                    request.file_type or os.path.splitext(request.file_name)[1][1:]
+                )
+                logger.info(
+                    "ConvertToPDF: file=%s, type=%s, size=%d bytes",
+                    request.file_name,
+                    file_type,
+                    len(file_content),
+                )
+                pdf_bytes, page_count = convert_office_to_pdf(
+                    file_content,
+                    file_type=file_type,
+                    file_name=request.file_name,
+                )
+                return ConvertToPDFResponse(
+                    pdf_content=pdf_bytes,
+                    page_count=page_count,
+                )
+            except Exception as e:
+                logger.error("Error converting document to PDF: %s", e)
+                logger.info("Traceback: %s", traceback.format_exc())
+                return ConvertToPDFResponse(error=to_valid_utf8_text(str(e)))
 
 
 def main():

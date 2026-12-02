@@ -134,7 +134,13 @@ export default {
     htmlSource: '查看源碼',
     audioLoading: '載入音訊中…',
     audioNotSupported: '您的瀏覽器不支援音訊播放',
-    videoNotSupported: '您的瀏覽器不支援影片播放'
+    videoNotSupported: '您的瀏覽器不支援影片播放',
+    officePdfPending: '正在產生 PDF 預覽…',
+    officePdfPendingHint: '文件正在背景轉換為線上預覽格式，您也可以直接下載原檔案查看。',
+    officePdfFailed: '暫時無法線上預覽此文件',
+    officePdfFailedHint: '預覽 PDF 轉換失敗，您仍可立即下載原檔案並使用本機應用開啟。',
+    downloadOriginal: '下載原檔案',
+    refreshPreview: '重新整理預覽'
   },
   promptTemplate: {
     noTemplates: '暫無模板',

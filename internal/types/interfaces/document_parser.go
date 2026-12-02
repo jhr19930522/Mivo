@@ -30,3 +30,11 @@ type DocumentReader interface {
 	// and a transport that does not offer the capability reports it this way too.
 	PreprocessImage(ctx context.Context, image []byte) (rectified []byte, fallback bool, err error)
 }
+
+// PDFConverter is an optional capability implemented by DocReader transports
+// that can convert Word/PowerPoint Documents (.doc, .docx, .ppt, .pptx) into
+// cached preview PDFs via headless LibreOffice (ADR-0004). Kept separate from
+// DocumentReader so HTTP/cloud readers and existing test stubs remain intact.
+type PDFConverter interface {
+	ConvertToPDF(ctx context.Context, content []byte, fileName, fileType string) (pdfBytes []byte, pageCount int, err error)
+}

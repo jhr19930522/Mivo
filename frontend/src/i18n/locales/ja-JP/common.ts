@@ -588,7 +588,13 @@ export default {
     htmlSource: 'ソースを表示',
     audioLoading: '音声を読み込み中…',
     audioNotSupported: 'お使いのブラウザは音声再生に対応していません',
-    videoNotSupported: 'お使いのブラウザは動画再生に対応していません'
+    videoNotSupported: 'お使いのブラウザは動画再生に対応していません',
+    officePdfPending: 'PDF プレビューを生成中…',
+    officePdfPendingHint: 'オンライン閲覧用にドキュメントを変換しています。元のファイルを今すぐダウンロードすることもできます。',
+    officePdfFailed: 'オンライン PDF プレビューを利用できません',
+    officePdfFailedHint: 'このドキュメントの PDF 変換に失敗しました。元のファイルをダウンロードして開くことができます。',
+    downloadOriginal: '元のファイルをダウンロード',
+    refreshPreview: 'プレビューを更新'
   },
   commandPalette: {
     placeholder: 'ナレッジベース、ファイル、会話を検索…',
