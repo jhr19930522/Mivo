@@ -120,6 +120,7 @@
                         </div>
                     </div>
                 </t-tooltip>
+                <SpaceSidebarGroups v-if="item.path === 'knowledge-bases'" :collapsed="uiStore.sidebarCollapsed" />
             </div>
 
             <!-- 历史会话：按来源筛选后统一按日期分组展示 -->
@@ -288,6 +289,7 @@ import AssistantButton from '@/components/assistant/AssistantButton.vue';
 import { MessagePlugin, DialogPlugin, Icon as TIcon } from "tdesign-vue-next";
 import UserMenu from '@/components/UserMenu.vue';
 import TenantSelector from '@/components/TenantSelector.vue';
+import SpaceSidebarGroups from '@/components/SpaceSidebarGroups.vue';
 import { useI18n } from 'vue-i18n';
 import { useEditorResourcesStore } from '@/stores/editorResources';
 

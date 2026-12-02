@@ -19,12 +19,18 @@ var (
 	ErrInvalidAgentSource = errors.New("kb_access: invalid agent source")
 )
 
+// SpaceRoleLookup resolves a Member's explicit Space Role within a Space.
+type SpaceRoleLookup interface {
+	GetMemberRole(ctx context.Context, spaceID, userID string) (types.SpaceRole, bool, error)
+}
+
 // KBRequest keeps the authenticated caller separate from the resource tenant.
 // AgentSourceTenantID is parsed only when the explicit-agent fallback is used.
 type KBRequest struct {
 	Caller              types.Caller
 	AgentID             string
 	AgentSourceTenantID string
+	SpaceRoles          SpaceRoleLookup
 }
 
 // KBAccess binds a resolved resource permission to its original caller.
@@ -33,6 +39,9 @@ type KBAccess struct {
 	Caller            types.Caller
 	EffectiveTenantID uint64
 	Permission        types.OrgMemberRole
+	// SpaceRole carries the resolved Mivo Space Role (space_admin, editor,
+	// contributor, or viewer) when evaluated against a Space.
+	SpaceRole types.SpaceRole
 	// A read resolution must not mint a write grant even for the KB owner.
 	operationPermission types.OrgMemberRole
 }
@@ -108,20 +117,86 @@ func ResolveKB(ctx context.Context, request KBRequest, kb *types.KnowledgeBase, 
 	if caller, ok := ctx.Value(types.CallerContextKey).(types.Caller); ok && caller != request.Caller {
 		return nil, ErrForbidden
 	}
-	grant := func(permission types.OrgMemberRole) (*KBAccess, error) {
+	grant := func(permission types.OrgMemberRole, spaceRole types.SpaceRole) (*KBAccess, error) {
 		return &KBAccess{
 			KnowledgeBase: kb, Caller: request.Caller,
-			EffectiveTenantID: kb.TenantID, Permission: permission, operationPermission: required,
+			EffectiveTenantID: kb.TenantID, Permission: permission, SpaceRole: spaceRole,
+			operationPermission: required,
 		}, nil
 	}
+
+	_, isAPIKey := types.TenantAPIKeyScopeFromContext(ctx)
+
+	// Personal Vault is strictly owned by a single Member and unreadable by
+	// anyone else (even within the same tenant or via API keys/shares).
+	if kb.SpaceType == types.SpaceTypePersonalVault {
+		if isAPIKey {
+			return nil, ErrForbidden
+		}
+		if kb.CreatorID != "" && request.Caller.UserID != "" && kb.CreatorID == request.Caller.UserID &&
+			kb.TenantID == request.Caller.TenantID {
+			return grant(types.OrgRoleAdmin, types.SpaceRoleSpaceAdmin)
+		}
+		return nil, ErrForbidden
+	}
+
 	if kb.TenantID == request.Caller.TenantID {
-		return grant(types.OrgRoleAdmin)
+		if isAPIKey {
+			return grant(types.OrgRoleAdmin, types.SpaceRoleSpaceAdmin)
+		}
+
+		// Public Plaza: every authenticated Member holds default Contributor Role
+		// unless granted an explicit Role in space_members (or created the Space).
+		if kb.SpaceType == types.SpaceTypePublicPlaza {
+			role := types.SpaceRoleContributor
+			if request.SpaceRoles != nil && request.Caller.UserID != "" {
+				explicitRole, found, err := request.SpaceRoles.GetMemberRole(ctx, kb.ID, request.Caller.UserID)
+				if err != nil {
+					return nil, err
+				}
+				if found && explicitRole.IsValid() {
+					role = explicitRole
+				} else if kb.CreatorID != "" && kb.CreatorID == request.Caller.UserID {
+					role = types.SpaceRoleSpaceAdmin
+				}
+			} else if kb.CreatorID != "" && kb.CreatorID == request.Caller.UserID {
+				role = types.SpaceRoleSpaceAdmin
+			}
+			perm := role.ToOrgMemberRole()
+			if !perm.HasPermission(required) {
+				return nil, ErrForbidden
+			}
+			return grant(perm, role)
+		}
+
+		// Department/Project Space (or legacy empty SpaceType): when SpaceRoles
+		// is wired, strictly require Space membership (or Space creator).
+		if request.SpaceRoles != nil && request.Caller.UserID != "" && !types.IsSyntheticUserID(request.Caller.UserID) {
+			role, found, err := request.SpaceRoles.GetMemberRole(ctx, kb.ID, request.Caller.UserID)
+			if err != nil {
+				return nil, err
+			}
+			if !found || !role.IsValid() {
+				if kb.CreatorID != "" && kb.CreatorID == request.Caller.UserID {
+					role = types.SpaceRoleSpaceAdmin
+				} else {
+					return nil, ErrForbidden
+				}
+			}
+			perm := role.ToOrgMemberRole()
+			if !perm.HasPermission(required) {
+				return nil, ErrForbidden
+			}
+			return grant(perm, role)
+		}
+
+		return grant(types.OrgRoleAdmin, types.SpaceRoleSpaceAdmin)
 	}
 	if shares != nil {
 		permissions := NewKBSharePermissions(ctx, shares, request.Caller.TenantID, request.Caller.Role)
 		permission, shared, err := permissions.Permission(kb.ID)
 		if err == nil && shared && permission.HasPermission(required) {
-			return grant(permission)
+			return grant(permission, spaceRoleFromOrgRole(permission))
 		}
 	}
 	if required != types.OrgRoleViewer || agents == nil {
@@ -140,7 +215,7 @@ func ResolveKB(ctx context.Context, request KBRequest, kb *types.KnowledgeBase, 
 			source,
 		)
 		if err == nil && types.SharedAgentIncludesKB(agent, kb) {
-			return grant(types.OrgRoleViewer)
+			return grant(types.OrgRoleViewer, types.SpaceRoleViewer)
 		}
 	} else {
 		allowed,
@@ -149,8 +224,21 @@ func ResolveKB(ctx context.Context, request KBRequest, kb *types.KnowledgeBase, 
 			request.Caller.Role,
 			kb)
 		if err == nil && allowed {
-			return grant(types.OrgRoleViewer)
+			return grant(types.OrgRoleViewer, types.SpaceRoleViewer)
 		}
 	}
 	return nil, ErrForbidden
+}
+
+func spaceRoleFromOrgRole(role types.OrgMemberRole) types.SpaceRole {
+	switch role {
+	case types.OrgRoleAdmin:
+		return types.SpaceRoleSpaceAdmin
+	case types.OrgRoleEditor:
+		return types.SpaceRoleEditor
+	case types.OrgRoleViewer:
+		return types.SpaceRoleViewer
+	default:
+		return ""
+	}
 }

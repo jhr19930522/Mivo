@@ -136,11 +136,12 @@ type rbacGuards struct {
 	// agent). Captured here so route lines can reference g.KBAccess()
 	// without having to plumb the services through every Register*
 	// function.
-	kbService         middleware.KBLookup
-	knowledgeService  middleware.KnowledgeLookup
-	chunkService      middleware.ChunkLookup
-	kbShareService    interfaces.KBShareService
-	agentShareService interfaces.AgentShareService
+	kbService          middleware.KBLookup
+	knowledgeService   middleware.KnowledgeLookup
+	chunkService       middleware.ChunkLookup
+	kbShareService     interfaces.KBShareService
+	agentShareService  interfaces.AgentShareService
+	spaceMemberService interfaces.SpaceMemberService
 
 	// apiKeyAuthorizer is the single source of truth for which routes an
 	// X-API-Key principal may call. Routes opt in via the apiKeyGroup
@@ -163,6 +164,7 @@ func newRBACGuards(
 	chunkService interfaces.ChunkService,
 	kbShareService interfaces.KBShareService,
 	agentShareService interfaces.AgentShareService,
+	spaceMemberService interfaces.SpaceMemberService,
 ) *rbacGuards {
 	g := &rbacGuards{cfg: cfg, apiKeyAuthorizer: middleware.NewAPIKeyRouteAuthorizer()}
 	if kbHandler != nil {
@@ -187,6 +189,7 @@ func newRBACGuards(
 	g.chunkService = chunkService
 	g.kbShareService = kbShareService
 	g.agentShareService = agentShareService
+	g.spaceMemberService = spaceMemberService
 	return g
 }
 
@@ -555,12 +558,13 @@ func (g *rbacGuards) PathTenantMatch() gin.HandlerFunc {
 // because someone shared an agent". The kbID is read from the gin
 // param named in `param` (typically "id" for /knowledge-bases/:id/...).
 func (g *rbacGuards) KBAccessRead(param string) gin.HandlerFunc {
-	return middleware.RequireKBAccess(
+	return middleware.RequireKBAccessWithSpaceRoles(
 		middleware.KBIDFromParam(param),
 		types.OrgRoleViewer,
 		g.kbService,
 		g.kbShareService,
 		g.agentShareService,
+		g.spaceMemberService,
 		g.cfg,
 	)
 }
@@ -569,12 +573,13 @@ func (g *rbacGuards) KBAccessRead(param string) gin.HandlerFunc {
 // at least Editor-level access (own KB or org-shared with editor).
 // Used by FAQ upsert, tag CRUD, chunk update/delete, etc.
 func (g *rbacGuards) KBAccessWrite(param string) gin.HandlerFunc {
-	return middleware.RequireKBAccess(
+	return middleware.RequireKBAccessWithSpaceRoles(
 		middleware.KBIDFromParam(param),
 		types.OrgRoleEditor,
 		g.kbService,
 		g.kbShareService,
 		g.agentShareService,
+		g.spaceMemberService,
 		g.cfg,
 	)
 }
@@ -584,12 +589,13 @@ func (g *rbacGuards) KBAccessWrite(param string) gin.HandlerFunc {
 // back to its parent KB. Used by the chunk routes whose URL addresses
 // the chunk via /chunks/:knowledge_id rather than /knowledge-bases/:id.
 func (g *rbacGuards) KBAccessReadFromKnowledgeIDParam(param string) gin.HandlerFunc {
-	return middleware.RequireKBAccess(
+	return middleware.RequireKBAccessWithSpaceRoles(
 		middleware.KBIDFromKnowledgeIDParam(param, g.knowledgeService),
 		types.OrgRoleViewer,
 		g.kbService,
 		g.kbShareService,
 		g.agentShareService,
+		g.spaceMemberService,
 		g.cfg,
 	)
 }
@@ -597,12 +603,13 @@ func (g *rbacGuards) KBAccessReadFromKnowledgeIDParam(param string) gin.HandlerF
 // KBAccessWriteFromKnowledgeIDParam mirrors KBAccessReadFromKnowledgeIDParam
 // for mutating routes (Editor minimum).
 func (g *rbacGuards) KBAccessWriteFromKnowledgeIDParam(param string) gin.HandlerFunc {
-	return middleware.RequireKBAccess(
+	return middleware.RequireKBAccessWithSpaceRoles(
 		middleware.KBIDFromKnowledgeIDParam(param, g.knowledgeService),
 		types.OrgRoleEditor,
 		g.kbService,
 		g.kbShareService,
 		g.agentShareService,
+		g.spaceMemberService,
 		g.cfg,
 	)
 }
@@ -611,12 +618,13 @@ func (g *rbacGuards) KBAccessWriteFromKnowledgeIDParam(param string) gin.Handler
 // chunk's denormalised KnowledgeBaseID column). Used by
 // /chunks/by-id/:id read routes.
 func (g *rbacGuards) KBAccessReadFromChunkIDParam(param string) gin.HandlerFunc {
-	return middleware.RequireKBAccess(
+	return middleware.RequireKBAccessWithSpaceRoles(
 		middleware.KBIDFromChunkIDParam(param, g.chunkService),
 		types.OrgRoleViewer,
 		g.kbService,
 		g.kbShareService,
 		g.agentShareService,
+		g.spaceMemberService,
 		g.cfg,
 	)
 }
@@ -625,12 +633,64 @@ func (g *rbacGuards) KBAccessReadFromChunkIDParam(param string) gin.HandlerFunc 
 // but requires Editor minimum. Used by chunk write routes that
 // address the chunk via /chunks/by-id/:id.
 func (g *rbacGuards) KBAccessWriteFromChunkIDParam(param string) gin.HandlerFunc {
-	return middleware.RequireKBAccess(
+	return middleware.RequireKBAccessWithSpaceRoles(
 		middleware.KBIDFromChunkIDParam(param, g.chunkService),
 		types.OrgRoleEditor,
 		g.kbService,
 		g.kbShareService,
 		g.agentShareService,
+		g.spaceMemberService,
 		g.cfg,
 	)
+}
+
+// Space-level RBAC guards (ADR-0002): when spaceMemberService is wired,
+// access is evaluated strictly at the Space + Role boundary rather than the
+// legacy tenant-wide role/KB-creator matrix. When spaceMemberService is nil
+// (narrow legacy tests), routes fall back cleanly to the upstream middleware.
+
+func (g *rbacGuards) spaceChain(spaceMW gin.HandlerFunc, legacy ...gin.HandlerFunc) []gin.HandlerFunc {
+	if g.spaceMemberService != nil {
+		return []gin.HandlerFunc{spaceMW}
+	}
+	return legacy
+}
+
+func (g *rbacGuards) SpaceRole(param string, required types.SpaceRole) gin.HandlerFunc {
+	return middleware.RequireSpaceAccess(
+		middleware.KBIDFromParam(param),
+		required,
+		g.kbService,
+		g.kbShareService,
+		g.agentShareService,
+		g.spaceMemberService,
+		g.cfg,
+	)
+}
+
+func (g *rbacGuards) SpaceDocumentMutate(param string) gin.HandlerFunc {
+	return middleware.RequireDocumentMutateAccess(
+		param,
+		g.knowledgeService,
+		g.kbService,
+		g.kbShareService,
+		g.agentShareService,
+		g.spaceMemberService,
+		g.cfg,
+	)
+}
+
+func (g *rbacGuards) withSpaceRole(param string, required types.SpaceRole, h gin.HandlerFunc, legacy ...gin.HandlerFunc) []gin.HandlerFunc {
+	return append(g.spaceChain(g.SpaceRole(param, required), legacy...), h)
+}
+
+func (g *rbacGuards) withSpaceDocumentMutate(param string, h gin.HandlerFunc, legacy ...gin.HandlerFunc) []gin.HandlerFunc {
+	return append(g.spaceChain(g.SpaceDocumentMutate(param), legacy...), h)
+}
+
+func (g *rbacGuards) SpaceBatchMutateFloor() gin.HandlerFunc {
+	if g.spaceMemberService != nil {
+		return g.Viewer()
+	}
+	return g.Contributor()
 }

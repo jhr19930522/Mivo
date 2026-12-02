@@ -65,8 +65,8 @@ func (h *KnowledgeHandler) BatchDownloadKnowledge(c *gin.Context) {
 	}
 
 	kbID := c.Param("id")
-	grant, err := resolveHandlerKBAccessFor(
-		c, kbID, h.kbService, h.kbShareService, h.agentShareService, types.OrgRoleEditor,
+	grant, err := resolveHandlerKBAccessWithSpaceRoles(
+		c, kbID, h.kbService, h.kbShareService, h.agentShareService, h.spaceMemberService, types.OrgRoleViewer,
 	)
 	if err != nil {
 		_ = c.Error(err)

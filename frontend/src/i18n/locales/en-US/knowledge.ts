@@ -1862,5 +1862,38 @@ export default {
       },
       description: 'Observe the image attributes and describe the image first, then decide from the attributes whether to run OCR, saving model calls and speeding up parsing. When the image is recognised as a photograph of a correctable page or label, it is straightened and cropped before recognition to improve OCR accuracy; if that fails, the original image is used.'
     }
+  },
+  space: {
+    createAction: 'New Space',
+    typeLabel: 'Space Tier',
+    typeDescription: 'Access control is enforced strictly at the Space and Role level without folder overrides.',
+    tier: {
+      publicPlaza: 'Public Plaza',
+      departmentProject: 'Department / Project Spaces',
+      personalVault: 'Personal Vault'
+    },
+    role: {
+      space_admin: 'Space Admin',
+      editor: 'Editor',
+      contributor: 'Contributor',
+      viewer: 'Viewer'
+    },
+    members: {
+      navLabel: 'Members & Roles',
+      title: 'Space Members & Roles',
+      description: 'Assign Space Admin, Editor, Contributor, or Viewer roles for this Space.',
+      personalVaultNotice: 'Personal Vaults are strictly private to their owner and cannot be shared with other members.',
+      identifierPlaceholder: 'Enter member email or member ID',
+      addButton: 'Assign Role',
+      empty: 'No members assigned to this Space yet',
+      loadFailed: 'Failed to load Space members',
+      addSuccess: 'Member role assigned',
+      addFailed: 'Failed to assign member role',
+      roleUpdated: 'Member role updated',
+      roleUpdateFailed: 'Failed to update member role',
+      removeConfirm: 'Remove {name} from this Space?',
+      removeSuccess: 'Member removed from Space',
+      removeFailed: 'Failed to remove member'
+    }
   }
 }

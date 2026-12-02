@@ -63,6 +63,9 @@ type KnowledgeBase struct {
 	Name string `yaml:"name"                    json:"name"                    binding:"required" extensions:"x-agent,x-agent-required"`
 	// Type of the knowledge base: document, faq or wiki. Empty means document.
 	Type string `yaml:"type"                    json:"type"                    gorm:"type:varchar(32);default:'document'" enums:"document,faq,wiki" extensions:"x-agent"`
+	// SpaceType classifies this Space into one of Mivo's three tiers:
+	// public_plaza, department_project, or personal_vault.
+	SpaceType SpaceType `yaml:"space_type"              json:"space_type"              gorm:"type:varchar(32);not null;default:'department_project'" enums:"public_plaza,department_project,personal_vault" extensions:"x-agent"`
 	// Whether this knowledge base is temporary (ephemeral) and should be hidden from UI
 	IsTemporary bool `yaml:"is_temporary"            json:"is_temporary"            gorm:"default:false"`
 	// Description of the knowledge base
@@ -154,6 +157,9 @@ type KnowledgeBase struct {
 	// 仅在列表场景由 handler 批量回填，不落库；为空表示创建者无法解析（用户已删除、
 	// CreatorID 为空的老数据等）。前端用它在卡片来源徽章上做 mine vs workspace 的二分。
 	CreatorName string `yaml:"-"                       json:"creator_name,omitempty"  gorm:"-"`
+	// MyRole holds the authenticated caller's effective Space Role in this Space
+	// (space_admin, editor, contributor, or viewer). Populated per-request, never persisted.
+	MyRole SpaceRole `yaml:"-"                       json:"my_role,omitempty"       gorm:"-"`
 }
 
 // KnowledgeBaseConfig represents the knowledge base configuration

@@ -49,10 +49,16 @@ func RequestIDFromContext(ctx context.Context) (string, bool) {
 	return v, ok && v != ""
 }
 
-// UserIDFromContext extracts the user ID string from ctx.
+// UserIDFromContext extracts the user ID string from ctx, falling back to
+// CallerContextKey when only WithCaller was applied.
 func UserIDFromContext(ctx context.Context) (string, bool) {
-	v, ok := ctx.Value(UserIDContextKey).(string)
-	return v, ok && v != ""
+	if v, ok := ctx.Value(UserIDContextKey).(string); ok && v != "" {
+		return v, true
+	}
+	if caller, ok := ctx.Value(CallerContextKey).(Caller); ok && caller.UserID != "" {
+		return caller.UserID, true
+	}
+	return "", false
 }
 
 // WithWikiEditSource marks ctx so wiki page writes performed under it are

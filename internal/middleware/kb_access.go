@@ -189,6 +189,28 @@ func RequireKBAccess(
 	agentShareService interfaces.AgentShareService,
 	cfg *config.Config,
 ) gin.HandlerFunc {
+	return RequireKBAccessWithSpaceRoles(
+		resolveKBID,
+		requiredPermission,
+		kbService,
+		kbShareService,
+		agentShareService,
+		nil,
+		cfg,
+	)
+}
+
+// RequireKBAccessWithSpaceRoles is RequireKBAccess with an optional SpaceRoleLookup
+// for enforcing Mivo's Space + Role boundaries (ADR-0002).
+func RequireKBAccessWithSpaceRoles(
+	resolveKBID KBIDResolver,
+	requiredPermission types.OrgMemberRole,
+	kbService KBLookup,
+	kbShareService interfaces.KBShareService,
+	agentShareService interfaces.AgentShareService,
+	spaceRoles access.SpaceRoleLookup,
+	cfg *config.Config,
+) gin.HandlerFunc {
 	warnOnNilConfig(cfg)
 	return func(c *gin.Context) {
 		kbID, err := resolveKBID(c)
@@ -205,42 +227,37 @@ func RequireKBAccess(
 			return
 		}
 
-		grant, err := resolveKBAccess(ctx, c, kbID, requiredPermission, kbService, kbShareService, agentShareService)
-		switch {
-		case stderrors.Is(err, access.ErrUnauthorized):
-			_ = c.Error(apperrors.NewUnauthorizedError("Unauthorized"))
-			c.Abort()
-			return
-		case stderrors.Is(err, access.ErrNotFound):
-			_ = c.Error(apperrors.NewNotFoundError("knowledge base not found"))
-			c.Abort()
-			return
-		case stderrors.Is(err, access.ErrForbidden):
-			_ = c.Error(apperrors.NewForbiddenError("Permission denied to access this knowledge base"))
-			c.Abort()
-			return
-		case stderrors.Is(err, access.ErrInvalidAgentSource):
-			_ = c.Error(apperrors.NewBadRequestError("invalid agent_source_tenant_id"))
-			c.Abort()
-			return
-		case err != nil:
-			logger.ErrorWithFields(ctx, err, nil)
-			// Transient/internal -> 503 so monitoring catches the
-			// underlying failure rather than a misleading 500.
-			_ = c.Error(apperrors.NewServiceUnavailableError("cannot verify KB access right now"))
-			c.Abort()
+		grant, err := resolveKBAccessWithSpaceRoles(
+			ctx, c, kbID, requiredPermission, kbService, kbShareService, agentShareService, spaceRoles,
+		)
+		if err != nil {
+			abortKBAccessError(c, err)
 			return
 		}
 
-		// Stash the resolution and rewrite the request to carry the
-		// effective tenant id. Handlers reading tenant from context now
-		// see the source-tenant for shared KBs (so retrieval queries
-		// hit the right embedding store) without having to know.
 		c.Set(KBAccessContextKey, grant)
 		newCtx := grant.Context(ctx)
 		c.Request = c.Request.WithContext(newCtx)
 		c.Next()
 	}
+}
+
+func abortKBAccessError(c *gin.Context, err error) {
+	ctx := c.Request.Context()
+	switch {
+	case stderrors.Is(err, access.ErrUnauthorized):
+		_ = c.Error(apperrors.NewUnauthorizedError("Unauthorized"))
+	case stderrors.Is(err, access.ErrNotFound):
+		_ = c.Error(apperrors.NewNotFoundError("knowledge base not found"))
+	case stderrors.Is(err, access.ErrForbidden):
+		_ = c.Error(apperrors.NewForbiddenError("Permission denied to access this knowledge base"))
+	case stderrors.Is(err, access.ErrInvalidAgentSource):
+		_ = c.Error(apperrors.NewBadRequestError("invalid agent_source_tenant_id"))
+	default:
+		logger.ErrorWithFields(ctx, err, nil)
+		_ = c.Error(apperrors.NewServiceUnavailableError("cannot verify KB access right now"))
+	}
+	c.Abort()
 }
 
 // KBAccessRequest captures caller identity before a guard scopes the request
@@ -266,7 +283,7 @@ func KBAccessRequest(c *gin.Context) access.KBRequest {
 	}
 }
 
-func resolveKBAccess(
+func resolveKBAccessWithSpaceRoles(
 	ctx context.Context,
 	c *gin.Context,
 	kbID string,
@@ -274,8 +291,10 @@ func resolveKBAccess(
 	kbService KBLookup,
 	kbShareService interfaces.KBShareService,
 	agentShareService interfaces.AgentShareService,
+	spaceRoles access.SpaceRoleLookup,
 ) (*KBAccess, error) {
 	request := KBAccessRequest(c)
+	request.SpaceRoles = spaceRoles
 	if request.Caller.TenantID == 0 {
 		return nil, access.ErrUnauthorized
 	}

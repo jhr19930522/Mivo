@@ -64,9 +64,10 @@ type knowledgeBaseService struct {
 	dsRepo          interfaces.DataSourceRepository
 	syncLogRepo     interfaces.SyncLogRepository
 	dsScheduler     *datasource.Scheduler
-	audit           interfaces.AuditLogService
-	resourceCatalog interfaces.ResourceCatalog
-	wikiRepo        interfaces.WikiPageRepository
+	audit              interfaces.AuditLogService
+	resourceCatalog    interfaces.ResourceCatalog
+	wikiRepo           interfaces.WikiPageRepository
+	spaceMemberService interfaces.SpaceMemberService
 }
 
 // NewKnowledgeBaseService creates a new knowledge base service
@@ -91,29 +92,31 @@ func NewKnowledgeBaseService(repo interfaces.KnowledgeBaseRepository,
 	audit interfaces.AuditLogService,
 	resourceCatalog interfaces.ResourceCatalog,
 	wikiRepo interfaces.WikiPageRepository,
+	spaceMemberService interfaces.SpaceMemberService,
 ) interfaces.KnowledgeBaseService {
 	return &knowledgeBaseService{
-		repo:            repo,
-		kgRepo:          kgRepo,
-		chunkRepo:       chunkRepo,
-		shareRepo:       shareRepo,
-		kbShareService:  kbShareService,
-		modelService:    modelService,
-		retrieveEngine:  retrieveEngine,
-		ownership:       ownership,
-		tenantRepo:      tenantRepo,
-		fileSvc:         fileSvc,
-		storageResolver: storageResolver,
-		graphEngine:     graphEngine,
-		asynqClient:     asynqClient,
-		taskInspector:   taskInspector,
-		taskPendingRepo: taskPendingRepo,
-		dsRepo:          dsRepo,
-		syncLogRepo:     syncLogRepo,
-		dsScheduler:     dsScheduler,
-		audit:           audit,
-		resourceCatalog: resourceCatalog,
-		wikiRepo:        wikiRepo,
+		repo:               repo,
+		kgRepo:             kgRepo,
+		chunkRepo:          chunkRepo,
+		shareRepo:          shareRepo,
+		kbShareService:     kbShareService,
+		modelService:       modelService,
+		retrieveEngine:     retrieveEngine,
+		ownership:          ownership,
+		tenantRepo:         tenantRepo,
+		fileSvc:            fileSvc,
+		storageResolver:    storageResolver,
+		graphEngine:        graphEngine,
+		asynqClient:        asynqClient,
+		taskInspector:      taskInspector,
+		taskPendingRepo:    taskPendingRepo,
+		dsRepo:             dsRepo,
+		syncLogRepo:        syncLogRepo,
+		dsScheduler:        dsScheduler,
+		audit:              audit,
+		resourceCatalog:    resourceCatalog,
+		wikiRepo:           wikiRepo,
+		spaceMemberService: spaceMemberService,
 	}
 }
 
@@ -153,6 +156,11 @@ func (s *knowledgeBaseService) CreateKnowledgeBase(ctx context.Context,
 	// re-attribute.
 	if uid, ok := types.UserIDFromContext(ctx); ok && !types.IsSyntheticUserID(uid) {
 		kb.CreatorID = uid
+	}
+	if kb.SpaceType == "" {
+		kb.SpaceType = types.DefaultSpaceType
+	} else if !kb.SpaceType.IsValid() {
+		return nil, apperrors.NewBadRequestError("invalid space_type: must be public_plaza, department_project, or personal_vault")
 	}
 	kb.EnsureDefaults()
 	applyTenantDefaultStorageProvider(ctx, kb)
@@ -199,6 +207,13 @@ func (s *knowledgeBaseService) CreateKnowledgeBase(ctx context.Context,
 			"tenant_id":         kb.TenantID,
 		})
 		return nil, err
+	}
+	if s.spaceMemberService != nil && kb.CreatorID != "" {
+		if err := s.spaceMemberService.EnsureCreatorSpaceAdmin(ctx, kb.ID, kb.CreatorID); err != nil {
+			logger.Warnf(ctx, "Failed to assign creator space_admin for space %s user %s: %v", kb.ID, kb.CreatorID, err)
+		} else {
+			kb.MyRole = types.SpaceRoleSpaceAdmin
+		}
 	}
 	recordKBActivity(ctx, s.audit, kb.TenantID, kb.ID, types.AuditActionKBCreated,
 		"knowledge_base", kb.ID, types.AuditOutcomeSuccess, map[string]any{
@@ -379,9 +394,19 @@ func (s *knowledgeBaseService) GetKnowledgeBasesByIDsOnly(ctx context.Context, i
 	return kbs, nil
 }
 
-// ListKnowledgeBases returns all knowledge bases for a tenant
+// ListKnowledgeBases returns all knowledge bases visible to the caller in the tenant
 func (s *knowledgeBaseService) ListKnowledgeBases(ctx context.Context) ([]*types.KnowledgeBase, error) {
 	tenantID := types.MustTenantIDFromContext(ctx)
+	userID, hasUser := types.UserIDFromContext(ctx)
+	_, isAPIKey := types.TenantAPIKeyScopeFromContext(ctx)
+	isHumanCaller := hasUser && userID != "" && !types.IsSyntheticUserID(userID) && !isAPIKey
+
+	if isHumanCaller && s.spaceMemberService != nil {
+		if err := s.spaceMemberService.EnsureMemberDefaultSpaces(ctx, userID, tenantID); err != nil {
+			logger.Warnf(ctx, "Failed to ensure default spaces during list for user %s tenant %d: %v",
+				userID, tenantID, err)
+		}
+	}
 
 	kbs, err := s.repo.ListKnowledgeBasesByTenantID(ctx, tenantID)
 	if err != nil {
@@ -393,6 +418,72 @@ func (s *knowledgeBaseService) ListKnowledgeBases(ctx context.Context) ([]*types
 			"tenant_id": tenantID,
 		})
 		return nil, err
+	}
+
+	if isHumanCaller {
+		if s.spaceMemberService != nil {
+			roleMap, roleErr := s.spaceMemberService.ListMemberRolesByUser(ctx, userID)
+			if roleErr != nil {
+				logger.ErrorWithFields(ctx, roleErr, map[string]interface{}{
+					"tenant_id": tenantID,
+					"user_id":   userID,
+				})
+				return nil, roleErr
+			}
+			visible := make([]*types.KnowledgeBase, 0, len(kbs))
+			for _, kb := range kbs {
+				if kb == nil {
+					continue
+				}
+				switch kb.SpaceType {
+				case types.SpaceTypePersonalVault:
+					if kb.CreatorID != "" && kb.CreatorID == userID {
+						kb.MyRole = types.SpaceRoleSpaceAdmin
+						visible = append(visible, kb)
+					}
+				case types.SpaceTypePublicPlaza:
+					role := types.SpaceRoleContributor
+					if r, ok := roleMap[kb.ID]; ok && r.IsValid() {
+						role = r
+					} else if kb.CreatorID != "" && kb.CreatorID == userID {
+						role = types.SpaceRoleSpaceAdmin
+					}
+					kb.MyRole = role
+					visible = append(visible, kb)
+				default:
+					if r, ok := roleMap[kb.ID]; ok && r.IsValid() {
+						kb.MyRole = r
+						visible = append(visible, kb)
+					} else if kb.CreatorID != "" && kb.CreatorID == userID {
+						kb.MyRole = types.SpaceRoleSpaceAdmin
+						visible = append(visible, kb)
+					}
+				}
+			}
+			kbs = visible
+		} else {
+			// Even without spaceMemberService wired, never leak another Member's Personal Vault.
+			visible := make([]*types.KnowledgeBase, 0, len(kbs))
+			for _, kb := range kbs {
+				if kb == nil {
+					continue
+				}
+				if kb.SpaceType == types.SpaceTypePersonalVault && kb.CreatorID != userID {
+					continue
+				}
+				visible = append(visible, kb)
+			}
+			kbs = visible
+		}
+	} else if isAPIKey {
+		// API keys never access Personal Vaults.
+		visible := make([]*types.KnowledgeBase, 0, len(kbs))
+		for _, kb := range kbs {
+			if kb != nil && kb.SpaceType != types.SpaceTypePersonalVault {
+				visible = append(visible, kb)
+			}
+		}
+		kbs = visible
 	}
 
 	// Query knowledge count and chunk count for each knowledge base

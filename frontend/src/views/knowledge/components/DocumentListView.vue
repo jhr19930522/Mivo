@@ -17,6 +17,7 @@ interface Tag {
 
 interface KnowledgeItem {
   id: string;
+  creator_id?: string;
   file_name: string;
   original_file_name?: string;
   folder_path?: string;
@@ -42,6 +43,7 @@ const props = defineProps<{
   canEdit: boolean;
   canDownload: boolean;
   canMutateKnowledge: boolean;
+  canMutateDocument?: (item: KnowledgeItem) => boolean;
   traceVisibleIds: Record<string, boolean>;
   loading?: boolean;
   /** Every folder of the knowledge base, for the "move to folder" picker. */
@@ -88,6 +90,9 @@ const { t } = useI18n();
 const tagEditorId = ref<string | null>(null);
 const subFolderRows = computed(() => props.subFolders || []);
 const openFolder = (folder: FolderEntry) => emit('open-folder', folder.path);
+const canMutateRow = (item: KnowledgeItem): boolean =>
+  props.canMutateDocument ? props.canMutateDocument(item) : props.canMutateKnowledge;
+const showActionsColumn = computed(() => props.canEdit || props.canDownload || Boolean(props.canMutateDocument));
 
 const formatTime = (time?: string) => {
   if (!time) return '--';
@@ -314,7 +319,7 @@ const handleAction = (action: 'download' | 'edit' | 'reparse' | 'cancel-parse' |
       <div class="cell cell-name" role="columnheader">{{ t('knowledgeBase.columnName') }}</div>
       <div class="cell cell-tags" role="columnheader">{{ t('knowledgeBase.columnTag') }}</div>
       <div class="cell cell-status" role="columnheader">{{ t('knowledgeBase.columnStatus') }}</div>
-      <div class="cell cell-actions" role="columnheader" v-if="canEdit"></div>
+      <div class="cell cell-actions" role="columnheader" v-if="showActionsColumn"></div>
     </div>
 
     <div class="doc-list-body" role="rowgroup">
@@ -352,18 +357,18 @@ const handleAction = (action: 'download' | 'edit' | 'reparse' | 'cancel-parse' |
         </div>
 
         <div class="cell cell-tags" role="cell">
-          <KnowledgeTagPopover :kb-id="kbId" :knowledge-id="item.id" :tags="item.tags || []" :disabled="!canEdit"
+          <KnowledgeTagPopover :kb-id="kbId" :knowledge-id="item.id" :tags="item.tags || []" :disabled="!canMutateRow(item)"
             :visible="tagEditorId === item.id"
             @update:visible="(visible: boolean) => { if (visible) tagEditorId = item.id; else if (tagEditorId === item.id) tagEditorId = null }"
             @changed="emit('tags-changed', $event)">
             <div class="row-tag-trigger">
               <div v-if="item.tags?.length" class="row-tags">
                 <button v-for="tag in item.tags.slice(0, 5)" :key="tag.id" type="button" class="row-tag"
-                  :disabled="!canEdit" :title="tag.name">{{ tag.name }}</button>
+                  :disabled="!canMutateRow(item)" :title="tag.name">{{ tag.name }}</button>
                 <button v-if="item.tags.length > 5" type="button" class="row-tag row-tag--overflow"
-                  :disabled="!canEdit" :title="item.tags.slice(5).map(tag => tag.name).join(', ')">+{{ item.tags.length - 5 }}</button>
+                  :disabled="!canMutateRow(item)" :title="item.tags.slice(5).map(tag => tag.name).join(', ')">+{{ item.tags.length - 5 }}</button>
               </div>
-              <button v-else-if="canEdit" type="button" class="row-tag-add">
+              <button v-else-if="canMutateRow(item)" type="button" class="row-tag-add">
                 <t-icon name="add" size="12px" />
                 {{ t('knowledgeBase.tagAddAction') }}
               </button>
@@ -386,8 +391,8 @@ const handleAction = (action: 'download' | 'edit' | 'reparse' | 'cancel-parse' |
           </template>
         </div>
 
-        <div class="cell cell-actions" role="cell" v-if="canEdit" @click.stop>
-          <t-popup :visible="moreOpen === item.id" placement="bottom-right" trigger="click" destroy-on-close overlay-class-name="card-more"
+        <div class="cell cell-actions" role="cell" v-if="showActionsColumn" @click.stop>
+          <t-popup v-if="canDownload || canMutateRow(item)" :visible="moreOpen === item.id" placement="bottom-right" trigger="click" destroy-on-close overlay-class-name="card-more"
             :on-visible-change="(v: boolean) => onMoreVisible(item.id, v)">
             <button class="row-more-btn" :class="{ active: moreOpen === item.id }" type="button"
               :aria-label="`${item.file_name} · ${t('knowledgeBase.columnActions')}`" :aria-expanded="moreOpen === item.id">
@@ -407,14 +412,14 @@ const handleAction = (action: 'download' | 'edit' | 'reparse' | 'cancel-parse' |
 
               <!-- Normal menu -->
               <div v-else-if="moveMenuMode === 'normal'" class="card-menu">
-                <button type="button" class="card-menu-item row-tag-menu-action" @click.stop="moreOpen = null; tagEditorId = item.id">
+                <button v-if="canMutateRow(item)" type="button" class="card-menu-item row-tag-menu-action" @click.stop="moreOpen = null; tagEditorId = item.id">
                   <t-icon name="discount" class="icon" />
                   <span>{{ t('knowledgeBase.tagEditDialogHeading') }}</span>
                 </button>
                 <DocumentActionMenu
                   :item="item"
                   :can-download="canDownload"
-                  :can-mutate-knowledge="canMutateKnowledge"
+                  :can-mutate-knowledge="canMutateRow(item)"
                   :trace-visible="!!traceVisibleIds[item.id] || (item.parse_status === 'pending' || item.parse_status === 'processing' || item.parse_status === 'finalizing')"
                   @download="handleAction('download', item)"
                   @edit="handleAction('edit', item)"

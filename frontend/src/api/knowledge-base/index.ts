@@ -325,6 +325,7 @@ export function createKnowledgeBase(data: {
   name: string;
   description?: string;
   type?: 'document' | 'faq';
+  space_type?: 'public_plaza' | 'department_project' | 'personal_vault';
   chunking_config?: any;
   image_processing_config?: ImageProcessingConfig;
   embedding_model_id?: string;

@@ -111,8 +111,16 @@ func runBatchDownload(
 	return w
 }
 
+func setIsolatedTempDir(t *testing.T) {
+	t.Helper()
+	dir := t.TempDir()
+	t.Setenv("TMPDIR", dir)
+	t.Setenv("TMP", dir)
+	t.Setenv("TEMP", dir)
+}
+
 func TestBatchDownloadKnowledgeProducesCompleteZIP(t *testing.T) {
-	t.Setenv("TMPDIR", t.TempDir())
+	setIsolatedTempDir(t)
 	svc := &downloadKnowledgeStub{
 		items: []*types.Knowledge{
 			{ID: "a", TenantID: 7, KnowledgeBaseID: "kb-1", FilePath: "stored-a"},
@@ -188,9 +196,12 @@ func TestBatchDownloadKnowledgeRejectsInvalidSelectionsBeforeReading(t *testing.
 			kb:   &types.KnowledgeBase{ID: "kb-1", TenantID: 7},
 		},
 		{
-			name: "共享只读", ids: []string{"a"}, status: 403,
-			kb:    &types.KnowledgeBase{ID: "kb-1", TenantID: 8},
-			share: &downloadShareStub{permission: types.OrgRoleViewer},
+			name: "无共享跨租户", ids: []string{"a"}, status: 403,
+			kb: &types.KnowledgeBase{ID: "kb-1", TenantID: 8},
+		},
+		{
+			name: "他人私密库", ids: []string{"a"}, status: 403,
+			kb: &types.KnowledgeBase{ID: "kb-1", TenantID: 7, CreatorID: "other-user", SpaceType: types.SpaceTypePersonalVault},
 		},
 		{
 			name: "密钥无此库权限", ids: []string{"a"}, status: 403,
@@ -213,7 +224,7 @@ func TestBatchDownloadKnowledgeRejectsInvalidSelectionsBeforeReading(t *testing.
 }
 
 func TestBatchDownloadKnowledgeFailureDoesNotReturnPartialZIP(t *testing.T) {
-	t.Setenv("TMPDIR", t.TempDir())
+	setIsolatedTempDir(t)
 	svc := &downloadKnowledgeStub{
 		items: []*types.Knowledge{
 			{ID: "a", TenantID: 7, KnowledgeBaseID: "kb-1", FilePath: "a"},
@@ -270,6 +281,20 @@ func TestBatchDownloadKnowledgeAllowsSharedEditor(t *testing.T) {
 	w := runBatchDownload(t, svc, []string{"a"},
 		&types.KnowledgeBase{ID: "kb-1", TenantID: 8},
 		&downloadShareStub{permission: types.OrgRoleEditor}, nil)
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+	require.Equal(t, []string{"a"}, svc.opened)
+}
+
+func TestBatchDownloadKnowledgeAllowsSharedViewer(t *testing.T) {
+	setIsolatedTempDir(t)
+	svc := &downloadKnowledgeStub{
+		items:          []*types.Knowledge{{ID: "a", TenantID: 8, KnowledgeBaseID: "kb-1", FilePath: "stored-a"}},
+		names:          map[string]string{"a": "shared-viewer.txt"},
+		expectedTenant: 8,
+	}
+	w := runBatchDownload(t, svc, []string{"a"},
+		&types.KnowledgeBase{ID: "kb-1", TenantID: 8},
+		&downloadShareStub{permission: types.OrgRoleViewer}, nil)
 	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
 	require.Equal(t, []string{"a"}, svc.opened)
 }

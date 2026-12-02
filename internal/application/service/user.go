@@ -105,13 +105,14 @@ func getJwtSecret() string {
 
 // userService implements the UserService interface
 type userService struct {
-	userRepo         interfaces.UserRepository
-	tokenRepo        interfaces.AuthTokenRepository
-	tenantService    interfaces.TenantService
-	memberService    interfaces.TenantMemberService
-	config           *config.Config
-	systemSettingSvc interfaces.SystemSettingService
-	sandboxReleaser  SandboxOwnerReleaser
+	userRepo           interfaces.UserRepository
+	tokenRepo          interfaces.AuthTokenRepository
+	tenantService      interfaces.TenantService
+	memberService      interfaces.TenantMemberService
+	spaceMemberService interfaces.SpaceMemberService
+	config             *config.Config
+	systemSettingSvc   interfaces.SystemSettingService
+	sandboxReleaser    SandboxOwnerReleaser
 }
 
 // NewUserService creates a new user service instance
@@ -122,14 +123,16 @@ func NewUserService(
 	tenantService interfaces.TenantService,
 	memberService interfaces.TenantMemberService,
 	systemSettingSvc interfaces.SystemSettingService,
+	spaceMemberService interfaces.SpaceMemberService,
 ) interfaces.UserService {
 	return &userService{
-		userRepo:         userRepo,
-		tokenRepo:        tokenRepo,
-		tenantService:    tenantService,
-		memberService:    memberService,
-		config:           configInfo,
-		systemSettingSvc: systemSettingSvc,
+		userRepo:           userRepo,
+		tokenRepo:          tokenRepo,
+		tenantService:      tenantService,
+		memberService:      memberService,
+		spaceMemberService: spaceMemberService,
+		config:             configInfo,
+		systemSettingSvc:   systemSettingSvc,
 	}
 }
 
@@ -230,6 +233,13 @@ func (s *userService) Register(ctx context.Context, req *types.RegisterRequest) 
 			_ = s.userRepo.DeleteUser(ctx, user.ID)
 			_ = s.tenantService.DeleteTenant(ctx, createdTenant.ID)
 			return nil, errors.New("failed to finalise workspace ownership")
+		}
+	}
+
+	if user.TenantID > 0 && s.spaceMemberService != nil {
+		if err := s.spaceMemberService.EnsureMemberDefaultSpaces(ctx, user.ID, user.TenantID); err != nil {
+			logger.Warnf(ctx, "Failed to provision default spaces for user %s tenant %d: %v",
+				user.ID, user.TenantID, err)
 		}
 	}
 
@@ -342,6 +352,13 @@ func (s *userService) Login(ctx context.Context, req *types.LoginRequest) (*type
 	}
 
 	memberships := s.buildMembershipsForUser(ctx, user, tenant)
+
+	if resolvedTenantID > 0 && s.spaceMemberService != nil {
+		if err := s.spaceMemberService.EnsureMemberDefaultSpaces(ctx, user.ID, resolvedTenantID); err != nil {
+			logger.Warnf(ctx, "Failed to ensure default spaces on login for user %s tenant %d: %v",
+				user.ID, resolvedTenantID, err)
+		}
+	}
 
 	logger.Info(ctx, "User logged in successfully")
 	return &types.LoginResponse{
@@ -612,6 +629,13 @@ func (s *userService) LoginWithOIDC(
 		}
 	}
 	memberships := s.buildMembershipsForUser(ctx, user, tenant)
+
+	if resolvedTenantID > 0 && s.spaceMemberService != nil {
+		if err := s.spaceMemberService.EnsureMemberDefaultSpaces(ctx, user.ID, resolvedTenantID); err != nil {
+			logger.Warnf(ctx, "OIDC login: failed to ensure default spaces for user %s tenant %d: %v",
+				user.ID, resolvedTenantID, err)
+		}
+	}
 
 	return &types.OIDCCallbackResponse{
 		Success:      true,
