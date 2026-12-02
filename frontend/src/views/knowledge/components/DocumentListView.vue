@@ -8,12 +8,14 @@ import DocumentFileIcon from './DocumentFileIcon.vue';
 import DocumentActionMenu from './DocumentActionMenu.vue';
 import FolderPickerMenu, { type FolderOption } from './FolderPickerMenu.vue';
 import { shownStall } from '@/utils/knowledgeProcessingStall';
+import { canOneClickReindex, isFailedIndexStatus, isIndexingInFlight } from '../documentIndexStatus';
 import type { FolderEntry } from '../folderTree';
 
 interface Tag {
   id: string;
   name: string;
   color?: string;
+  source?: 'manual' | 'ai';
 }
 
 interface KnowledgeItem {
@@ -28,6 +30,7 @@ interface KnowledgeItem {
   tags?: Tag[];
   parse_status?: string;
   summary_status?: string;
+  error_message?: string;
   updated_at?: string;
   source?: string;
   description?: string;
@@ -78,7 +81,7 @@ const emit = defineEmits<{
   (e: 'open', item: KnowledgeItem): void;
   (e: 'toggle-row', id: string, checked: boolean, shiftKey: boolean): void;
   (e: 'toggle-all', checked: boolean): void;
-  (e: 'action', action: 'download' | 'edit' | 'reparse' | 'cancel-parse' | 'move' | 'move-folder' | 'delete' | 'view-trace' | 'batch-manage', item: KnowledgeItem): void;
+  (e: 'action', action: 'download' | 'edit' | 'reparse' | 'reindex-now' | 'cancel-parse' | 'move' | 'move-folder' | 'delete' | 'view-trace' | 'batch-manage', item: KnowledgeItem): void;
   (e: 'probe-trace', item: KnowledgeItem): void;
   (e: 'tags-changed', payload?: { deletedTagId?: string }): void;
   (e: 'open-folder', path: string): void;
@@ -161,6 +164,14 @@ const computeStatus = (item: KnowledgeItem): StatusInfo => {
       hint: t('knowledgeBase.stalledHint', { minutes: item.stalled_minutes }),
     };
   }
+  if (item.parse_status === 'pending_index') {
+    return {
+      label: t('knowledgeBase.statusPendingIndex'),
+      theme: 'default',
+      icon: 'time',
+      hint: t('knowledgeBase.pendingIndexHint'),
+    };
+  }
   if (item.parse_status === 'pending' || item.parse_status === 'processing') {
     return { label: t('knowledgeBase.statusProcessing'), theme: 'primary', icon: 'loading', spin: true };
   }
@@ -176,8 +187,13 @@ const computeStatus = (item: KnowledgeItem): StatusInfo => {
     }
     return { label: t('knowledgeBase.statusFinalizing'), theme: 'primary', icon: 'loading', spin: true };
   }
-  if (item.parse_status === 'failed') {
-    return { label: t('knowledgeBase.statusFailed'), theme: 'danger', icon: 'close-circle' };
+  if (isFailedIndexStatus(item.parse_status)) {
+    return {
+      label: t('knowledgeBase.statusFailedIndex'),
+      theme: 'danger',
+      icon: 'close-circle',
+      hint: item.error_message || t('knowledgeBase.failedIndexHint'),
+    };
   }
   if (item.parse_status === 'cancelled') {
     return { label: t('knowledgeBase.statusCancelled'), theme: 'default', icon: 'stop-circle' };
@@ -268,7 +284,7 @@ const onFolderPicked = (item: KnowledgeItem, path: string) => {
   emit('move-to-folder', item, path);
 };
 
-const handleAction = (action: 'download' | 'edit' | 'reparse' | 'cancel-parse' | 'move' | 'move-folder' | 'delete' | 'view-trace' | 'batch-manage', item: KnowledgeItem) => {
+const handleAction = (action: 'download' | 'edit' | 'reparse' | 'reindex-now' | 'cancel-parse' | 'move' | 'move-folder' | 'delete' | 'view-trace' | 'batch-manage', item: KnowledgeItem) => {
   // The folder picker opens inside this same popup, so keep the menu open.
   if (action === 'move-folder') {
     folderPickerItemId.value = item.id;
@@ -384,7 +400,13 @@ const handleAction = (action: 'download' | 'edit' | 'reparse' | 'cancel-parse' |
             <div class="row-tag-trigger">
               <div v-if="item.tags?.length" class="row-tags">
                 <button v-for="tag in item.tags.slice(0, 5)" :key="tag.id" type="button" class="row-tag"
-                  :disabled="!canMutateRow(item)" :title="tag.name">{{ tag.name }}</button>
+                  :class="{ 'row-tag--ai': tag.source === 'ai' }"
+                  :disabled="!canMutateRow(item)"
+                  :title="tag.source === 'ai' ? `${tag.name} (${t('knowledgeBase.tagSourceAiTooltip')})` : tag.name">
+                  <span v-if="tag.color" class="row-tag__dot" :style="{ backgroundColor: tag.color }" aria-hidden="true" />
+                  <span class="row-tag__name">{{ tag.name }}</span>
+                  <span v-if="tag.source === 'ai'" class="row-tag__ai-badge">AI</span>
+                </button>
                 <button v-if="item.tags.length > 5" type="button" class="row-tag row-tag--overflow"
                   :disabled="!canMutateRow(item)" :title="item.tags.slice(5).map(tag => tag.name).join(', ')">+{{ item.tags.length - 5 }}</button>
               </div>
@@ -397,18 +419,30 @@ const handleAction = (action: 'download' | 'edit' | 'reparse' | 'cancel-parse' |
         </div>
 
         <div class="cell cell-status" role="cell">
-          <template v-if="statusByRow.get(item.id) as StatusInfo | undefined">
-            <t-tag v-if="statusByRow.get(item.id)!.label !== '--'" size="small" :theme="statusByRow.get(item.id)!.theme"
-              variant="light" class="row-status-tag" :class="`status-${statusByRow.get(item.id)!.theme}`"
-              :title="statusByRow.get(item.id)!.hint">
-              <template v-if="statusByRow.get(item.id)!.icon" #icon>
-                <t-icon :name="statusByRow.get(item.id)!.icon!"
-                  :class="{ 'icon-spin': statusByRow.get(item.id)!.spin }" />
-              </template>
-              {{ statusByRow.get(item.id)!.label }}
-            </t-tag>
-            <span v-else class="row-muted">--</span>
-          </template>
+          <div class="row-status-wrap">
+            <template v-if="statusByRow.get(item.id) as StatusInfo | undefined">
+              <t-tag v-if="statusByRow.get(item.id)!.label !== '--'" size="small" :theme="statusByRow.get(item.id)!.theme"
+                variant="light" class="row-status-tag" :class="`status-${statusByRow.get(item.id)!.theme}`"
+                :title="statusByRow.get(item.id)!.hint">
+                <template v-if="statusByRow.get(item.id)!.icon" #icon>
+                  <t-icon :name="statusByRow.get(item.id)!.icon!"
+                    :class="{ 'icon-spin': statusByRow.get(item.id)!.spin }" />
+                </template>
+                {{ statusByRow.get(item.id)!.label }}
+              </t-tag>
+              <span v-else class="row-muted">--</span>
+            </template>
+            <button
+              v-if="canOneClickReindex(item, canMutateRow(item))"
+              type="button"
+              class="row-reindex-btn"
+              :title="t('knowledgeBase.reindexNow')"
+              @click.stop="handleAction('reindex-now', item)"
+            >
+              <t-icon name="refresh" size="12px" />
+              <span>{{ t('knowledgeBase.reindexNow') }}</span>
+            </button>
+          </div>
         </div>
 
         <div class="cell cell-actions" role="cell" v-if="showActionsColumn" @click.stop>
@@ -440,7 +474,7 @@ const handleAction = (action: 'download' | 'edit' | 'reparse' | 'cancel-parse' |
                   :item="item"
                   :can-download="canDownload"
                   :can-mutate-knowledge="canMutateRow(item)"
-                  :trace-visible="!!traceVisibleIds[item.id] || (item.parse_status === 'pending' || item.parse_status === 'processing' || item.parse_status === 'finalizing')"
+                  :trace-visible="!!traceVisibleIds[item.id] || isIndexingInFlight(item.parse_status)"
                   @download="handleAction('download', item)"
                   @edit="handleAction('edit', item)"
                   @view-trace="handleAction('view-trace', item)"
@@ -844,6 +878,32 @@ const handleAction = (action: 'download' | 'edit' | 'reparse' | 'cancel-parse' |
   color: var(--td-text-color-disabled);
 }
 
+.row-status-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.row-reindex-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 1px 6px;
+  border: 1px solid var(--td-error-color-3, rgba(213, 73, 65, 0.35));
+  border-radius: 4px;
+  background: transparent;
+  color: var(--td-error-color);
+  font-size: var(--app-text-xs);
+  line-height: 16px;
+  cursor: pointer;
+  white-space: nowrap;
+
+  &:hover {
+    background: var(--td-error-color-1, rgba(213, 73, 65, 0.08));
+  }
+}
+
 .row-status-tag {
   background: transparent;
   border: 0;
@@ -860,6 +920,9 @@ const handleAction = (action: 'download' | 'edit' | 'reparse' | 'cancel-parse' |
 .row-tags { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; min-width: 0; max-width: 100%; }
 .row-tag {
   flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
   max-width: min(180px, 100%);
   box-sizing: border-box;
   padding: 2px 7px;
@@ -877,6 +940,29 @@ const handleAction = (action: 'download' | 'edit' | 'reparse' | 'cancel-parse' |
   &:disabled { cursor: default; }
   &:not(:disabled):hover { color: var(--td-text-color-primary); background: var(--td-bg-color-container-hover); }
   &--overflow { background: transparent; color: var(--td-text-color-placeholder); }
+}
+.row-tag__dot {
+  flex: 0 0 auto;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+}
+.row-tag__name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.row-tag__ai-badge {
+  flex: 0 0 auto;
+  padding: 0 4px;
+  border-radius: 3px;
+  background: var(--app-selection-bg);
+  color: var(--td-brand-color);
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 14px;
+  letter-spacing: 0.02em;
 }
 .row-tag-add {
   display: inline-flex;

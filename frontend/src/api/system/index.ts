@@ -24,6 +24,125 @@ export async function deletePlatformAPIKey(keyId: number): Promise<{ success: bo
   return await del(`/api/v1/system/admin/api-keys/${keyId}`) as unknown as { success: boolean }
 }
 
+// ---- Mivo Global Tag Dictionary & External AI Auto-Tagging LLM Config ----
+
+export interface GlobalTagDictionaryEntry {
+  id: string
+  name: string
+  color: string
+  category: string
+  description: string
+  sort_order: number
+  created_by: string
+  created_at: string
+  updated_at: string
+}
+
+export interface CreateTagDictionaryPayload {
+  name: string
+  color?: string
+  category?: string
+  description?: string
+  sort_order?: number
+}
+
+export interface UpdateTagDictionaryPayload {
+  name?: string
+  color?: string
+  category?: string
+  description?: string
+  sort_order?: number
+}
+
+export interface AutoTagLLMConfig {
+  base_url: string
+  model_name: string
+  api_key?: string
+  has_api_key: boolean
+  configured: boolean
+}
+
+export interface UpdateAutoTagLLMConfigPayload {
+  base_url: string
+  model_name: string
+  api_key?: string
+  clear_api_key?: boolean
+}
+
+export async function listGlobalTagDictionary(params?: { keyword?: string; category?: string }): Promise<{
+  success: boolean
+  data: GlobalTagDictionaryEntry[]
+}> {
+  const qs = new URLSearchParams()
+  if (params?.keyword) qs.set('keyword', params.keyword)
+  if (params?.category) qs.set('category', params.category)
+  const suffix = qs.toString() ? `?${qs.toString()}` : ''
+  return await get(`/api/v1/system/tag-dictionary${suffix}`) as unknown as {
+    success: boolean
+    data: GlobalTagDictionaryEntry[]
+  }
+}
+
+export async function listAdminTagDictionary(params?: { keyword?: string; category?: string }): Promise<{
+  success: boolean
+  data: GlobalTagDictionaryEntry[]
+}> {
+  const qs = new URLSearchParams()
+  if (params?.keyword) qs.set('keyword', params.keyword)
+  if (params?.category) qs.set('category', params.category)
+  const suffix = qs.toString() ? `?${qs.toString()}` : ''
+  return await get(`/api/v1/system/admin/tag-dictionary${suffix}`) as unknown as {
+    success: boolean
+    data: GlobalTagDictionaryEntry[]
+  }
+}
+
+export async function createTagDictionaryEntry(payload: CreateTagDictionaryPayload): Promise<{
+  success: boolean
+  data: GlobalTagDictionaryEntry
+}> {
+  return await post('/api/v1/system/admin/tag-dictionary', payload) as unknown as {
+    success: boolean
+    data: GlobalTagDictionaryEntry
+  }
+}
+
+export async function updateTagDictionaryEntry(id: string, payload: UpdateTagDictionaryPayload): Promise<{
+  success: boolean
+  data: GlobalTagDictionaryEntry
+}> {
+  return await put(`/api/v1/system/admin/tag-dictionary/${encodeURIComponent(id)}`, payload) as unknown as {
+    success: boolean
+    data: GlobalTagDictionaryEntry
+  }
+}
+
+export async function deleteTagDictionaryEntry(id: string): Promise<{ success: boolean }> {
+  return await del(`/api/v1/system/admin/tag-dictionary/${encodeURIComponent(id)}`) as unknown as {
+    success: boolean
+  }
+}
+
+export async function getAutoTagLLMConfig(): Promise<{
+  success: boolean
+  data: AutoTagLLMConfig
+}> {
+  return await get('/api/v1/system/admin/auto-tag-llm') as unknown as {
+    success: boolean
+    data: AutoTagLLMConfig
+  }
+}
+
+export async function updateAutoTagLLMConfig(payload: UpdateAutoTagLLMConfigPayload): Promise<{
+  success: boolean
+  data: AutoTagLLMConfig
+}> {
+  return await put('/api/v1/system/admin/auto-tag-llm', payload) as unknown as {
+    success: boolean
+    data: AutoTagLLMConfig
+  }
+}
+
 export interface SystemInfo {
   version: string
   edition?: string

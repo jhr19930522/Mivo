@@ -195,6 +195,7 @@ export default {
     tagDeleteAction: '削除',
     tagEmptyResult: '該当するタグがありません',
     tagLabel: 'タグ',
+    tagSourceAiTooltip: 'AI 自動タグ',
     tagPlaceholder: 'タグを選択',
     noTags: 'タグなし',
     videosFilteredNoVLM: '{count}件の動画ファイルをスキップしました（動画のアップロードには対応していません）',
@@ -390,7 +391,12 @@ export default {
     stalledHint: '{minutes} 分間進捗がありません。停止している可能性があります。トレースで停止箇所を確認するか、解析を停止してドキュメントを再構築してください。',
     statusQueued: '待機中',
     queuedHint: '{minutes} 分間進捗がありませんが、タスクはまだキューで待機しています。通常はバックログによるもので、自動的に再開されます。',
+    statusPendingIndex: 'インデックス待ち',
+    pendingIndexHint: 'ファイルは保存済みで、ファイル名検索・プレビュー・ダウンロードが即座に可能です。全文・セマンティックインデックスはキューに入っています。',
     statusFailed: '失敗',
+    statusFailedIndex: 'インデックス失敗',
+    failedIndexHint: 'インデックス作成に失敗しましたが、閲覧・ファイル名検索・プレビュー・ダウンロードは引き続き利用できます。',
+    reindexNow: '再インデックス',
     statusCancelled: 'キャンセル済み',
     statusDraft: '下書き',
     noDescription: '説明なし',
@@ -1560,6 +1566,23 @@ export default {
     advanced: {
       title: '詳細設定',
       description: '質問生成やその他の高度な機能を設定します',
+      indexSchedule: {
+        label: 'ドキュメントインデックス実行スケジュール',
+        description: '新規アップロードされたドキュメントを即時インデックスするか、「インデックス待ち」のまま指定した Cron ウィンドウで一括インデックスするかを選択します。',
+        modeRealtime: 'リアルタイム（アップロード直後に実行）',
+        modeCron: 'スケジュール（Cron ウィンドウで実行）',
+        cronLabel: 'Cron 式',
+        cronDescription: '待機中のドキュメントをインデックスへ投入する時刻を制御する標準 5 フィールド Cron 式（分 時 日 月 曜日）。',
+        cronPlaceholder: '例: 0 2 * * *（毎日 02:00）',
+        cronRequired: 'スケジュールモードでは Cron 式を入力してください',
+        cronInvalid: '無効な Cron 式です（例: 0 2 * * *）',
+        presets: {
+          daily02: '毎日 02:00',
+          nightly23: '毎晩 23:00',
+          every2h: '2 時間ごと',
+          weekday01: '平日 01:00'
+        }
+      },
       questionGeneration: {
         modelLabel: '質問生成モデル',
         modelDescription: '未選択の場合はナレッジベースの要約モデルを使用します。',
@@ -1591,7 +1614,15 @@ export default {
         maxTagsLabel: 'ドキュメントあたりの最大タグ数',
         maxTagsDescription: 'ドキュメントごとに既存タグを1〜10件、自動で関連付けます。',
         skipIfTaggedLabel: '既にタグが付いたドキュメントをスキップ',
-        skipIfTaggedDescription: '有効にすると、アップロード時に手動でタグ付けしたドキュメントはそのまま維持され、意図した分類が薄まりません。'
+        skipIfTaggedDescription: '有効にすると、アップロード時に手動でタグ付けしたドキュメントはそのまま維持され、意図した分類が薄まりません。',
+        mivoPolicyHint: 'AI 自動タグ付けはドキュメントの見出し構成と先頭約 2,000 文字のみを外部 LLM へ送信し、グローバルタグ辞書から一致したタグを手動タグと統合します。手動タグは削除・上書きされません。',
+        complianceDialogTitle: 'このスペースで AI 自動タグ付けを有効にしますか？',
+        complianceNoticeSummary: '有効化する前に、外部送信および一括補完の動作をご確認ください：',
+        complianceBulletPayload: '各ドキュメントの見出し構成と先頭約 2,000 文字（およびグローバルタグ辞書）のみが設定済みの外部 OpenAI 互換 LLM へ送信されます。',
+        complianceBulletBackfill: '有効化するとスペース内の解析済みドキュメント全体へ非同期で一括補完が実行され、今後新たに解析されるドキュメントにも自動タグ付けが行われます。',
+        complianceBulletUnionMerge: 'AI タグは既存の手動タグと重複排除して和集合マージされ、手動タグを上書き・削除することは決してありません。',
+        complianceConfirm: '確認して有効化',
+        backfillQueuedToast: 'AI 自動タグ付けを有効にしました。既存ドキュメントへのスペース全体一括補完ジョブをキューに追加しました。'
       },
       tableMetadataInstructions: {
         label: 'テーブルメタデータの指示',

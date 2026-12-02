@@ -504,6 +504,8 @@ export default {
             manualProcess: '手工重新處理',
             temporaryDocumentProcess: '聊天附件解析',
             postProcess: '文件後處理',
+            autoTag: 'AI 自動標記',
+            spaceAutoTagBackfill: '空間 AI 自動標記回填',
             summary: '摘要生成',
             tableSummary: '表格摘要生成',
             question: '問題生成',
@@ -628,6 +630,54 @@ export default {
     messages: {
       fetchFailed: '獲取系統資訊失敗',
       networkError: '網路錯誤，請稍後重試'
+    }
+  },
+  tagDictionary: {
+    title: '標籤字典與 AI 自動標記',
+    description: '管理全域標籤字典，以及空間管理員主動開啟 AI 自動標記後使用的全域外部 OpenAI 相容 LLM 憑證。',
+    llm: {
+      title: '全域 AI 自動標記 LLM',
+      description: '供已明確開啟 AI 自動標記的空間共用的單一外部 OpenAI 相容 LLM 端點。API Key 加密儲存，不會明文回傳。',
+      statusConfigured: '已設定',
+      statusNotConfigured: '未設定',
+      baseUrlLabel: 'API Base URL',
+      baseUrlPlaceholder: 'https://api.openai.com/v1',
+      modelNameLabel: '模型名稱',
+      modelNamePlaceholder: 'gpt-4o-mini',
+      apiKeyLabel: 'API Key',
+      currentKeyLabel: '目前已儲存：{masked}',
+      apiKeyKeepPlaceholder: '留空以維持目前加密儲存的 API Key',
+      apiKeyPlaceholder: 'sk-...',
+      clearApiKey: '清除已儲存的 API Key',
+      complianceHint: '僅向此外部端點傳送已開啟空間內文件的目錄大綱與前約 2,000 字內容。',
+      saveSuccess: 'AI 自動標記 LLM 設定已儲存'
+    },
+    dictionary: {
+      title: '全域標籤字典',
+      description: '全平台共用的標準標籤體系。AI 自動標記只會從此字典中挑選符合的標籤。',
+      create: '新增標籤',
+      editTitle: '編輯字典標籤',
+      drawerDesc: '設定標準標籤的名稱、分類、顏色與適用說明。',
+      searchPlaceholder: '搜尋標籤名稱、分類或說明…',
+      allCategories: '全部分類',
+      empty: '尚無標籤字典條目。',
+      colName: '標籤',
+      colCategory: '分類',
+      colColor: '顏色',
+      colDescription: '說明',
+      colActions: '操作',
+      namePlaceholder: '例如：架構設計、安全合規',
+      categoryPlaceholder: '例如：研發、合規',
+      descriptionPlaceholder: '說明文件符合哪些主題或特徵時應套用此標籤…',
+      deleteConfirm: '確認刪除標籤字典條目「{name}」嗎？',
+      createSuccess: '字典標籤已建立',
+      updateSuccess: '字典標籤已更新',
+      deleteSuccess: '字典標籤已刪除'
+    },
+    errors: {
+      nameRequired: '請輸入標籤名稱',
+      nameTooLong: '標籤名稱不可超過 128 個字元',
+      invalidBaseUrl: '請輸入有效的 http(s) Base URL'
     }
   }
 }

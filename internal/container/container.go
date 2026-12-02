@@ -56,6 +56,7 @@ import (
 	chatpipeline "github.com/Tencent/WeKnora/internal/application/service/chat_pipeline"
 	"github.com/Tencent/WeKnora/internal/application/service/credential"
 	"github.com/Tencent/WeKnora/internal/application/service/file"
+	"github.com/Tencent/WeKnora/internal/application/service/indexscheduler"
 	"github.com/Tencent/WeKnora/internal/application/service/memory"
 	"github.com/Tencent/WeKnora/internal/application/service/retriever"
 	"github.com/Tencent/WeKnora/internal/application/service/sandboxalloc"
@@ -176,6 +177,7 @@ func BuildContainer(container *dig.Container) *dig.Container {
 	must(container.Provide(repository.NewKnowledgeSpanRepository))
 	must(container.Provide(repository.NewChunkRepository))
 	must(container.Provide(repository.NewKnowledgeTagRepository))
+	must(container.Provide(repository.NewGlobalTagDictionaryRepository))
 	must(container.Provide(repository.NewSessionRepository))
 	must(container.Provide(repository.NewMessageRepository))
 	must(container.Provide(repository.NewMessageSuggestionRepository))
@@ -280,6 +282,7 @@ func BuildContainer(container *dig.Container) *dig.Container {
 	must(container.Provide(service.NewSpanTracker))
 	must(container.Provide(service.NewChunkService))
 	must(container.Provide(service.NewKnowledgeTagService))
+	must(container.Provide(service.NewTagDictionaryService))
 	must(container.Provide(embedding.NewBatchEmbedder))
 	must(container.Provide(service.NewModelService))
 	must(container.Provide(service.NewDatasetService))
@@ -306,6 +309,7 @@ func BuildContainer(container *dig.Container) *dig.Container {
 	must(container.Provide(service.NewImageMultimodalService, dig.Name("imageMultimodal")))
 	must(container.Provide(service.NewKnowledgePostProcessService, dig.Name("knowledgePostProcess")))
 	must(container.Provide(service.NewKnowledgeAutoTagService, dig.Name("knowledgeAutoTag")))
+	must(container.Provide(service.NewSpaceAutoTagBackfillService, dig.Name("spaceAutoTagBackfill")))
 	must(container.Provide(service.NewKnowledgeBaseProfileService))
 	must(container.Provide(func(s *service.KnowledgeBaseProfileService) interfaces.KnowledgeBaseProfileService {
 		return s
@@ -570,6 +574,9 @@ func BuildContainer(container *dig.Container) *dig.Container {
 	must(container.Provide(service.NewHousekeepingService))
 	must(container.Invoke(startHousekeepingService))
 	logger.Debugf(ctx, "[Container] Knowledge housekeeping runner registered")
+	must(container.Provide(indexscheduler.NewScheduler))
+	must(container.Invoke(startSpaceIndexScheduler))
+	logger.Debugf(ctx, "[Container] Space Cron indexing scheduler registered")
 	must(container.Provide(chatpipeline.NewEventManager))
 	must(container.Invoke(chatpipeline.NewPluginSearch))
 	must(container.Invoke(chatpipeline.NewPluginRerank))
@@ -701,6 +708,7 @@ func BuildContainer(container *dig.Container) *dig.Container {
 	must(container.Provide(handler.NewChunkHandler))
 	must(container.Provide(handler.NewFAQHandler))
 	must(container.Provide(handler.NewTagHandler))
+	must(container.Provide(handler.NewTagDictionaryHandler))
 	must(container.Provide(session.NewHandler))
 	must(container.Provide(handler.NewMessageHandler))
 	must(container.Provide(handler.NewMessageSuggestionHandler))
@@ -2187,6 +2195,28 @@ func startHousekeepingService(svc *service.HousekeepingService, cleaner interfac
 	}
 	cleaner.RegisterWithName("KnowledgeHousekeeping", func() error {
 		svc.StopWithin(cleanupStepTimeout)
+		return nil
+	})
+}
+
+// startSpaceIndexScheduler wires the per-Space Cron indexing scheduler into
+// KnowledgeBaseService and starts its background minute ticker (ADR-0006, Issue #5).
+func startSpaceIndexScheduler(
+	sched *indexscheduler.Scheduler,
+	kbSvc interfaces.KnowledgeBaseService,
+	cleaner interfaces.ResourceCleaner,
+) {
+	if sched == nil {
+		return
+	}
+	if aware, ok := kbSvc.(interface{ SetIndexScheduler(*indexscheduler.Scheduler) }); ok {
+		aware.SetIndexScheduler(sched)
+	}
+	if err := sched.Start(context.Background()); err != nil {
+		logger.Warnf(context.Background(), "[Container] space index scheduler start failed: %v", err)
+	}
+	cleaner.RegisterWithName("SpaceIndexScheduler", func() error {
+		sched.StopWithin(cleanupStepTimeout)
 		return nil
 	})
 }

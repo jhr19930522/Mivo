@@ -31,7 +31,7 @@ const emit = defineEmits<{
 }>();
 
 
-const CANCELABLE_PARSE_STATUSES = new Set(['pending', 'processing', 'finalizing']);
+const CANCELABLE_PARSE_STATUSES = new Set(['pending', 'pending_index', 'processing', 'finalizing']);
 
 const isParseInFlight = computed(() =>
   CANCELABLE_PARSE_STATUSES.has(String(props.item.parse_status ?? ''))

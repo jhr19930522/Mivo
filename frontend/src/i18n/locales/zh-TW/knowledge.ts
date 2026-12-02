@@ -208,6 +208,23 @@ export default {
         description: '為 CSV/Excel 摘要補充業務背景和欄位語義，幫助後續檢索理解表格內容',
         placeholder: '例如：這是銷售訂單表，金額單位為元，status 欄位使用公司內部狀態碼…'
       },
+      indexSchedule: {
+        label: '文件索引排程策略',
+        description: '選擇新上傳文件是立即進入解析與索引佇列，還是保持「待索引」狀態並在設定的 Cron 視窗批次觸發索引。',
+        modeRealtime: '即時索引（上傳後立即觸發）',
+        modeCron: '排程索引（Cron 視窗批次觸發）',
+        cronLabel: 'Cron 運算式',
+        cronDescription: '標準 5 段式 Cron 運算式（分 時 日 月 週），決定該空間待索引文件的排程觸發視窗。',
+        cronPlaceholder: '例如：0 2 * * *（每日 02:00）',
+        cronRequired: '排程索引模式下必須填寫 Cron 運算式',
+        cronInvalid: 'Cron 運算式格式無效（例如：0 2 * * *）',
+        presets: {
+          daily02: '每日 02:00',
+          nightly23: '每晚 23:00',
+          every2h: '每 2 小時',
+          weekday01: '工作日 01:00'
+        }
+      },
       questionGeneration: {
         modelLabel: '問題生成模型',
         modelDescription: '留空時使用知識庫的摘要模型。',
@@ -239,7 +256,15 @@ export default {
         maxTagsLabel: '單篇文件最多標籤數',
         maxTagsDescription: '每篇文件最多自動關聯 1-10 個已有標籤。',
         skipIfTaggedLabel: '跳過已有標籤的文件',
-        skipIfTaggedDescription: '開啟後，上傳時已手動設定標籤的文件不再自動打標籤，避免覆蓋人工分類意圖。'
+        skipIfTaggedDescription: '開啟後，上傳時已手動設定標籤的文件不再自動打標籤，避免覆蓋人工分類意圖。',
+        mivoPolicyHint: 'AI 自動標記僅傳送文件大綱與前約 2,000 字至全域外部 LLM，從全域標籤字典匹配並合併 AI 標籤，絕不覆蓋或刪除手動標籤。',
+        complianceDialogTitle: '確認為目前空間開啟 AI 自動標記？',
+        complianceNoticeSummary: '開啟前請確認以下資料外送與全空間回填說明：',
+        complianceBulletPayload: '僅會將文件目錄大綱與前約 2,000 字（及全域標籤字典）傳送至系統管理員設定的外部 OpenAI 相容 LLM。',
+        complianceBulletBackfill: '開啟後將非同步觸發全空間回填任務，為目前空間內所有已解析文件補齊 AI 標籤，後續新解析的文件也會自動標記。',
+        complianceBulletUnionMerge: 'AI 標籤會與手動標籤去重聯集合併，永不刪除或覆蓋現有的手動標籤。',
+        complianceConfirm: '確認開啟',
+        backfillQueuedToast: '已開啟 AI 自動標記，全空間歷史文件回填任務已加入佇列。'
       }
     },
     asr: {
@@ -1475,6 +1500,7 @@ export default {
     tagDeleteAction: '刪除',
     tagEmptyResult: '未找到比對的標籤',
     tagLabel: '標籤',
+    tagSourceAiTooltip: 'AI 自動標記',
     tagPlaceholder: '請選擇標籤',
     noTags: '暫無標籤',
     videosFilteredNoVLM: '已跳過 {count} 個影片檔案（暫不支援影片上傳）',
@@ -1670,7 +1696,12 @@ export default {
     stalledHint: '已 {minutes} 分鐘沒有進展，可能已卡住。可打開 Trace 查看停在哪一步，或停止解析後重建知識。',
     statusQueued: '排隊中',
     queuedHint: '已 {minutes} 分鐘沒有進展，但仍有任務在佇列中等待處理，通常是任務積壓，稍後會自動繼續。',
+    statusPendingIndex: '待索引',
+    pendingIndexHint: '檔案已儲存，可立即瀏覽、依檔名搜尋、預覽與下載；全文與語意索引已排隊等待處理。',
     statusFailed: '失敗',
+    statusFailedIndex: '索引失敗',
+    failedIndexHint: '背景索引失敗，但不影響文件瀏覽、檔名搜尋、預覽與下載；可點擊重新索引。',
+    reindexNow: '重新索引',
     statusCancelled: '已取消',
     statusDraft: '草稿',
     noDescription: '暫無描述',

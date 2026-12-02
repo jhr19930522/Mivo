@@ -70,6 +70,12 @@ type KnowledgeBase struct {
 	// REST/MCP APIs using Member API Keys (ADR-0005). Defaults to false and is
 	// permanently forbidden on Personal Vaults.
 	ExternalAPIEnabled bool `yaml:"external_api_enabled"    json:"external_api_enabled"    gorm:"not null;default:false" extensions:"x-agent"`
+	// IndexScheduleMode controls whether newly uploaded Documents in this Space
+	// dispatch indexing immediately ("realtime", default) or wait for the Space's
+	// scheduled Cron batch window ("cron") (ADR-0006, Issue #5).
+	IndexScheduleMode IndexScheduleMode `yaml:"index_schedule_mode"     json:"index_schedule_mode"     gorm:"type:varchar(16);not null;default:'realtime'" enums:"realtime,cron" extensions:"x-agent"`
+	// IndexCronExpr stores the Cron expression evaluated when IndexScheduleMode is "cron".
+	IndexCronExpr string `yaml:"index_cron_expr"         json:"index_cron_expr"         gorm:"type:varchar(64);not null;default:''" extensions:"x-agent"`
 	// Whether this knowledge base is temporary (ephemeral) and should be hidden from UI
 	IsTemporary bool `yaml:"is_temporary"            json:"is_temporary"            gorm:"default:false"`
 	// Description of the knowledge base
@@ -207,6 +213,10 @@ type KnowledgeBaseConfig struct {
 	// ExternalAPIEnabled toggles Space External API Exposure when set (nil means no change).
 	// Attempting to set this to true on a Personal Vault is rejected.
 	ExternalAPIEnabled *bool `json:"external_api_enabled,omitempty"`
+	// IndexScheduleMode changes the Space's indexing schedule mode ("realtime" or "cron"). nil means no change.
+	IndexScheduleMode *IndexScheduleMode `json:"index_schedule_mode,omitempty"`
+	// IndexCronExpr changes the Space's Cron expression for batch indexing. nil means no change.
+	IndexCronExpr *string `json:"index_cron_expr,omitempty"`
 }
 
 const (
@@ -231,10 +241,11 @@ type AutoTagConfig struct {
 }
 
 // ShouldSkipIfTagged reports whether documents with existing tags are left
-// alone. Defaults to true for nil receivers and unset values.
+// alone. In Mivo Phase 1 AI Auto-Tagging always performs a non-destructive
+// union merge with manual Tags, so nil/unset defaults to false.
 func (c *AutoTagConfig) ShouldSkipIfTagged() bool {
 	if c == nil || c.SkipIfTagged == nil {
-		return true
+		return false
 	}
 	return *c.SkipIfTagged
 }
@@ -270,7 +281,7 @@ func (c *AutoTagConfig) Normalize() {
 		c.MaxTags = MaximumAutoTagMaxTags
 	}
 	if c.SkipIfTagged == nil {
-		skip := true
+		skip := false
 		c.SkipIfTagged = &skip
 	}
 }
@@ -899,6 +910,8 @@ func (kb *KnowledgeBase) EnsureDefaults() {
 	if kb.Type == "" {
 		kb.Type = KnowledgeBaseTypeDocument
 	}
+	kb.IndexScheduleMode = NormalizeIndexScheduleMode(kb.IndexScheduleMode)
+	kb.IndexCronExpr = strings.TrimSpace(kb.IndexCronExpr)
 	// Clear type-specific configs that don't belong
 	if kb.Type != KnowledgeBaseTypeFAQ {
 		kb.FAQConfig = nil
@@ -906,8 +919,17 @@ func (kb *KnowledgeBase) EnsureDefaults() {
 	if kb.Type != KnowledgeBaseTypeDocument {
 		kb.AutoTagConfig = nil
 		kb.ProfileConfig = nil
-	} else if kb.AutoTagConfig != nil {
-		kb.AutoTagConfig.Normalize()
+	} else {
+		if kb.AutoTagConfig == nil {
+			skip := false
+			kb.AutoTagConfig = &AutoTagConfig{
+				Enabled:      false,
+				MaxTags:      DefaultAutoTagMaxTags,
+				SkipIfTagged: &skip,
+			}
+		} else {
+			kb.AutoTagConfig.Normalize()
+		}
 	}
 	// Set defaults for FAQ. This must not return early: the indexing strategy
 	// defaults below are what a FAQ knowledge base is retrieved with, and a
@@ -986,6 +1008,7 @@ func (kb *KnowledgeBase) Capabilities() KBCapabilities {
 func (kb *KnowledgeBase) MarshalJSON() ([]byte, error) {
 	type alias KnowledgeBase
 	redacted := *kb
+	redacted.IndexScheduleMode = NormalizeIndexScheduleMode(redacted.IndexScheduleMode)
 	redacted.StorageConfig.SecretID = ""
 	redacted.StorageConfig.SecretKey = ""
 	redacted.VLMConfig.APIKey = ""
@@ -1035,6 +1058,12 @@ func (kb *KnowledgeBase) IsGraphEnabled() bool {
 // Currently only vector and keyword search need embeddings.
 func (kb *KnowledgeBase) NeedsEmbeddingModel() bool {
 	return kb != nil && kb.IndexingStrategy.NeedsEmbedding()
+}
+
+// IsCronIndexScheduled reports whether this Space defers automatic Document indexing
+// to its configured Cron batch window instead of dispatching immediately on upload.
+func (kb *KnowledgeBase) IsCronIndexScheduled() bool {
+	return kb != nil && NormalizeIndexScheduleMode(kb.IndexScheduleMode) == IndexScheduleModeCron
 }
 
 // IsMultimodalEnabled 判断多模态是否启用，由 VLMConfig.IsEnabled() 决定。

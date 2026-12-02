@@ -136,7 +136,13 @@
             :title="tag.name"
             @click="toggleTag(tag.id)"
           >
-            <t-icon name="discount" size="12px" class="workbench-tag-item__icon" />
+            <span
+              v-if="tag.color"
+              class="workbench-tag-item__dot"
+              :style="{ backgroundColor: tag.color }"
+              aria-hidden="true"
+            />
+            <t-icon v-else name="discount" size="12px" class="workbench-tag-item__icon" />
             <span class="workbench-tag-item__name">{{ tag.name }}</span>
           </button>
           <div v-if="!tagLoading && !tags.length" class="workbench-pane-empty">
@@ -496,6 +502,13 @@ function toggleTag(tagId: string) {
 
 .workbench-tag-item__icon {
   flex-shrink: 0;
+}
+
+.workbench-tag-item__dot {
+  flex-shrink: 0;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
 }
 
 .workbench-tag-item__name {

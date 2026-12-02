@@ -221,7 +221,7 @@ func OpenPreviewPDF(
 		return nil, "", ErrPreviewNotApplicable
 	default:
 		// Legacy rows before migration 000141 have empty preview_status.
-		if doc.ParseStatus == types.ParseStatusPending ||
+		if types.IsPendingParseStatus(doc.ParseStatus) ||
 			doc.ParseStatus == types.ParseStatusProcessing ||
 			doc.ParseStatus == types.ParseStatusFinalizing {
 			return nil, "", ErrPreviewPending

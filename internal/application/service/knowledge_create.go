@@ -191,7 +191,7 @@ func (s *knowledgeService) createKnowledgeFromFile(ctx context.Context,
 		FileSize:         file.Size,
 		FileHash:         hash,
 		PreviewStatus:    types.InitialPreviewStatus(fileType),
-		ParseStatus:      "pending",
+		ParseStatus:      types.ParseStatusPendingIndex,
 		EnableStatus:     "disabled",
 		CreatedAt:        time.Now(),
 		UpdatedAt:        time.Now(),
@@ -232,6 +232,23 @@ func (s *knowledgeService) createKnowledgeFromFile(ctx context.Context,
 	if err := s.attachCreationTags(ctx, knowledge, tagIDs, replacement); err != nil {
 		logger.Errorf(ctx, "Failed to set knowledge tags, knowledge ID: %s, error: %v", knowledge.ID, err)
 		return nil, err
+	}
+
+	// Space-level indexing schedule (ADR-0006, Issue #5):
+	// In cron mode, keep the Document in pending_index without immediate Asynq
+	// dispatch so the Space's scheduled Cron batch window handles parsing/indexing
+	// off-peak while the file stays immediately visible, filename-searchable,
+	// previewable, and downloadable at 0 seconds.
+	if kb.IsCronIndexScheduled() {
+		recordKBActivity(ctx, s.audit, knowledge.TenantID, kbID, types.AuditActionKnowledgeCreated,
+			"knowledge", knowledge.ID, types.AuditOutcomeAccepted, map[string]any{
+				"title": knowledge.Title, "source_type": "file", "file_type": knowledge.FileType,
+				"processing_status": types.ParseStatusPendingIndex, "index_schedule_mode": string(types.IndexScheduleModeCron),
+				"trigger": kbActivityTrigger(ctx),
+			})
+		logger.Infof(ctx, "Document saved in pending_index for cron-scheduled space %s (expr=%q), knowledge_id=%s",
+			kbID, kb.IndexCronExpr, knowledge.ID)
+		return knowledge, nil
 	}
 
 	// Enqueue document processing task to Asynq
@@ -292,7 +309,7 @@ func (s *knowledgeService) createKnowledgeFromFile(ctx context.Context,
 	recordKBActivity(ctx, s.audit, knowledge.TenantID, kbID, types.AuditActionKnowledgeCreated,
 		"knowledge", knowledge.ID, types.AuditOutcomeAccepted, map[string]any{
 			"title": knowledge.Title, "source_type": "file", "file_type": knowledge.FileType,
-			"processing_status": "pending", "task_id": info.ID, "trigger": kbActivityTrigger(ctx),
+			"processing_status": types.ParseStatusPendingIndex, "task_id": info.ID, "trigger": kbActivityTrigger(ctx),
 		})
 	logger.Infof(
 		ctx,
@@ -1204,7 +1221,7 @@ func (s *knowledgeService) markKnowledgeEnqueueFailed(ctx context.Context, knowl
 	if knowledge == nil {
 		return
 	}
-	knowledge.ParseStatus = "failed"
+	knowledge.ParseStatus = types.FailedParseStatusFor(knowledge)
 	knowledge.ErrorMessage = "Failed to enqueue processing task"
 	if err := s.repo.UpdateKnowledge(ctx, knowledge); err != nil {
 		logger.Errorf(ctx, "Failed to mark knowledge as failed after enqueue error: %v", err)

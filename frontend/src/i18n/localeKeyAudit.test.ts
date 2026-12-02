@@ -111,6 +111,8 @@ const RUNTIME_TASK_TYPE_KEYS = [
   'manualProcess',
   'temporaryDocumentProcess',
   'postProcess',
+  'autoTag',
+  'spaceAutoTagBackfill',
   'summary',
   'tableSummary',
   'question',

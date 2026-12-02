@@ -902,7 +902,7 @@ func knowledgeSpansLastError(
 			FinishedAt:   spanFailure.FinishedAt,
 		}
 	}
-	if currentAttempt != latestAttempt || parseStatus != types.ParseStatusFailed || knowledgeErrorMessage == "" {
+	if currentAttempt != latestAttempt || !types.IsFailedParseStatus(parseStatus) || knowledgeErrorMessage == "" {
 		return nil
 	}
 	errorCode := "UNKNOWN"
@@ -1026,7 +1026,7 @@ func buildSpanTree(knowledgeID string, attempt int, rows []types.KnowledgeProces
 	switch parseStatus {
 	case types.ParseStatusCompleted:
 		syntheticStatus = types.SpanStatusDone
-	case types.ParseStatusFailed:
+	case types.ParseStatusFailed, types.ParseStatusFailedIndex:
 		syntheticStatus = types.SpanStatusFailed
 	case types.ParseStatusCancelled:
 		syntheticStatus = types.SpanStatusCancelled
@@ -2546,11 +2546,7 @@ func (h *KnowledgeHandler) attachLastActivity(ctx context.Context, knowledges []
 }
 
 func isParseInFlight(status string) bool {
-	switch status {
-	case types.ParseStatusPending, types.ParseStatusProcessing, types.ParseStatusFinalizing:
-		return true
-	}
-	return false
+	return types.IsInFlightParseStatus(status)
 }
 
 func latestActivity(times ...time.Time) time.Time {

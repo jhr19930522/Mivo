@@ -399,6 +399,16 @@ type KnowledgeRepository interface {
 		kbID, knowledgeID string,
 		tagIDs []string,
 	) error
+	// AddKnowledgeTagRelationsWithSource attaches tags incrementally with explicit
+	// provenance ("manual" or "ai") via deduplicated union merge, never deleting or
+	// overwriting existing relations.
+	AddKnowledgeTagRelationsWithSource(
+		ctx context.Context,
+		tenantID uint64,
+		kbID, knowledgeID string,
+		tagIDs []string,
+		source string,
+	) error
 	// GetKnowledgeTags returns tags for multiple knowledge IDs.
 	GetKnowledgeTags(ctx context.Context, knowledgeIDs []string) (map[string][]*types.KnowledgeTag, error)
 	// DeleteKnowledgeTagRelations deletes all tag relations for a knowledge entry.
