@@ -1406,6 +1406,25 @@ export default {
     tokenShownOnceWarning: 'For security, this plain key is shown only once. Store it safely before closing this notice.',
     copySuccess: 'API key copied to clipboard',
     copyFailed: 'Failed to copy API key',
-    scopeHint: 'Keys inherit your live Space read permissions, apply only to Spaces with External API Exposure enabled, and never expose Personal Vaults.'
+    scopeHint: 'Keys inherit your live Space read permissions, apply only to Spaces with External API Exposure enabled, and never expose Personal Vaults.',
+    mcpConfig: {
+      title: 'Connect External AI Agents (Built-In MCP Server)',
+      description: 'Paste one of the copy-ready JSON configurations below into your agent client to query authorized Spaces with External API Exposure enabled over Streamable HTTP / SSE (read-only).',
+      endpointUrlLabel: 'MCP Endpoint URL',
+      endpointCopied: 'MCP endpoint URL copied to clipboard',
+      endpointCopyFailed: 'Failed to copy MCP endpoint URL',
+      toolsLabel: 'Exposed Read-Only Tools',
+      tokenAutoFilled: 'Your newly created API key is pre-filled in the snippets below until you dismiss the banner above.',
+      placeholderHint: 'Replace <your-api-key> with a personal API key created above.',
+      copySnippet: 'Copy JSON configuration',
+      copySuccess: 'MCP configuration copied to clipboard',
+      copyFailed: 'Failed to copy MCP configuration',
+      agents: {
+        antigravityDesc: 'Add under mcpServers in your Antigravity MCP configuration file.',
+        codexDesc: 'Add under mcpServers in your Codex CLI configuration file.',
+        workbuddyDesc: 'Add under mcpServers in your WorkBuddy MCP settings file.',
+        deepseekHarnessDesc: 'Add under mcpServers in your DeepSeek Harness MCP configuration file.'
+      }
+    }
   }
 }

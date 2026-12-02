@@ -1406,6 +1406,25 @@ export default {
     tokenShownOnceWarning: '보안을 위해 전체 키는 단 한 번만 표시됩니다. 이 알림을 닫기 전에 안전한 곳에 보관하세요.',
     copySuccess: 'API 키가 클립보드에 복사되었습니다',
     copyFailed: 'API 키 복사에 실패했습니다',
-    scopeHint: '이 키는 실시간 스페이스 읽기 권한을 따르며 외부 API 노출이 켜진 스페이스에만 적용되고 개인 보관함은 영구적으로 제외됩니다.'
+    scopeHint: '이 키는 실시간 스페이스 읽기 권한을 따르며 외부 API 노출이 켜진 스페이스에만 적용되고 개인 보관함은 영구적으로 제외됩니다.',
+    mcpConfig: {
+      title: '외부 AI 에이전트 연동 (내장 MCP 서버)',
+      description: '아래 JSON 설정을 에이전트 클라이언트에 붙여넣으면 Streamable HTTP / SSE를 통해 외부 API 노출이 켜진 읽기 가능 스페이스를 읽기 전용으로 검색할 수 있습니다.',
+      endpointUrlLabel: 'MCP 엔드포인트 URL',
+      endpointCopied: 'MCP 엔드포인트 URL이 클립보드에 복사되었습니다',
+      endpointCopyFailed: 'MCP 엔드포인트 URL 복사에 실패했습니다',
+      toolsLabel: '제공되는 읽기 전용 도구',
+      tokenAutoFilled: '방금 생성한 API 키가 아래 스니펫에 자동으로 채워졌습니다. 위 알림을 닫으면 자리 표시자로 돌아갑니다.',
+      placeholderHint: '스니펫의 <your-api-key>를 위에서 발급한 개인 API 키로 교체하세요.',
+      copySnippet: 'JSON 설정 복사',
+      copySuccess: 'MCP 설정이 클립보드에 복사되었습니다',
+      copyFailed: 'MCP 설정 복사에 실패했습니다',
+      agents: {
+        antigravityDesc: 'Antigravity MCP 설정 파일의 mcpServers 항목에 추가하세요.',
+        codexDesc: 'Codex CLI 설정 파일의 mcpServers 항목에 추가하세요.',
+        workbuddyDesc: 'WorkBuddy MCP 설정 파일의 mcpServers 항목에 추가하세요.',
+        deepseekHarnessDesc: 'DeepSeek Harness MCP 설정 파일의 mcpServers 항목에 추가하세요.'
+      }
+    }
   }
 }

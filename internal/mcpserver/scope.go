@@ -14,28 +14,100 @@ import (
 )
 
 // optionalKnowledgeBaseSelectors rejects malformed explicit scopes instead of
-// silently widening them to the endpoint's default scope.
+// silently widening them to the endpoint's default scope. Accepts both Mivo's
+// space_ids parameter and the legacy knowledge_base_ids alias.
 func optionalKnowledgeBaseSelectors(req mcp.CallToolRequest) ([]string, error) {
-	if _, supplied := req.GetArguments()["knowledge_base_ids"]; !supplied {
+	args := req.GetArguments()
+	_, hasSpaces := args["space_ids"]
+	_, hasKBs := args["knowledge_base_ids"]
+	if !hasSpaces && !hasKBs {
 		return nil, nil
 	}
-	selectors, err := req.RequireStringSlice("knowledge_base_ids")
-	if err != nil {
-		return nil, err
-	}
-	for _, selector := range selectors {
-		if strings.TrimSpace(selector) == "" {
-			return nil, fmt.Errorf("knowledge_base_ids must not contain empty selectors")
+	var selectors []string
+	if hasSpaces {
+		s, err := req.RequireStringSlice("space_ids")
+		if err != nil {
+			return nil, err
 		}
+		for _, selector := range s {
+			if strings.TrimSpace(selector) == "" {
+				return nil, fmt.Errorf("space_ids must not contain empty selectors")
+			}
+		}
+		selectors = append(selectors, s...)
+	}
+	if hasKBs {
+		k, err := req.RequireStringSlice("knowledge_base_ids")
+		if err != nil {
+			return nil, err
+		}
+		for _, selector := range k {
+			if strings.TrimSpace(selector) == "" {
+				return nil, fmt.Errorf("knowledge_base_ids must not contain empty selectors")
+			}
+		}
+		selectors = append(selectors, k...)
 	}
 	return selectors, nil
 }
 
-// allowedKnowledgeBases returns every knowledge base the endpoint may touch,
-// each one re-authorized for the calling principal through access.ResolveKB
-// so a stale or foreign ID in the allowlist is dropped rather than trusted.
-// An unrestricted endpoint sees the workspace's own knowledge bases.
+// optionalDocumentSelectors parses document_ids and/or knowledge_ids when supplied.
+// Returns (ids, supplied, err).
+func optionalDocumentSelectors(req mcp.CallToolRequest) ([]string, bool, error) {
+	args := req.GetArguments()
+	_, hasDocs := args["document_ids"]
+	_, hasKnowledge := args["knowledge_ids"]
+	if !hasDocs && !hasKnowledge {
+		return nil, false, nil
+	}
+	var ids []string
+	if hasDocs {
+		d, err := req.RequireStringSlice("document_ids")
+		if err != nil {
+			return nil, true, err
+		}
+		ids = append(ids, d...)
+	}
+	if hasKnowledge {
+		k, err := req.RequireStringSlice("knowledge_ids")
+		if err != nil {
+			return nil, true, err
+		}
+		ids = append(ids, k...)
+	}
+	return ids, true, nil
+}
+
+// allowedKnowledgeBases returns every Space / knowledge base the caller may
+// touch. For Member API Key calls (ADR-0005), it dynamically resolves the live
+// intersection:
+//
+//	Member readable Spaces ∩ external_api_enabled = true ∩ space_type != 'personal_vault'
+//
+// and NEVER falls back to unrestricted workspace listing when that intersection
+// is empty.
+//
+// For legacy workspace MCP endpoints (/mcp/:endpoint_id), each allowlist entry
+// is re-authorized through access.ResolveKB; an unrestricted legacy endpoint
+// sees the workspace's own knowledge bases.
 func (s *Server) allowedKnowledgeBases(ctx context.Context, ep *types.MCPEndpoint) ([]*types.KnowledgeBase, error) {
+	if scope, isMemberKey := types.MemberAPIKeyScopeFromContext(ctx); isMemberKey {
+		if s.memberAPIKeyService == nil {
+			return []*types.KnowledgeBase{}, nil
+		}
+		spaces, err := s.memberAPIKeyService.ResolveExternalExposedSpaces(ctx, scope.TenantID, scope.UserID)
+		if err != nil {
+			return nil, err
+		}
+		out := make([]*types.KnowledgeBase, 0, len(spaces))
+		for _, kb := range spaces {
+			if kb == nil || kb.TenantID != scope.TenantID || !kb.ExternalAPIEnabled || kb.SpaceType == types.SpaceTypePersonalVault {
+				continue
+			}
+			out = append(out, kb)
+		}
+		return out, nil
+	}
 	if !ep.RestrictsKnowledgeBases() {
 		return s.kbService.ListKnowledgeBases(ctx)
 	}
@@ -71,7 +143,10 @@ func (s *Server) authorizedKnowledgeBase(
 func (s *Server) resolveKB(
 	ctx context.Context, kb *types.KnowledgeBase, required types.OrgMemberRole,
 ) (*access.KBAccess, error) {
-	request := access.KBRequest{Caller: types.CallerFromContext(ctx)}
+	request := access.KBRequest{
+		Caller:     types.CallerFromContext(ctx),
+		SpaceRoles: s.spaceMemberService,
+	}
 	return access.ResolveKB(ctx, request, kb, required, s.kbShareService, nil)
 }
 
@@ -134,14 +209,34 @@ func (s *Server) selectKnowledgeBases(
 	if err != nil {
 		return nil, err
 	}
-	if len(allowed) == 0 {
-		return nil, fmt.Errorf("no knowledge base is available on this endpoint")
-	}
 	cleaned := make([]string, 0, len(requested))
 	for _, r := range requested {
 		if r = strings.TrimSpace(r); r != "" {
 			cleaned = append(cleaned, r)
 		}
+	}
+	if types.IsMemberAPIKeyContext(ctx) {
+		if len(cleaned) == 0 {
+			return allowed, nil
+		}
+		out := make([]*types.KnowledgeBase, 0, len(cleaned))
+		seen := map[string]struct{}{}
+		for _, sel := range cleaned {
+			kb := matchKnowledgeBase(allowed, sel)
+			if kb == nil {
+				return nil, fmt.Errorf("access denied: space %q is outside this API key's exposed Space scope; "+
+					"call list_spaces to see available Spaces", sel)
+			}
+			if _, dup := seen[kb.ID]; dup {
+				continue
+			}
+			seen[kb.ID] = struct{}{}
+			out = append(out, kb)
+		}
+		return out, nil
+	}
+	if len(allowed) == 0 {
+		return nil, fmt.Errorf("no knowledge base is available on this endpoint")
 	}
 	if len(cleaned) == 0 {
 		return allowed, nil

@@ -138,3 +138,71 @@ test('Member can revoke their own active API key and status immediately reflects
   assert.equal(view.vm.keys[0].status, 'revoked')
   assert.ok(view.vm.keys[0].revoked_at)
 })
+
+test('MCP configuration panel renders copy-ready snippets for all 4 agents, auto-fills freshly created key, and reverts to placeholder when dismissed', async (t) => {
+  const originalWindow = globalThis.window
+  Object.defineProperty(globalThis, 'window', {
+    value: { location: { origin: 'https://mivo.corp.internal' } },
+    configurable: true,
+    writable: true,
+  })
+  t.after(() => {
+    Object.defineProperty(globalThis, 'window', {
+      value: originalWindow,
+      configurable: true,
+      writable: true,
+    })
+  })
+
+  const view = await mountMemberAPIKeys(t)
+
+  assert.equal(view.vm.mcpEndpointUrl, 'https://mivo.corp.internal/mcp')
+  assert.equal(view.vm.activeAgentTab, 'antigravity')
+  assert.deepEqual(
+    view.vm.mcpAgentPresets.map((p: { id: string }) => p.id),
+    ['antigravity', 'codex', 'workbuddy', 'deepseekHarness'],
+  )
+
+  // Initially placeholder-masked in all 4 agent snippets
+  for (const preset of view.vm.mcpAgentPresets) {
+    const parsed = JSON.parse(preset.snippet)
+    assert.equal(parsed.mcpServers.mivo.headers.Authorization, 'Bearer <your-api-key>')
+    assert.equal(parsed.mcpServers.mivo.url || parsed.mcpServers.mivo.serverUrl, 'https://mivo.corp.internal/mcp')
+  }
+
+  // Creating a key automatically pre-fills all 4 agent snippets in this session
+  view.vm.openCreateDialog()
+  view.vm.form.name = 'DeepSeek Harness Key'
+  await view.vm.handleCreate()
+  await flush()
+
+  for (const preset of view.vm.mcpAgentPresets) {
+    const parsed = JSON.parse(preset.snippet)
+    assert.equal(
+      parsed.mcpServers.mivo.headers.Authorization,
+      'Bearer mvk_newtoken_super_secret_plain_once',
+    )
+  }
+
+  // Copy active snippet and endpoint URL
+  view.vm.activeAgentTab = 'deepseekHarness'
+  await view.vm.copyAgentSnippet('deepseekHarness')
+  await view.vm.copyMcpEndpointUrl()
+
+  assert.equal(view.copyWithToast.mock.callCount(), 2)
+  const copiedSnippet = JSON.parse(view.copyWithToast.mock.calls[0].arguments[0])
+  assert.equal(copiedSnippet.mcpServers.mivo.url, 'https://mivo.corp.internal/mcp')
+  assert.equal(
+    copiedSnippet.mcpServers.mivo.headers.Authorization,
+    'Bearer mvk_newtoken_super_secret_plain_once',
+  )
+  assert.equal(view.copyWithToast.mock.calls[1].arguments[0], 'https://mivo.corp.internal/mcp')
+
+  // Dismissing the one-time reveal reverts snippets back to <your-api-key>
+  view.vm.dismissCreatedToken()
+  await flush()
+  for (const preset of view.vm.mcpAgentPresets) {
+    const parsed = JSON.parse(preset.snippet)
+    assert.equal(parsed.mcpServers.mivo.headers.Authorization, 'Bearer <your-api-key>')
+  }
+})

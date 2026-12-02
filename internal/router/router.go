@@ -196,8 +196,19 @@ func NewRouter(params RouterParams) *gin.Engine {
 		params.ResourceCatalog,
 	)
 
-	// Workspace MCP server surface (/mcp/:endpoint_id): bearer-token auth per
-	// endpoint, so it must precede the global Auth middleware.
+	// Mivo Member API Key MCP server surface (/mcp) and legacy workspace MCP
+	// endpoint surface (/mcp/:endpoint_id): both use bearer-token auth and must
+	// precede the global Auth middleware.
+	RegisterMemberMCPServerRoutes(
+		r,
+		params.MCPServer,
+		params.MemberAPIKeyService,
+		params.SpaceMemberService,
+		params.UserService,
+		params.TenantService,
+		params.TenantMemberService,
+		params.Config,
+	)
 	RegisterMCPServerRoutes(r, params.MCPServer, params.MCPEndpointService, params.TenantService)
 
 	// Short-lived capability URLs for IM and other clients that cannot attach

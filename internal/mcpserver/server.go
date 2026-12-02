@@ -42,27 +42,31 @@ var errNoEndpoint = errors.New("mcp endpoint missing from request context")
 // Server wires the tool catalog onto an mcp-go server and exposes it as an
 // http.Handler.
 type Server struct {
-	kbService        interfaces.KnowledgeBaseService
-	knowledgeService interfaces.KnowledgeService
-	chunkService     interfaces.ChunkService
-	wikiService      interfaces.WikiPageService
-	sessionService   interfaces.SessionService
-	messageService   interfaces.MessageService
-	agentService     interfaces.CustomAgentService
-	kbShareService   interfaces.KBShareService
-	tenantService    interfaces.TenantService
-	resourceCatalog  interfaces.ResourceCatalog
-	fileService      interfaces.FileService
-	storageResolver  interfaces.StorageBackendResolver
-	endpointRepo     interfaces.MCPEndpointRepository
-	db               *gorm.DB
-	cfg              *config.Config
+	kbService           interfaces.KnowledgeBaseService
+	knowledgeService    interfaces.KnowledgeService
+	chunkService        interfaces.ChunkService
+	wikiService         interfaces.WikiPageService
+	sessionService      interfaces.SessionService
+	messageService      interfaces.MessageService
+	agentService        interfaces.CustomAgentService
+	kbShareService      interfaces.KBShareService
+	tenantService       interfaces.TenantService
+	resourceCatalog     interfaces.ResourceCatalog
+	fileService         interfaces.FileService
+	storageResolver     interfaces.StorageBackendResolver
+	endpointRepo        interfaces.MCPEndpointRepository
+	memberAPIKeyService interfaces.MemberAPIKeyService
+	spaceMemberService  interfaces.SpaceMemberService
+	db                  *gorm.DB
+	cfg                 *config.Config
 
 	limiter   *ratelimit.Limiter
 	lastTouch sync.Map // endpoint id -> time.Time of the last last_used_at write
 
-	mcp     *server.MCPServer
-	handler http.Handler
+	mcp           *server.MCPServer
+	handler       http.Handler
+	memberMCP     *server.MCPServer
+	memberHandler http.Handler
 }
 
 // NewServer builds the MCP server and its Streamable HTTP transport.
@@ -119,6 +123,26 @@ func NewServer(
 		s.mcp,
 		server.WithStateLess(true),
 	)
+	s.initMemberServer()
+	return s
+}
+
+// WithMemberAPIKeyService attaches Mivo's MemberAPIKeyService so the built-in
+// /mcp server dynamically resolves live External API Space intersections on
+// every tool call (ADR-0005).
+func (s *Server) WithMemberAPIKeyService(svc interfaces.MemberAPIKeyService) *Server {
+	if s != nil {
+		s.memberAPIKeyService = svc
+	}
+	return s
+}
+
+// WithSpaceMemberService attaches Mivo's SpaceMemberService for defense-in-depth
+// per-Space Role authorization inside ResolveKB.
+func (s *Server) WithSpaceMemberService(svc interfaces.SpaceMemberService) *Server {
+	if s != nil {
+		s.spaceMemberService = svc
+	}
 	return s
 }
 
@@ -126,6 +150,13 @@ func NewServer(
 // caller must run MCPEndpointAuth first; the handler trusts the context.
 func (s *Server) Handler() http.Handler {
 	return s.handler
+}
+
+// MemberHandler returns the http.Handler to mount under /mcp for Mivo's
+// Member API Key Streamable HTTP / SSE MCP Server. Callers must run
+// middleware.MemberAPIKeyMCPAuth first.
+func (s *Server) MemberHandler() http.Handler {
+	return s.memberHandler
 }
 
 const serverInstructions = "WeKnora knowledge workspace. Start with list_knowledge_bases to see what is in scope, " +
@@ -166,13 +197,18 @@ func (s *Server) guardTool(next server.ToolHandlerFunc) server.ToolHandlerFunc {
 		if err != nil {
 			return mcp.NewToolResultError("unauthorized"), nil
 		}
+		if types.IsMemberAPIKeyContext(ctx) && !types.IsMemberMCPPhase1Tool(req.Params.Name) {
+			return mcp.NewToolResultErrorf("tool %q is not enabled on this endpoint", req.Params.Name), nil
+		}
 		if !ep.HasTool(req.Params.Name) {
 			return mcp.NewToolResultErrorf("tool %q is not enabled on this endpoint", req.Params.Name), nil
 		}
 		if !s.limiter.Allow(ctx, ep.ID, ep.RateLimitPerMinute) {
 			return mcp.NewToolResultError("rate limit exceeded for this endpoint, retry shortly"), nil
 		}
-		s.touchLastUsed(ctx, ep.ID)
+		if !types.IsMemberAPIKeyContext(ctx) {
+			s.touchLastUsed(ctx, ep.ID)
+		}
 		result, err := next(ctx, req)
 		if err != nil {
 			return result, err

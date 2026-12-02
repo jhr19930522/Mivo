@@ -328,7 +328,45 @@ func BuildContainer(container *dig.Container) *dig.Container {
 	must(container.Provide(service.NewWikiLintService))
 	must(container.Provide(service.NewEmbedChannelService))
 	must(container.Provide(service.NewMCPEndpointService))
-	must(container.Provide(mcpserver.NewServer))
+	must(container.Provide(func(
+		kbService interfaces.KnowledgeBaseService,
+		knowledgeService interfaces.KnowledgeService,
+		chunkService interfaces.ChunkService,
+		wikiService interfaces.WikiPageService,
+		sessionService interfaces.SessionService,
+		messageService interfaces.MessageService,
+		agentService interfaces.CustomAgentService,
+		kbShareService interfaces.KBShareService,
+		tenantService interfaces.TenantService,
+		endpointRepo interfaces.MCPEndpointRepository,
+		db *gorm.DB,
+		cfg *config.Config,
+		redisClient *redis.Client,
+		resourceCatalog interfaces.ResourceCatalog,
+		fileService interfaces.FileService,
+		storageResolver interfaces.StorageBackendResolver,
+		memberAPIKeyService interfaces.MemberAPIKeyService,
+		spaceMemberService interfaces.SpaceMemberService,
+	) *mcpserver.Server {
+		return mcpserver.NewServer(
+			kbService,
+			knowledgeService,
+			chunkService,
+			wikiService,
+			sessionService,
+			messageService,
+			agentService,
+			kbShareService,
+			tenantService,
+			endpointRepo,
+			db,
+			cfg,
+			redisClient,
+			resourceCatalog,
+			fileService,
+			storageResolver,
+		).WithMemberAPIKeyService(memberAPIKeyService).WithSpaceMemberService(spaceMemberService)
+	}))
 
 	// Web search service (needed by AgentService)
 	logger.Debugf(ctx, "[Container] Registering web search registry and providers...")

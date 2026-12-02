@@ -162,7 +162,14 @@ func (s *Server) handleSearchKnowledge(ctx context.Context, req mcp.CallToolRequ
 	if err != nil || strings.TrimSpace(query) == "" {
 		return mcp.NewToolResultError("query is required"), nil
 	}
+	trimmedQuery := strings.TrimSpace(query)
+	mode := req.GetString("mode", tools.SearchModeHybrid)
+
 	selectors, err := optionalKnowledgeBaseSelectors(req)
+	if err != nil {
+		return mcp.NewToolResultError(err.Error()), nil
+	}
+	docIDs, hasDocScope, err := optionalDocumentSelectors(req)
 	if err != nil {
 		return mcp.NewToolResultError(err.Error()), nil
 	}
@@ -170,24 +177,22 @@ func (s *Server) handleSearchKnowledge(ctx context.Context, req mcp.CallToolRequ
 	if err != nil {
 		return mcp.NewToolResultError(err.Error()), nil
 	}
+	if types.IsMemberAPIKeyContext(ctx) && len(kbs) == 0 && !hasDocScope {
+		return emptyMemberSearchResult(trimmedQuery, mode)
+	}
 	kbs = retrievableKnowledgeBases(kbs)
-	if len(kbs) == 0 {
+	if len(kbs) == 0 && !hasDocScope {
 		return mcp.NewToolResultError(
 			"none of the selected knowledge bases supports semantic or keyword retrieval"), nil
 	}
 	targets := searchTargetsFor(kbs)
-	if _, supplied := req.GetArguments()["knowledge_ids"]; supplied {
-		ids, err := req.RequireStringSlice("knowledge_ids")
-		if err != nil {
-			return mcp.NewToolResultError(err.Error()), nil
-		}
-		targets, err = s.documentSearchTargets(ctx, kbs, ids)
+	if hasDocScope {
+		targets, err = s.documentSearchTargets(ctx, kbs, docIDs)
 		if err != nil {
 			return mcp.NewToolResultError(err.Error()), nil
 		}
 	}
-	return s.runSearchKnowledgeWithFilter(ctx, targets, strings.TrimSpace(query),
-		req.GetString("mode", tools.SearchModeHybrid), req.GetInt("limit", 0), nil)
+	return s.runSearchKnowledgeWithFilter(ctx, targets, trimmedQuery, mode, req.GetInt("limit", 0), nil)
 }
 
 // runSearchKnowledgeWithFilter executes the shared search_knowledge agent tool for
@@ -211,6 +216,9 @@ func (s *Server) runSearchKnowledgeWithFilter(
 	}
 	args, _ := json.Marshal(callArgs)
 	res, execErr := tool.Execute(ctx, args)
+	if execErr == nil && res != nil && res.Success && types.IsMemberAPIKeyContext(ctx) {
+		enrichMemberSearchToolResult(res, targets.GetAllKnowledgeBaseIDs())
+	}
 	return toolResultFromAgentTool(res, execErr), nil
 }
 
@@ -223,6 +231,7 @@ func (s *Server) handleGrepChunks(ctx context.Context, req mcp.CallToolRequest) 
 	if err != nil || strings.TrimSpace(query) == "" {
 		return mcp.NewToolResultError("query is required"), nil
 	}
+	trimmedQuery := strings.TrimSpace(query)
 	selectors, err := optionalKnowledgeBaseSelectors(req)
 	if err != nil {
 		return mcp.NewToolResultError(err.Error()), nil
@@ -231,12 +240,15 @@ func (s *Server) handleGrepChunks(ctx context.Context, req mcp.CallToolRequest) 
 	if err != nil {
 		return mcp.NewToolResultError(err.Error()), nil
 	}
+	if types.IsMemberAPIKeyContext(ctx) && len(kbs) == 0 {
+		return emptyMemberSearchResult(trimmedQuery, tools.SearchModeKeyword)
+	}
 	kbs = retrievableKnowledgeBases(kbs)
 	if len(kbs) == 0 {
 		return mcp.NewToolResultError(
 			"none of the selected knowledge bases has a chunk index (vector or keyword)"), nil
 	}
-	pattern, terms := grepPatternAndTerms(strings.TrimSpace(query))
+	pattern, terms := grepPatternAndTerms(trimmedQuery)
 	if terms == "" {
 		return mcp.NewToolResultError("the pattern contains no literal text to look up; include at least one " +
 			"word, identifier or phrase (for example \"timeout|deadline\" instead of \"^\\d+$\")"), nil
@@ -284,6 +296,7 @@ type documentSummary struct {
 	Title       string `json:"title"`
 	FileName    string `json:"file_name,omitempty"`
 	FileType    string `json:"file_type,omitempty"`
+	FolderPath  string `json:"folder_path,omitempty"`
 	Source      string `json:"source,omitempty"`
 	ParseStatus string `json:"parse_status"`
 	Description string `json:"description,omitempty"`
@@ -297,6 +310,7 @@ func summarizeKnowledge(k *types.Knowledge) documentSummary {
 		Title:       k.Title,
 		FileName:    k.FileName,
 		FileType:    k.FileType,
+		FolderPath:  k.FolderPath,
 		Source:      k.Source,
 		ParseStatus: k.ParseStatus,
 		Description: k.Description,
@@ -310,9 +324,9 @@ func (s *Server) handleListDocuments(ctx context.Context, req mcp.CallToolReques
 	if err != nil {
 		return mcp.NewToolResultError("unauthorized"), nil
 	}
-	selector, err := req.RequireString("knowledge_base_id")
+	selector, err := resolveSpaceSelectorArg(req)
 	if err != nil {
-		return mcp.NewToolResultError("knowledge_base_id is required"), nil
+		return mcp.NewToolResultError(err.Error()), nil
 	}
 	kbs, err := s.selectKnowledgeBases(ctx, ep, []string{selector})
 	if err != nil {
@@ -349,13 +363,19 @@ func (s *Server) handleListDocuments(ctx context.Context, req mcp.CallToolReques
 			docs = append(docs, summarizeKnowledge(k))
 		}
 	}
-	return jsonResult(map[string]any{
+	payload := map[string]any{
 		"knowledge_base_id": kb.ID,
 		"total":             result.Total,
 		"page":              result.Page,
 		"page_size":         result.PageSize,
 		"documents":         docs,
-	})
+	}
+	if types.IsMemberAPIKeyContext(ctx) {
+		payload["space_id"] = kb.ID
+		payload["space_name"] = kb.Name
+		payload["space_type"] = kb.SpaceType
+	}
+	return jsonResult(payload)
 }
 
 func (s *Server) handleReadDocument(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
@@ -363,9 +383,9 @@ func (s *Server) handleReadDocument(ctx context.Context, req mcp.CallToolRequest
 	if err != nil {
 		return mcp.NewToolResultError("unauthorized"), nil
 	}
-	knowledgeID, err := req.RequireString("knowledge_id")
+	knowledgeID, err := resolveDocumentIDArg(req)
 	if err != nil {
-		return mcp.NewToolResultError("knowledge_id is required"), nil
+		return mcp.NewToolResultError(err.Error()), nil
 	}
 	k, kb, err := s.knowledgeInScope(ctx, ep, knowledgeID)
 	if err != nil {
@@ -407,6 +427,13 @@ func (s *Server) handleReadDocument(ctx context.Context, req mcp.CallToolRequest
 	}
 	res.Data["document"] = summarizeKnowledge(k)
 	res.Data["knowledge_base"] = map[string]any{"id": kb.ID, "name": kb.Name}
+	if types.IsMemberAPIKeyContext(ctx) {
+		res.Data["space"] = map[string]any{
+			"id":         kb.ID,
+			"name":       kb.Name,
+			"space_type": kb.SpaceType,
+		}
+	}
 	return toolResultFromAgentTool(res, nil), nil
 }
 

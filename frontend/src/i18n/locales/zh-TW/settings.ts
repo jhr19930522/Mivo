@@ -1406,6 +1406,25 @@ export default {
     tokenShownOnceWarning: '基於安全考量，完整明文金鑰僅在此顯示一次，關閉後將無法再次檢視。',
     copySuccess: 'API Key 已複製到剪貼簿',
     copyFailed: '複製 API Key 失敗',
-    scopeHint: '此金鑰即時遵循你的空間讀取權限，僅限已開啟外部 API 檢索的空間，且永久排除個人空間。'
+    scopeHint: '此金鑰即時遵循你的空間讀取權限，僅限已開啟外部 API 檢索的空間，且永久排除個人空間。',
+    mcpConfig: {
+      title: '接入外部 AI 智慧體（內建 MCP Server）',
+      description: '將下方任一份即用型 JSON 設定貼上至對應智慧體用戶端，即可透過 Streamable HTTP / SSE 唯讀檢索你可讀且已開啟「允許外部 API 檢索」的空間知識。',
+      endpointUrlLabel: 'MCP 端點位址',
+      endpointCopied: 'MCP 端點位址已複製到剪貼簿',
+      endpointCopyFailed: '複製 MCP 端點位址失敗',
+      toolsLabel: '開放的唯讀檢索工具',
+      tokenAutoFilled: '已自動將剛建立的 API Key 填入下方設定，關閉上方一次性提示後將恢復為預留位置。',
+      placeholderHint: '請將設定中的 <your-api-key> 替換為你上方建立的個人 API Key。',
+      copySnippet: '複製 JSON 設定',
+      copySuccess: 'MCP 設定已複製到剪貼簿',
+      copyFailed: '複製 MCP 設定失敗',
+      agents: {
+        antigravityDesc: '新增至 Antigravity 的 MCP 設定檔 mcpServers 節點下。',
+        codexDesc: '新增至 Codex CLI 設定檔的 mcpServers 節點下。',
+        workbuddyDesc: '新增至 WorkBuddy 的 MCP 設定檔 mcpServers 節點下。',
+        deepseekHarnessDesc: '新增至 DeepSeek Harness 的 MCP 設定檔 mcpServers 節點下。'
+      }
+    }
   }
 }

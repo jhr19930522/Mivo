@@ -13,8 +13,9 @@ func deploymentCapabilitiesFromRouter(params RouterParams) handler.DeploymentCap
 		IM:            params.IMHandler != nil,
 		// Match RegisterEmbedChannelRoutes: management routes depend on handler only.
 		Embed: params.EmbedChannelHandler != nil,
-		// Match RegisterMCPEndpointRoutes / RegisterMCPServerRoutes.
-		MCPServer: params.MCPEndpointHandler != nil && params.MCPServer != nil && params.MCPEndpointService != nil,
+		// Match RegisterMCPEndpointRoutes / RegisterMCPServerRoutes / RegisterMemberMCPServerRoutes.
+		MCPServer: (params.MCPEndpointHandler != nil && params.MCPServer != nil && params.MCPEndpointService != nil) ||
+			(params.MCPServer != nil && params.MemberAPIKeyService != nil),
 		API:       params.TenantHandler != nil && params.TenantAPIKeyService != nil,
 		MCP: params.MCPServiceHandler != nil &&
 			params.MCPCredentialsHandler != nil &&
