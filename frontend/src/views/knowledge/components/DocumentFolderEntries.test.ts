@@ -34,6 +34,18 @@ function hostElement(tag: unknown): HostNode {
 }
 
 const noopComponent = vue.defineComponent({ name: 'Stub', setup: () => () => null })
+const recycleScrollerStub = vue.defineComponent({
+  name: 'RecycleScroller',
+  props: { items: { type: Array, default: () => [] } },
+  setup(props, { slots }) {
+    return () =>
+      vue.h(
+        'div',
+        { class: 'vue-recycle-scroller' },
+        (props.items as any[]).map((item, index) => slots.default?.({ item, index, active: true })),
+      )
+  },
+})
 
 function evaluateModule(source: string, dependencies: Record<string, unknown>): any {
   const exports: any = {}
@@ -72,6 +84,7 @@ function loadView(file: URL, extraDependencies: Record<string, unknown> = {}): a
   const module = evaluateModule(script, {
     vue,
     'vue-i18n': vueI18n,
+    'vue-virtual-scroller': { RecycleScroller: recycleScrollerStub },
     '@/utils/files': files,
     '@/utils/referenceSources': referenceSources,
     '@/utils/knowledgeProcessingStall': processingStall,

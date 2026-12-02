@@ -27,10 +27,14 @@ import { useAuthStore } from '@/stores/auth';
 import { useAssistantStore } from '@/stores/assistant';
 import AssistantActionsButton from '@/components/assistant/AssistantActionsButton.vue';
 import DocumentPreview from '@/components/document-preview.vue';
+import DocDrawerShell from '@/components/DocDrawerShell.vue';
 import DocumentFileIcon from '@/views/knowledge/components/DocumentFileIcon.vue';
 import KnowledgeProcessingTimeline from '@/components/knowledge-processing-timeline.vue';
 import { resolveKnowledgeDownloadFileName } from '@/views/knowledge/knowledgeDownloadFileName';
 import { isKnownPreviewableExt, resolveFilePreviewExt } from '@/utils/filePreview';
+import { isWorkbenchOnlyMode } from '@/config/mivoMode';
+
+const workbenchOnly = isWorkbenchOnlyMode();
 
 const { t } = useI18n();
 const authStore = useAuthStore();
@@ -243,7 +247,7 @@ mermaid.initialize({
     topPadding: 50
   }
 });
-const props = defineProps(["visible", "details", "knowledgeType", "sourceInfo", "canEditKB", "canDownloadKB", "parse_status", "kbId"]);
+const props = defineProps(["visible", "details", "knowledgeType", "sourceInfo", "canEditKB", "canDownloadKB", "parse_status", "kbId", "docked"]);
 const sourceUrl = computed(() => documentSourceUrl(props.details));
 const emit = defineEmits(["closeDoc", "getDoc", "questionDeleted", "summaryStateChange"]);
 const assistant = useAssistantStore();
@@ -522,7 +526,7 @@ const traceEntryTitle = computed(() => {
 // Exposed so the parent's three-dot menu can jump straight into the
 // trace drawer for a card without forcing the user to click the
 // detail drawer header link manually.
-defineExpose({ openTimeline });
+defineExpose({ openTimeline, isTimelineOpen: () => timelineDrawerVisible.value });
 
 marked.use({
   breaks: true,      // 启用单行换行转 <br>
@@ -958,7 +962,7 @@ const processMarkdown = (markdownText) => {
 };
 const handleClose = () => {
   emit("closeDoc", false);
-  const scrollEl = document.querySelector('.doc-main-drawer .t-drawer__body') as HTMLElement | null;
+  const scrollEl = (document.querySelector('.doc-docked-drawer__scroll') || document.querySelector('.doc-main-drawer .t-drawer__body')) as HTMLElement | null;
   if (scrollEl) scrollEl.scrollTop = 0;
   viewMode.value = 'merged';
 };
@@ -1589,16 +1593,18 @@ const handleChunkPageChange = (pageInfo: { current: number }) => {
 
 </script>
 <template>
-  <div class="doc_content" ref="mdContentWrap">
-    <teleport to="body">
-      <div v-if="visible" class="doc-drawer-resize-handle" :style="{ right: `${mainDrawerWidth}px` }" role="separator"
-        aria-orientation="vertical" @mousedown.prevent="onMainDrawerResizeStart">
-        <div class="doc-drawer-resize-line" />
-      </div>
-    </teleport>
-    <t-drawer :visible="visible" :zIndex="2000" :size="`${mainDrawerWidth}px`" attach="body" :closeBtn="true"
-      :footer="false" :class="['doc-main-drawer', { 'doc-main-drawer--resizing': mainDrawerResizing }]"
-      @close="handleClose">
+  <div class="doc_content" :class="{ 'doc_content--docked': Boolean(docked) }" ref="mdContentWrap">
+    <DocDrawerShell
+      :docked="Boolean(docked)"
+      :visible="Boolean(visible)"
+      :width="mainDrawerWidth"
+      :resizing="mainDrawerResizing"
+      :aria-label="getDisplayTitle() || $t('knowledgeBase.fileContent')"
+      :resize-label="$t('knowledgeStages.resizeDrawer')"
+      :close-label="$t('knowledgeBase.workbench.closeReader')"
+      @close="handleClose"
+      @resize-start="onMainDrawerResizeStart"
+    >
       <template #header>
         <div class="doc-drawer-header">
           <div class="doc-drawer-header-icon">
@@ -1621,7 +1627,7 @@ const handleChunkPageChange = (pageInfo: { current: number }) => {
                 <t-icon name="chart-line" size="16px" />
               </template>
             </t-button>
-            <AssistantActionsButton v-if="details.id" icon-only
+            <AssistantActionsButton v-if="!workbenchOnly && details.id" icon-only
               :label="$t('assistant.askAboutDocument', { name: assistant.displayName || $t('assistant.title') })"
               :actions="readingAssistantActions" />
           </div>
@@ -2160,11 +2166,15 @@ const handleChunkPageChange = (pageInfo: { current: number }) => {
         </section>
       </div>
 
-    </t-drawer>
+    </DocDrawerShell>
   </div>
 </template>
 <style scoped lang="less">
 @import "./css/markdown.less";
+
+.doc_content--docked {
+  display: contents;
+}
 
 .section-title-actions,
 .metadata-actions,

@@ -10,6 +10,11 @@ import { MessagePlugin } from 'tdesign-vue-next'
 import i18n from '@/i18n'
 import { normalizeSettingsSection } from '@/config/settingsRoute'
 import { isToolboxSection, toolboxLocation } from '@/config/toolbox'
+import {
+  isWorkbenchHiddenRoute,
+  isWorkbenchOnlyMode,
+  resolveWorkbenchRouteRedirect,
+} from '@/config/mivoMode'
 
 /** Lite /桌面 WebView 硬刷新时可能只打开 `/`，用 session 记住上次页面以便恢复 */
 const LITE_LAST_PATH_KEY = 'weknora_lite_last_path'
@@ -33,6 +38,7 @@ function isLiteSpaDefaultEntry(to: RouteLocationNormalized) {
 }
 
 function isSafeLiteRestoreTarget(path: string) {
+  if (isWorkbenchHiddenRoute({ path })) return false
   return path.startsWith('/platform/') && !path.startsWith('/platform/organizations')
 }
 
@@ -112,7 +118,9 @@ const router = createRouter({
         {
           path: "knowledge-bases",
           name: "knowledgeBaseList",
-          component: () => import("../views/knowledge/KnowledgeBaseList.vue"),
+          component: () => isWorkbenchOnlyMode()
+            ? import("../views/knowledge/KnowledgeBase.vue")
+            : import("../views/knowledge/KnowledgeBaseList.vue"),
           meta: { requiresInit: true, requiresAuth: true }
         },
         {
@@ -380,6 +388,15 @@ router.beforeEach(async (to, from, next) => {
 
   if (to.meta.requiresTenant !== false && !authStore.hasValidTenant) {
     next('/onboarding/workspace')
+    return
+  }
+
+  // Mivo Phase 1 workbench-only gate: redirect direct URLs for hidden LLM
+  // surfaces (Chat, Agents, Automations, Sandbox/Artifacts, Toolbox, Wiki/Graph)
+  // cleanly to the knowledge workbench without deleting upstream routes.
+  const workbenchRedirect = resolveWorkbenchRouteRedirect(to)
+  if (workbenchRedirect) {
+    next(workbenchRedirect as any)
     return
   }
 

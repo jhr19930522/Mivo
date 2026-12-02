@@ -1,6 +1,6 @@
 <template>
-  <aside class="kb-folder-tree" :class="{ 'is-collapsed': collapsed }">
-    <div class="kb-folder-tree__header">
+  <aside class="kb-folder-tree" :class="{ 'is-collapsed': collapsed, 'is-embedded': embedded }">
+    <div v-if="!embedded" class="kb-folder-tree__header">
       <template v-if="!collapsed">
         <span class="kb-folder-tree__title">{{ t('knowledgeBase.folderTree.title') }}</span>
         <span v-if="tree && !loading" class="kb-folder-tree__total"
@@ -152,10 +152,13 @@ const props = withDefaults(defineProps<{
   loading?: boolean
   collapsed?: boolean
   canEdit?: boolean
+  /** Embedded inside WorkbenchLeftPane: fill parent width without outer header/border. */
+  embedded?: boolean
 }>(), {
   loading: false,
   collapsed: false,
   canEdit: false,
+  embedded: false,
 })
 
 const emit = defineEmits<{
@@ -270,6 +273,13 @@ watch(
     width: auto;
     padding-right: 8px;
     margin-right: 8px;
+  }
+
+  &.is-embedded {
+    width: 100%;
+    padding-right: 0;
+    margin-right: 0;
+    border-right: 0;
   }
 }
 

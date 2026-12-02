@@ -7,7 +7,7 @@
                 <sup v-if="isLiteEdition" class="lite-badge">Lite</sup>
             </div>
             <div class="logo_actions">
-                <t-tooltip v-if="assistantStore.entry === 'sidebar'" :content="assistantName" placement="bottom">
+                <t-tooltip v-if="!workbenchOnly && assistantStore.entry === 'sidebar'" :content="assistantName" placement="bottom">
                     <AssistantButton data-guide="assistant-entry" icon-only :icon-size="18" :label="assistantName"
                         :active="assistantStore.visible" @click="assistantStore.toggle()" />
                 </t-tooltip>
@@ -81,7 +81,7 @@
                         </div>
                     </div>
                 </t-tooltip>
-                <t-tooltip v-if="assistantStore.entry === 'sidebar'" :content="assistantName" placement="right">
+                <t-tooltip v-if="!workbenchOnly && assistantStore.entry === 'sidebar'" :content="assistantName" placement="right">
                     <AssistantButton data-guide="assistant-entry" class="assistant-sidebar-entry" icon-only :icon-size="18"
                         :label="assistantName" :active="assistantStore.visible" @click="assistantStore.toggle()" />
                 </t-tooltip>
@@ -123,7 +123,7 @@
             </div>
 
             <!-- 历史会话：按来源筛选后统一按日期分组展示 -->
-            <div class="submenu" v-if="!uiStore.sidebarCollapsed">
+            <div class="submenu" v-if="!workbenchOnly && !uiStore.sidebarCollapsed">
                 <!-- Stable, always-mounted source filter: reserving its row here
                      (instead of embedding it in the first date group, which
                      appears/disappears while a bucket loads) prevents the
@@ -195,7 +195,7 @@
         </div>
 
         <!-- 批量管理底部操作条：固定在侧栏底部、用户头像上方 -->
-        <div v-if="batchMode && !uiStore.sidebarCollapsed" class="batch-inline-footer">
+        <div v-if="!workbenchOnly && batchMode && !uiStore.sidebarCollapsed" class="batch-inline-footer">
             <div class="batch-footer-left">
                 <t-checkbox :checked="isAllBatchSelected" :indeterminate="isBatchIndeterminate"
                     :disabled="batchDeleting" @change="toggleBatchSelectAll">
@@ -290,6 +290,9 @@ import UserMenu from '@/components/UserMenu.vue';
 import TenantSelector from '@/components/TenantSelector.vue';
 import { useI18n } from 'vue-i18n';
 import { useEditorResourcesStore } from '@/stores/editorResources';
+import { isWorkbenchOnlyMode } from '@/config/mivoMode';
+
+const workbenchOnly = isWorkbenchOnlyMode();
 
 const chatResources = useChatResourcesStore();
 const editorResources = useEditorResourcesStore();
@@ -340,7 +343,7 @@ const browserStackStatus = computed(() => {
     if (!browserConnection.loaded || !browserConnection.enabled || !browserConnection.device) return '';
     return browserConnection.connected ? 'connected' : 'offline';
 });
-watch(() => uiStore.sidebarBrowserStatus && toolboxPreview.value.some((tool) => tool.key === 'browserconnection'), (visible) => {
+watch(() => !workbenchOnly && uiStore.sidebarBrowserStatus && toolboxPreview.value.some((tool) => tool.key === 'browserconnection'), (visible) => {
     if (visible && !browserConnection.loaded) browserConnection.refresh().catch(() => {});
 }, { immediate: true });
 const commandPaletteStore = useCommandPaletteStore();
@@ -1080,16 +1083,20 @@ const handleSessionMutation = (event: Event) => {
 };
 
 onMounted(async () => {
-    sessionActivity.restore();
-    void sessionActivity.refresh();
-    sessionActivityTimer = setInterval(() => { void sessionActivity.refresh(); }, 5000);
+    if (!workbenchOnly) {
+        sessionActivity.restore();
+        void sessionActivity.refresh();
+        sessionActivityTimer = setInterval(() => { void sessionActivity.refresh(); }, 5000);
+    }
     const routeName = typeof route.name === 'string' ? route.name : (route.name ? String(route.name) : '')
     currentpath.value = routeName;
     if (route.params.chatid) {
         currentSecondpath.value = `chat/${route.params.chatid}`;
     }
 
-    window.addEventListener(SESSION_MUTATION_EVENT, handleSessionMutation);
+    if (!workbenchOnly) {
+        window.addEventListener(SESSION_MUTATION_EVENT, handleSessionMutation);
+    }
 
     isLiteEdition.value = authStore.isLiteMode
     editorResources.ensureSystemInfo().then(() => {
@@ -1101,12 +1108,14 @@ onMounted(async () => {
 
     await loadCurrentKbInfo((route.params as any)?.kbId as string)
 
-    await loadSessionOriginMeta();
-    await getMessageList();
-    const initialChatId = route.params.chatid as string | undefined;
-    if (initialChatId) {
-        ensureSessionInSidebar(initialChatId);
-        await syncActiveBucketFromChat(initialChatId);
+    if (!workbenchOnly) {
+        await loadSessionOriginMeta();
+        await getMessageList();
+        const initialChatId = route.params.chatid as string | undefined;
+        if (initialChatId) {
+            ensureSessionInSidebar(initialChatId);
+            await syncActiveBucketFromChat(initialChatId);
+        }
     }
     // 若组织列表未加载则拉取一次，用于侧栏「待审批」角标
     if (deploymentCapabilities.isSupported('organizations') && orgStore.organizations.length === 0) {
