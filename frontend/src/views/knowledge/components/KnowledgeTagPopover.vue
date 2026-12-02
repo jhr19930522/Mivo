@@ -27,14 +27,14 @@ import { useI18n } from 'vue-i18n';
 import { MessagePlugin } from 'tdesign-vue-next';
 import { updateKnowledgeTagBatch } from '@/api/knowledge-base';
 import KnowledgeTagPicker from './KnowledgeTagPicker.vue';
-type TagSummary = { id: string; name?: string; color?: string };
+type TagSummary = { id: string; name?: string; color?: string; source?: 'manual' | 'ai' };
 const props = defineProps<{
   kbId: string;
   knowledgeId: string;
   tags: TagSummary[];
   visible: boolean;
   disabled?: boolean;
-  saveTags?: (knowledgeId: string, tagIds: string[], tags: Array<{ id: string; name: string; color?: string }>) => Promise<void> | void;
+  saveTags?: (knowledgeId: string, tagIds: string[], tags: Array<{ id: string; name: string; color?: string; source?: 'manual' | 'ai' }>) => Promise<void> | void;
 }>();
 const emit = defineEmits<{
   'update:visible': [visible: boolean];
@@ -42,14 +42,18 @@ const emit = defineEmits<{
 }>();
 const { t } = useI18n();
 const selectedIds = ref<string[]>([]);
-const knownTagNames = ref<Record<string, { name: string; color?: string }>>({});
+const knownTagNames = ref<Record<string, { name: string; color?: string; source?: 'manual' | 'ai' }>>({});
 const busy = ref(false);
 const saving = ref(false);
-const mergeKnownTags = (items: Array<{ id: string; name?: string; color?: string }>) => {
+const mergeKnownTags = (items: Array<{ id: string; name?: string; color?: string; source?: 'manual' | 'ai' }>) => {
   const next = { ...knownTagNames.value };
   for (const tag of items) {
     if (tag?.id && tag.name) {
-      next[tag.id] = { name: tag.name, color: tag.color };
+      next[tag.id] = {
+        name: tag.name,
+        color: tag.color,
+        source: tag.source ?? next[tag.id]?.source,
+      };
     }
   }
   knownTagNames.value = next;
@@ -71,10 +75,12 @@ async function save() {
     const resolvedTags = nextIds.map((id) => {
       const existing = props.tags.find((tag) => tag.id === id);
       const known = knownTagNames.value[id];
+      const source = existing?.source ?? known?.source;
       return {
         id,
         name: existing?.name || known?.name || id,
         color: existing?.color || known?.color,
+        ...(source ? { source } : {}),
       };
     });
     emit('update:visible', false);

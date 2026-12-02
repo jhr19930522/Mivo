@@ -10,26 +10,17 @@ import (
 	"gorm.io/gorm/clause"
 )
 
-// SetKnowledgeTags replaces all tags for a single knowledge entry.
-// It deletes existing relations and inserts new ones in a transaction.
+// SetKnowledgeTags reconciles the tags for a single knowledge entry.
+// Kept existing relations retain their original provenance ("manual" or "ai")
+// and timestamp; newly added relations are recorded as "manual".
 func (r *knowledgeRepository) SetKnowledgeTags(
 	ctx context.Context,
 	knowledgeID string,
 	tagIDs []string,
 ) error {
 	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		// Delete all existing tag relations for this knowledge
-		if err := tx.Where("knowledge_id = ?", knowledgeID).
-			Delete(&types.KnowledgeTagRelation{}).Error; err != nil {
-			return err
-		}
-		// Insert new relations (skip empty and duplicate IDs)
-		if len(tagIDs) == 0 {
-			return nil
-		}
 		seen := make(map[string]struct{}, len(tagIDs))
-		now := time.Now()
-		relations := make([]types.KnowledgeTagRelation, 0, len(tagIDs))
+		unique := make([]string, 0, len(tagIDs))
 		for _, tagID := range tagIDs {
 			if tagID == "" {
 				continue
@@ -38,28 +29,77 @@ func (r *knowledgeRepository) SetKnowledgeTags(
 				continue
 			}
 			seen[tagID] = struct{}{}
-			relations = append(relations, types.KnowledgeTagRelation{
+			unique = append(unique, tagID)
+		}
+
+		if len(unique) == 0 {
+			return tx.Where("knowledge_id = ?", knowledgeID).
+				Delete(&types.KnowledgeTagRelation{}).Error
+		}
+
+		var existing []types.KnowledgeTagRelation
+		if err := tx.Where("knowledge_id = ?", knowledgeID).Find(&existing).Error; err != nil {
+			return err
+		}
+		existingSet := make(map[string]struct{}, len(existing))
+		for _, rel := range existing {
+			existingSet[rel.TagID] = struct{}{}
+		}
+
+		// Delete only relations removed by the caller so kept AI tags preserve their source='ai'.
+		if err := tx.Where("knowledge_id = ? AND tag_id NOT IN ?", knowledgeID, unique).
+			Delete(&types.KnowledgeTagRelation{}).Error; err != nil {
+			return err
+		}
+
+		now := time.Now()
+		toInsert := make([]types.KnowledgeTagRelation, 0, len(unique))
+		for _, tagID := range unique {
+			if _, alreadyAttached := existingSet[tagID]; alreadyAttached {
+				continue
+			}
+			toInsert = append(toInsert, types.KnowledgeTagRelation{
 				KnowledgeID: knowledgeID,
 				TagID:       tagID,
+				Source:      types.TagSourceManual,
 				CreatedAt:   now,
 			})
 		}
-		if len(relations) == 0 {
+		if len(toInsert) == 0 {
 			return nil
 		}
-		return tx.Create(&relations).Error
+		return tx.Clauses(clause.OnConflict{DoNothing: true}).Create(&toInsert).Error
 	})
 }
 
-// AddKnowledgeTagRelations incrementally adds validated relations and never
-// removes existing manual tags. The composite primary key plus DO NOTHING
-// makes retries and duplicate deliveries idempotent.
+// AddKnowledgeTagRelations incrementally adds validated AI-assigned relations
+// and never removes or overwrites existing manual tags.
 func (r *knowledgeRepository) AddKnowledgeTagRelations(
 	ctx context.Context,
 	tenantID uint64,
 	kbID, knowledgeID string,
 	tagIDs []string,
 ) error {
+	return r.AddKnowledgeTagRelationsWithSource(ctx, tenantID, kbID, knowledgeID, tagIDs, types.TagSourceAI)
+}
+
+// AddKnowledgeTagRelationsWithSource incrementally adds validated relations with
+// the given provenance ("manual" or "ai") via deduplicated union merge.
+// The composite primary key plus DO NOTHING guarantees existing manual tags are
+// never overwritten or deleted, and retries remain idempotent.
+func (r *knowledgeRepository) AddKnowledgeTagRelationsWithSource(
+	ctx context.Context,
+	tenantID uint64,
+	kbID, knowledgeID string,
+	tagIDs []string,
+	source string,
+) error {
+	if source == "" {
+		source = types.TagSourceManual
+	}
+	if !types.IsValidTagSource(source) {
+		return fmt.Errorf("invalid tag relation source %q", source)
+	}
 	seen := make(map[string]struct{}, len(tagIDs))
 	unique := make([]string, 0, len(tagIDs))
 	for _, id := range tagIDs {
@@ -108,6 +148,7 @@ func (r *knowledgeRepository) AddKnowledgeTagRelations(
 			relations = append(relations, types.KnowledgeTagRelation{
 				KnowledgeID: knowledgeID,
 				TagID:       tagID,
+				Source:      source,
 				CreatedAt:   now,
 			})
 		}
@@ -115,7 +156,7 @@ func (r *knowledgeRepository) AddKnowledgeTagRelations(
 	})
 }
 
-// GetKnowledgeTags returns tags for multiple knowledge IDs.
+// GetKnowledgeTags returns tags (with relation provenance) for multiple knowledge IDs.
 // The result is a map from knowledge ID to its tag list.
 func (r *knowledgeRepository) GetKnowledgeTags(
 	ctx context.Context,
@@ -126,15 +167,16 @@ func (r *knowledgeRepository) GetKnowledgeTags(
 		return result, nil
 	}
 
-	// Query relations and join with knowledge_tags to get full tag info
+	// Query relations and join with knowledge_tags to get full tag info + provenance
 	type relationWithTag struct {
 		KnowledgeID string `gorm:"column:knowledge_id"`
+		TagSource   string `gorm:"column:tag_source"`
 		types.KnowledgeTag
 	}
 	var rows []relationWithTag
 	if err := r.db.WithContext(ctx).
 		Table("knowledge_tag_relations AS ktr").
-		Select("ktr.knowledge_id, kt.id, kt.seq_id, kt.tenant_id, kt.knowledge_base_id, kt.name, kt.color, kt.sort_order, kt.created_at, kt.updated_at").
+		Select("ktr.knowledge_id, ktr.source AS tag_source, kt.id, kt.seq_id, kt.tenant_id, kt.knowledge_base_id, kt.name, kt.color, kt.sort_order, kt.created_at, kt.updated_at").
 		Joins("JOIN knowledge_tags AS kt ON ktr.tag_id = kt.id").
 		Where("ktr.knowledge_id IN (?)", knowledgeIDs).
 		Find(&rows).Error; err != nil {
@@ -143,6 +185,11 @@ func (r *knowledgeRepository) GetKnowledgeTags(
 
 	for _, row := range rows {
 		tag := row.KnowledgeTag
+		if row.TagSource != "" {
+			tag.Source = row.TagSource
+		} else {
+			tag.Source = types.TagSourceManual
+		}
 		result[row.KnowledgeID] = append(result[row.KnowledgeID], &tag)
 	}
 	return result, nil

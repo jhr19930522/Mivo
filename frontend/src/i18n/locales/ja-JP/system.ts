@@ -282,6 +282,8 @@ export default {
             manualProcess: '手動での再処理',
             temporaryDocumentProcess: 'チャット添付ファイルの解析',
             postProcess: 'ドキュメントの後処理',
+            autoTag: 'AI 自動タグ付け',
+            spaceAutoTagBackfill: 'スペース AI 自動タグ一括補完',
             summary: '要約の生成',
             tableSummary: '表の要約の生成',
             question: '質問の生成',
@@ -628,6 +630,54 @@ export default {
           requestMethod: 'メソッド'
         }
       }
+    }
+  },
+  tagDictionary: {
+    title: 'タグ辞書と AI 自動タグ付け',
+    description: 'グローバルタグ辞書と、スペース管理者が AI 自動タグ付けを有効にした際に使用する外部 OpenAI 互換 LLM 認証情報を管理します。',
+    llm: {
+      title: 'グローバル AI 自動タグ付け LLM',
+      description: 'AI 自動タグ付けを有効化したスペースで共有される単一の外部 OpenAI 互換 LLM エンドポイントです。API キーは暗号化して保存され、全文は表示されません。',
+      statusConfigured: '設定済み',
+      statusNotConfigured: '未設定',
+      baseUrlLabel: 'API Base URL',
+      baseUrlPlaceholder: 'https://api.openai.com/v1',
+      modelNameLabel: 'モデル名',
+      modelNamePlaceholder: 'gpt-4o-mini',
+      apiKeyLabel: 'API キー',
+      currentKeyLabel: '保存済み: {masked}',
+      apiKeyKeepPlaceholder: '現在の暗号化済みキーを維持する場合は空欄のままにします',
+      apiKeyPlaceholder: 'sk-...',
+      clearApiKey: '保存済みの API キーを削除',
+      complianceHint: '有効化したスペースのドキュメントについて、見出し構成と先頭約 2,000 文字のみが外部エンドポイントへ送信されます。',
+      saveSuccess: 'AI 自動タグ付け LLM 設定を保存しました'
+    },
+    dictionary: {
+      title: 'グローバルタグ辞書',
+      description: 'Mivo 全体で共有される標準タグです。AI 自動タグ付けはこの辞書に一致する項目のみを選択します。',
+      create: 'タグを追加',
+      editTitle: '辞書タグを編集',
+      drawerDesc: '標準タグの名称、カテゴリ、色、適用ガイドラインを定義します。',
+      searchPlaceholder: 'タグ名・カテゴリ・説明を検索…',
+      allCategories: 'すべてのカテゴリ',
+      empty: 'タグ辞書の項目がまだありません。',
+      colName: 'タグ',
+      colCategory: 'カテゴリ',
+      colColor: '色',
+      colDescription: '説明',
+      colActions: '操作',
+      namePlaceholder: '例: アーキテクチャ、セキュリティ方針',
+      categoryPlaceholder: '例: 開発、コンプライアンス',
+      descriptionPlaceholder: 'このタグをどのようなドキュメントに付与すべきか記入してください…',
+      deleteConfirm: 'タグ辞書項目「{name}」を削除しますか？',
+      createSuccess: '辞書タグを作成しました',
+      updateSuccess: '辞書タグを更新しました',
+      deleteSuccess: '辞書タグを削除しました'
+    },
+    errors: {
+      nameRequired: 'タグ名を入力してください',
+      nameTooLong: 'タグ名は 128 文字以内で入力してください',
+      invalidBaseUrl: '有効な http(s) Base URL を入力してください'
     }
   }
 }

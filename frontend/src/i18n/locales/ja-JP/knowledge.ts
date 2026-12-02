@@ -195,6 +195,7 @@ export default {
     tagDeleteAction: '削除',
     tagEmptyResult: '該当するタグがありません',
     tagLabel: 'タグ',
+    tagSourceAiTooltip: 'AI 自動タグ',
     tagPlaceholder: 'タグを選択',
     noTags: 'タグなし',
     videosFilteredNoVLM: '{count}件の動画ファイルをスキップしました（動画のアップロードには対応していません）',
@@ -1591,7 +1592,15 @@ export default {
         maxTagsLabel: 'ドキュメントあたりの最大タグ数',
         maxTagsDescription: 'ドキュメントごとに既存タグを1〜10件、自動で関連付けます。',
         skipIfTaggedLabel: '既にタグが付いたドキュメントをスキップ',
-        skipIfTaggedDescription: '有効にすると、アップロード時に手動でタグ付けしたドキュメントはそのまま維持され、意図した分類が薄まりません。'
+        skipIfTaggedDescription: '有効にすると、アップロード時に手動でタグ付けしたドキュメントはそのまま維持され、意図した分類が薄まりません。',
+        mivoPolicyHint: 'AI 自動タグ付けはドキュメントの見出し構成と先頭約 2,000 文字のみを外部 LLM へ送信し、グローバルタグ辞書から一致したタグを手動タグと統合します。手動タグは削除・上書きされません。',
+        complianceDialogTitle: 'このスペースで AI 自動タグ付けを有効にしますか？',
+        complianceNoticeSummary: '有効化する前に、外部送信および一括補完の動作をご確認ください：',
+        complianceBulletPayload: '各ドキュメントの見出し構成と先頭約 2,000 文字（およびグローバルタグ辞書）のみが設定済みの外部 OpenAI 互換 LLM へ送信されます。',
+        complianceBulletBackfill: '有効化するとスペース内の解析済みドキュメント全体へ非同期で一括補完が実行され、今後新たに解析されるドキュメントにも自動タグ付けが行われます。',
+        complianceBulletUnionMerge: 'AI タグは既存の手動タグと重複排除して和集合マージされ、手動タグを上書き・削除することは決してありません。',
+        complianceConfirm: '確認して有効化',
+        backfillQueuedToast: 'AI 自動タグ付けを有効にしました。既存ドキュメントへのスペース全体一括補完ジョブをキューに追加しました。'
       },
       tableMetadataInstructions: {
         label: 'テーブルメタデータの指示',

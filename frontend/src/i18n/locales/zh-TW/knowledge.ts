@@ -239,7 +239,15 @@ export default {
         maxTagsLabel: '單篇文件最多標籤數',
         maxTagsDescription: '每篇文件最多自動關聯 1-10 個已有標籤。',
         skipIfTaggedLabel: '跳過已有標籤的文件',
-        skipIfTaggedDescription: '開啟後，上傳時已手動設定標籤的文件不再自動打標籤，避免覆蓋人工分類意圖。'
+        skipIfTaggedDescription: '開啟後，上傳時已手動設定標籤的文件不再自動打標籤，避免覆蓋人工分類意圖。',
+        mivoPolicyHint: 'AI 自動標記僅傳送文件大綱與前約 2,000 字至全域外部 LLM，從全域標籤字典匹配並合併 AI 標籤，絕不覆蓋或刪除手動標籤。',
+        complianceDialogTitle: '確認為目前空間開啟 AI 自動標記？',
+        complianceNoticeSummary: '開啟前請確認以下資料外送與全空間回填說明：',
+        complianceBulletPayload: '僅會將文件目錄大綱與前約 2,000 字（及全域標籤字典）傳送至系統管理員設定的外部 OpenAI 相容 LLM。',
+        complianceBulletBackfill: '開啟後將非同步觸發全空間回填任務，為目前空間內所有已解析文件補齊 AI 標籤，後續新解析的文件也會自動標記。',
+        complianceBulletUnionMerge: 'AI 標籤會與手動標籤去重聯集合併，永不刪除或覆蓋現有的手動標籤。',
+        complianceConfirm: '確認開啟',
+        backfillQueuedToast: '已開啟 AI 自動標記，全空間歷史文件回填任務已加入佇列。'
       }
     },
     asr: {
@@ -1475,6 +1483,7 @@ export default {
     tagDeleteAction: '刪除',
     tagEmptyResult: '未找到比對的標籤',
     tagLabel: '標籤',
+    tagSourceAiTooltip: 'AI 自動標記',
     tagPlaceholder: '請選擇標籤',
     noTags: '暫無標籤',
     videosFilteredNoVLM: '已跳過 {count} 個影片檔案（暫不支援影片上傳）',

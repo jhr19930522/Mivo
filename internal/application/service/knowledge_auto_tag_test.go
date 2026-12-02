@@ -51,7 +51,13 @@ func (r *autoTagKnowledgeRepo) GetKnowledgeTags(
 }
 
 func (r *autoTagKnowledgeRepo) AddKnowledgeTagRelations(
-	ctx context.Context, _ uint64, _, _ string, tagIDs []string,
+	ctx context.Context, tenantID uint64, kbID, knowledgeID string, tagIDs []string,
+) error {
+	return r.AddKnowledgeTagRelationsWithSource(ctx, tenantID, kbID, knowledgeID, tagIDs, types.TagSourceAI)
+}
+
+func (r *autoTagKnowledgeRepo) AddKnowledgeTagRelationsWithSource(
+	ctx context.Context, _ uint64, _, _ string, tagIDs []string, _ string,
 ) error {
 	r.writeCtx = ctx
 	if r.addErr != nil {
@@ -216,14 +222,13 @@ func TestAutoTagHandleDropsOutOfRangeIndex(t *testing.T) {
 	assert.Empty(t, fixture.repo.added)
 }
 
-// skip_if_tagged defaults to on, so a manually classified document is left
-// alone and never reaches the model.
-func TestAutoTagHandleSkipsDocumentThatAlreadyHasTags(t *testing.T) {
+// Mivo Phase 1: manually tagged documents are NEVER skipped — AI Auto-Tagging
+// performs a non-destructive union merge preserving manual tags.
+func TestAutoTagHandleUnionMergesDocumentThatAlreadyHasManualTags(t *testing.T) {
 	fixture := newAutoTagFixture(t, `{"matches":[{"index":1,"confidence":0.9}]}`)
-	fixture.repo.existing = map[string][]*types.KnowledgeTag{"doc": {{ID: "manual"}}}
+	fixture.repo.existing = map[string][]*types.KnowledgeTag{"doc": {{ID: "manual", Source: types.TagSourceManual}}}
 	require.NoError(t, fixture.handle(t))
-	assert.Empty(t, fixture.repo.added)
-	assert.Empty(t, fixture.chatModel.messages, "tagged documents must not cost an LLM call")
+	assert.Equal(t, []string{"tag-a"}, fixture.repo.added)
 }
 
 func TestAutoTagHandleAppendsWhenSkipIfTaggedDisabled(t *testing.T) {
@@ -353,17 +358,21 @@ func TestValidateAutoTagMatchesClampsMaxTagsToConfigBounds(t *testing.T) {
 
 func TestBuildAutoTagDocumentContentSamplesAndFilters(t *testing.T) {
 	knowledge := &types.Knowledge{FileName: "policy.pdf", Description: "HR policy"}
-	large := strings.Repeat("x", maximumAutoTagContentRunes+1000)
+	large := strings.Repeat("x", maximumAutoTagExcerptRunes+1000)
 	chunks := []*types.Chunk{
 		nil,
 		{ChunkType: types.ChunkTypeText, Content: large, StartAt: 2},
-		{ChunkType: types.ChunkTypeText, Content: "first", StartAt: 1},
+		{ChunkType: types.ChunkTypeText, Content: "# Section 1\nfirst", StartAt: 1},
 	}
 	content := buildAutoTagDocumentContent(knowledge, chunks)
 	require.NotEmpty(t, content)
 	assert.Contains(t, content, "Document name: policy.pdf")
 	assert.Contains(t, content, "Existing summary: HR policy")
-	assert.LessOrEqual(t, len([]rune(content)), maximumAutoTagContentRunes)
+	assert.Contains(t, content, "Outline:\n# Section 1")
+	excerptIdx := strings.Index(content, "Excerpt:\n")
+	require.Greater(t, excerptIdx, 0)
+	excerpt := content[excerptIdx+len("Excerpt:\n"):]
+	assert.LessOrEqual(t, len([]rune(excerpt)), maximumAutoTagExcerptRunes)
 }
 
 func TestEnqueueAutoTagTaskCarriesScopeWithoutOwningFinalizingSlot(t *testing.T) {

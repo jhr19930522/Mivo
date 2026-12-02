@@ -5,6 +5,7 @@ export interface OptimisticTag {
   id: string
   name: string
   color?: string
+  source?: 'manual' | 'ai'
 }
 
 export interface OptimisticDocumentCard {

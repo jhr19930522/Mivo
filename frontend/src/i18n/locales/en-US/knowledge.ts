@@ -195,6 +195,7 @@ export default {
     tagDeleteAction: 'Delete',
     tagEmptyResult: 'No matching tags',
     tagLabel: 'Tag',
+    tagSourceAiTooltip: 'AI Auto-Tag',
     tagPlaceholder: 'Select tags',
     noTags: 'No tags',
     videosFilteredNoVLM: 'Skipped {count} video file(s) (video upload is not supported)',
@@ -1591,7 +1592,15 @@ export default {
         maxTagsLabel: 'Maximum tags per document',
         maxTagsDescription: 'Automatically associate 1-10 existing tags per document.',
         skipIfTaggedLabel: 'Skip documents that already have tags',
-        skipIfTaggedDescription: 'When enabled, documents tagged manually at upload time are left untouched, so a deliberate classification is not diluted.'
+        skipIfTaggedDescription: 'When enabled, documents tagged manually at upload time are left untouched, so a deliberate classification is not diluted.',
+        mivoPolicyHint: 'AI Auto-Tagging matches Documents against the global Tag Dictionary using only the document outline and first ~2,000 characters, merging AI Tags without removing manual Tags.',
+        complianceDialogTitle: 'Enable AI Auto-Tagging for this Space?',
+        complianceNoticeSummary: 'Before enabling AI Auto-Tagging, please confirm the data-transmission and backfill behavior:',
+        complianceBulletPayload: 'Only each Document outline/headings and first ~2,000 characters (plus the global Tag Dictionary) are sent to the configured external OpenAI-compatible LLM.',
+        complianceBulletBackfill: 'Enabling AI Auto-Tagging triggers an asynchronous Space-wide backfill across all already-parsed Documents, and newly parsed Documents will be tagged automatically.',
+        complianceBulletUnionMerge: 'AI Tags are union-merged alongside existing manual Tags and never overwrite or delete manual Tags.',
+        complianceConfirm: 'Confirm & Enable',
+        backfillQueuedToast: 'AI Auto-Tagging enabled. Space-wide backfill has been queued for existing Documents.'
       },
       tableMetadataInstructions: {
         label: 'Table Metadata Instructions',

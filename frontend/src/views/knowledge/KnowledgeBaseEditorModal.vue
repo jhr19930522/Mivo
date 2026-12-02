@@ -703,6 +703,7 @@ import { useI18n } from 'vue-i18n'
 import AssistantActionButton from '@/components/assistant/AssistantActionButton.vue'
 import { spaceRoleCanManageSpace, type SpaceRole, type SpaceType } from '@/utils/kbPermission'
 import { normalizeSpaceType } from './spaceGrouping'
+import { createDefaultAutoTagConfig, didEnableAutoTagBackfill } from './settings/autoTagSettings'
 
 const uiStore = useUIStore()
 const authStore = useAuthStore()
@@ -736,7 +737,7 @@ const props = defineProps<{
 // Emits
 const emit = defineEmits<{
   (e: 'update:visible', value: boolean): void
-  (e: 'success', kbId: string): void
+  (e: 'success', kbId: string, meta?: { autoTagBackfillTriggered?: boolean }): void
 }>()
 
 /** 首次保存创建成功后留在弹窗内，继续配置共享等设置 */
@@ -796,6 +797,7 @@ const initialStorageProvider = ref<string>('')
 /** Tenant-wide default from Settings → Storage engine (used when creating a KB). */
 const tenantDefaultStorageProvider = ref('local')
 const initialIndexingStrategy = ref<any>(null)
+const initialAutoTagEnabled = ref(false)
 const dsCount = ref(0)
 // Identifier of the user who created this KB. Empty for older rows
 // that predate per-KB ownership tracking; those KBs have no "owner" and
@@ -1067,12 +1069,7 @@ const initFormData = (type: 'document' | 'faq' = 'document') => {
       questionCount: 3,
       customInstructions: ''
     },
-    autoTagConfig: {
-      enabled: false,
-      modelId: '',
-      maxTags: 3,
-      skipIfTagged: true
-    },
+    autoTagConfig: createDefaultAutoTagConfig(),
     profileConfig: {
       enabled: false,
       modelId: '',
@@ -1242,9 +1239,7 @@ const loadKBData = async (
         enabled: kb.auto_tag_config?.enabled || false,
         modelId: kb.auto_tag_config?.model_id || '',
         maxTags: kb.auto_tag_config?.max_tags || 3,
-        // Absent on knowledge bases saved before the toggle existed; the
-        // backend treats that as "skip", so mirror it here.
-        skipIfTagged: kb.auto_tag_config?.skip_if_tagged ?? true
+        skipIfTagged: kb.auto_tag_config?.skip_if_tagged ?? false
       },
       profileConfig: {
         enabled: kb.profile_config?.enabled || false,
@@ -1288,6 +1283,7 @@ const loadKBData = async (
     loadImageAttrSchema(kbId)
     initialStorageProvider.value = formData.value.storageProvider
     initialIndexingStrategy.value = { ...formData.value.indexingStrategy }
+    initialAutoTagEnabled.value = Boolean(kb.auto_tag_config?.enabled)
   } catch (error) {
     if (!isCurrentKBLoad(generation, kbId)) return
     console.error('Failed to load knowledge base data:', error)
@@ -1700,7 +1696,7 @@ const buildSubmitData = () => {
     enabled: formData.value.autoTagConfig?.enabled || false,
     model_id: formData.value.autoTagConfig?.modelId || '',
     max_tags: formData.value.autoTagConfig?.maxTags || 3,
-    skip_if_tagged: formData.value.autoTagConfig?.skipIfTagged ?? true
+    skip_if_tagged: formData.value.autoTagConfig?.skipIfTagged ?? false
   }
 
   data.profile_config = {
@@ -1900,7 +1896,12 @@ const doSubmit = async () => {
       }
 
       await updateKBConfig(kbId, config)
+      const autoTagBackfillTriggered = formData.value.type !== 'faq'
+        && didEnableAutoTagBackfill(initialAutoTagEnabled.value, Boolean(data.auto_tag_config?.enabled))
       MessagePlugin.success(t('knowledgeEditor.messages.updateSuccess'))
+      if (autoTagBackfillTriggered) {
+        MessagePlugin.info(t('knowledgeEditor.advanced.autoTag.backfillQueuedToast'))
+      }
 
       // Check if indexing strategy changed and offer rebuild
       if (hasFiles.value && initialIndexingStrategy.value && formData.value) {
@@ -1936,7 +1937,7 @@ const doSubmit = async () => {
         }
       }
 
-      emit('success', kbId)
+      emit('success', kbId, { autoTagBackfillTriggered })
       handleClose()
     }
   } catch (error: any) {
@@ -1972,6 +1973,7 @@ const resetState = () => {
   initialStorageProvider.value = ''
   tenantDefaultStorageProvider.value = 'local'
   initialIndexingStrategy.value = null
+  initialAutoTagEnabled.value = false
   saving.value = false
   loading.value = false
   chunkingDirty.value = false

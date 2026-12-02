@@ -14,6 +14,7 @@ interface Tag {
   id: string;
   name: string;
   color?: string;
+  source?: 'manual' | 'ai';
 }
 
 interface KnowledgeItem {
@@ -384,7 +385,13 @@ const handleAction = (action: 'download' | 'edit' | 'reparse' | 'cancel-parse' |
             <div class="row-tag-trigger">
               <div v-if="item.tags?.length" class="row-tags">
                 <button v-for="tag in item.tags.slice(0, 5)" :key="tag.id" type="button" class="row-tag"
-                  :disabled="!canMutateRow(item)" :title="tag.name">{{ tag.name }}</button>
+                  :class="{ 'row-tag--ai': tag.source === 'ai' }"
+                  :disabled="!canMutateRow(item)"
+                  :title="tag.source === 'ai' ? `${tag.name} (${t('knowledgeBase.tagSourceAiTooltip')})` : tag.name">
+                  <span v-if="tag.color" class="row-tag__dot" :style="{ backgroundColor: tag.color }" aria-hidden="true" />
+                  <span class="row-tag__name">{{ tag.name }}</span>
+                  <span v-if="tag.source === 'ai'" class="row-tag__ai-badge">AI</span>
+                </button>
                 <button v-if="item.tags.length > 5" type="button" class="row-tag row-tag--overflow"
                   :disabled="!canMutateRow(item)" :title="item.tags.slice(5).map(tag => tag.name).join(', ')">+{{ item.tags.length - 5 }}</button>
               </div>
@@ -860,6 +867,9 @@ const handleAction = (action: 'download' | 'edit' | 'reparse' | 'cancel-parse' |
 .row-tags { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; min-width: 0; max-width: 100%; }
 .row-tag {
   flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
   max-width: min(180px, 100%);
   box-sizing: border-box;
   padding: 2px 7px;
@@ -877,6 +887,29 @@ const handleAction = (action: 'download' | 'edit' | 'reparse' | 'cancel-parse' |
   &:disabled { cursor: default; }
   &:not(:disabled):hover { color: var(--td-text-color-primary); background: var(--td-bg-color-container-hover); }
   &--overflow { background: transparent; color: var(--td-text-color-placeholder); }
+}
+.row-tag__dot {
+  flex: 0 0 auto;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+}
+.row-tag__name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.row-tag__ai-badge {
+  flex: 0 0 auto;
+  padding: 0 4px;
+  border-radius: 3px;
+  background: var(--app-selection-bg);
+  color: var(--td-brand-color);
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 14px;
+  letter-spacing: 0.02em;
 }
 .row-tag-add {
   display: inline-flex;

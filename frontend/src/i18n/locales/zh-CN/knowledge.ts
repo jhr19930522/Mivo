@@ -239,7 +239,15 @@ export default {
         maxTagsLabel: '单篇文档最多标签数',
         maxTagsDescription: '每篇文档最多自动关联 1-10 个已有标签。',
         skipIfTaggedLabel: '跳过已有标签的文档',
-        skipIfTaggedDescription: '开启后，上传时已手动设置标签的文档不再自动打标签，避免覆盖人工分类意图。'
+        skipIfTaggedDescription: '开启后，上传时已手动设置标签的文档不再自动打标签，避免覆盖人工分类意图。',
+        mivoPolicyHint: 'AI 自动打标仅发送文档大纲与前约 2,000 字至全局外部 LLM，从全局标签字典中匹配并增量合并 AI 标签，绝不覆盖或删除人工标签。',
+        complianceDialogTitle: '确认为当前空间开启 AI 自动打标？',
+        complianceNoticeSummary: '开启前请知悉以下数据出域与全量回填说明：',
+        complianceBulletPayload: '仅会将文档目录大纲与前约 2,000 字（及全局标签字典）发送至系统管理员配置的外部 OpenAI 兼容 LLM。',
+        complianceBulletBackfill: '开启后将异步触发一次全空间回填任务，为当前空间内所有已解析文档补全 AI 标签，后续新上传解析的文档也会自动打标。',
+        complianceBulletUnionMerge: 'AI 标签将与人工标签去重取并集，永远不会删除或覆盖已有的人工标签。',
+        complianceConfirm: '确认开启',
+        backfillQueuedToast: '已开启 AI 自动打标，全空间历史文档回填任务已入队。'
       }
     },
     asr: {
@@ -1475,6 +1483,7 @@ export default {
     tagDeleteAction: '删除',
     tagEmptyResult: '未找到匹配的标签',
     tagLabel: '标签',
+    tagSourceAiTooltip: 'AI 自动打标',
     tagPlaceholder: '请选择标签',
     noTags: '暂无标签',
     videosFilteredNoVLM: '已跳过 {count} 个视频文件（暂不支持视频上传）',
