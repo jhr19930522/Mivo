@@ -25,6 +25,8 @@ CREATE TABLE IF NOT EXISTS knowledge_bases (
     tenant_id INTEGER NOT NULL,
     type VARCHAR(32) NOT NULL DEFAULT 'document',
     space_type VARCHAR(32) NOT NULL DEFAULT 'department_project',
+    index_schedule_mode VARCHAR(16) NOT NULL DEFAULT 'realtime',
+    index_cron_expr VARCHAR(64) NOT NULL DEFAULT '',
     chunking_config TEXT NOT NULL DEFAULT '{}',
     image_processing_config TEXT NOT NULL DEFAULT '{}',
     embedding_model_id VARCHAR(64) NOT NULL,

@@ -181,15 +181,15 @@ func (s *DocumentProgressService) query(ctx context.Context, f DocumentProgressF
 		q = q.Where(
 			"k.parse_status IN ? OR (k.parse_status IN ? AND "+wikiEnabled+" AND ("+pending+" OR NOT "+done+"))",
 			[]string{
-				types.ParseStatusPending, types.ParseStatusProcessing,
-				types.ParseStatusFinalizing, types.ParseStatusFailed,
+				types.ParseStatusPending, types.ParseStatusPendingIndex, types.ParseStatusProcessing,
+				types.ParseStatusFinalizing, types.ParseStatusFailed, types.ParseStatusFailedIndex,
 			},
 			[]string{types.ParseStatusCompleted, types.ParseStatusFinalizing})
 	case "failed":
 		q = q.Where(
-			"k.parse_status=? OR (k.parse_status IN ? AND "+wikiEnabled+
+			"k.parse_status IN ? OR (k.parse_status IN ? AND "+wikiEnabled+
 				" AND NOT "+pending+" AND NOT "+done+" AND ("+failed+"))",
-			types.ParseStatusFailed,
+			[]string{types.ParseStatusFailed, types.ParseStatusFailedIndex},
 			[]string{types.ParseStatusCompleted, types.ParseStatusFinalizing})
 	case "completed":
 		q = q.Where("k.parse_status=? AND (NOT "+wikiEnabled+" OR (NOT "+pending+" AND "+done+"))",

@@ -124,6 +124,7 @@ func (r *knowledgeRepository) AddKnowledgeTagRelationsWithSource(
 				types.ParseStatusCancelled,
 				types.ParseStatusDeleting,
 				types.ParseStatusFailed,
+				types.ParseStatusFailedIndex,
 			}).
 			Count(&knowledgeCount).Error; err != nil {
 			return err

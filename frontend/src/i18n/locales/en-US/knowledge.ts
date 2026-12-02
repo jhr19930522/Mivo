@@ -391,7 +391,12 @@ export default {
     stalledHint: 'No progress for {minutes} minutes; it may be stuck. Open the trace to see where it stopped, or stop parsing and rebuild the document.',
     statusQueued: 'Queued',
     queuedHint: 'No progress for {minutes} minutes, but its tasks are still waiting in the queue, usually because of a backlog. It will continue on its own.',
+    statusPendingIndex: 'Pending Index',
+    pendingIndexHint: 'File saved and immediately searchable by filename, previewable, and downloadable; full-text and semantic indexing is queued.',
     statusFailed: 'Failed',
+    statusFailedIndex: 'Index Failed',
+    failedIndexHint: 'Indexing failed, but browsing, filename search, preview, and download remain available.',
+    reindexNow: 'Re-index',
     statusCancelled: 'Cancelled',
     statusDraft: 'Draft',
     noDescription: 'No description',
@@ -1560,7 +1565,24 @@ export default {
     },
     advanced: {
       title: 'Advanced Settings',
-      description: 'Configure question generation and other advanced features',
+      description: 'Configure indexing schedule and other advanced features',
+      indexSchedule: {
+        label: 'Document Indexing Schedule',
+        description: 'Choose whether newly uploaded documents are indexed immediately or held in Pending Index until a scheduled Cron window.',
+        modeRealtime: 'Real-time (index immediately)',
+        modeCron: 'Scheduled (Cron window)',
+        cronLabel: 'Cron Expression',
+        cronDescription: 'Standard 5-field Cron expression (minute hour day month weekday) controlling when queued documents are dispatched for indexing.',
+        cronPlaceholder: 'e.g. 0 2 * * * (daily at 02:00)',
+        cronRequired: 'Please enter a Cron expression when scheduled mode is enabled',
+        cronInvalid: 'Invalid Cron expression (example: 0 2 * * *)',
+        presets: {
+          daily02: 'Daily 02:00',
+          nightly23: 'Nightly 23:00',
+          every2h: 'Every 2 hours',
+          weekday01: 'Weekdays 01:00'
+        }
+      },
       questionGeneration: {
         modelLabel: 'Question Generation Model',
         modelDescription: 'Leave empty to use the knowledge-base summary model.',

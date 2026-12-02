@@ -326,6 +326,8 @@ export function createKnowledgeBase(data: {
   description?: string;
   type?: 'document' | 'faq';
   space_type?: 'public_plaza' | 'department_project' | 'personal_vault';
+  index_schedule_mode?: 'realtime' | 'cron';
+  index_cron_expr?: string;
   chunking_config?: any;
   image_processing_config?: ImageProcessingConfig;
   embedding_model_id?: string;
@@ -383,6 +385,8 @@ export function getKnowledgeBaseById(id: string, options?: { agent_id?: string; 
 export function updateKnowledgeBase(id: string, data: {
   name: string;
   description?: string;
+  index_schedule_mode?: 'realtime' | 'cron';
+  index_cron_expr?: string;
   config?: {
     chunking_config?: any;
     image_processing_config?: ImageProcessingConfig;
@@ -397,6 +401,8 @@ export function updateKnowledgeBase(id: string, data: {
     };
     auto_tag_config?: { enabled: boolean; model_id?: string; max_tags?: number; skip_if_tagged?: boolean };
     profile_config?: KnowledgeBaseProfileConfig;
+    index_schedule_mode?: 'realtime' | 'cron';
+    index_cron_expr?: string;
     indexing_strategy?: {
       vector_enabled: boolean;
       keyword_enabled: boolean;

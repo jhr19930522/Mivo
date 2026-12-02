@@ -11,6 +11,7 @@ import (
 
 	"github.com/Tencent/WeKnora/internal/application/access"
 	"github.com/Tencent/WeKnora/internal/application/repository"
+	"github.com/Tencent/WeKnora/internal/application/service/indexscheduler"
 	"github.com/Tencent/WeKnora/internal/application/service/retriever"
 	"github.com/Tencent/WeKnora/internal/datasource"
 	apperrors "github.com/Tencent/WeKnora/internal/errors"
@@ -68,6 +69,13 @@ type knowledgeBaseService struct {
 	resourceCatalog    interfaces.ResourceCatalog
 	wikiRepo           interfaces.WikiPageRepository
 	spaceMemberService interfaces.SpaceMemberService
+	indexScheduler     *indexscheduler.Scheduler
+}
+
+// SetIndexScheduler wires the optional Space Cron indexing scheduler so switching
+// a Space from cron to realtime immediately dispatches waiting pending_index Documents.
+func (s *knowledgeBaseService) SetIndexScheduler(sched *indexscheduler.Scheduler) {
+	s.indexScheduler = sched
 }
 
 // NewKnowledgeBaseService creates a new knowledge base service
@@ -161,6 +169,14 @@ func (s *knowledgeBaseService) CreateKnowledgeBase(ctx context.Context,
 		kb.SpaceType = types.DefaultSpaceType
 	} else if !kb.SpaceType.IsValid() {
 		return nil, apperrors.NewBadRequestError("invalid space_type: must be public_plaza, department_project, or personal_vault")
+	}
+	if err := types.ValidateIndexSchedule(kb.IndexScheduleMode, kb.IndexCronExpr); err != nil {
+		return nil, apperrors.NewBadRequestError(err.Error())
+	}
+	if strings.TrimSpace(kb.EmbeddingModelID) != "" && s.modelService != nil {
+		if err := s.validateEmbeddingModelCompat(ctx, strings.TrimSpace(kb.EmbeddingModelID)); err != nil {
+			return nil, err
+		}
 	}
 	kb.EnsureDefaults()
 	applyTenantDefaultStorageProvider(ctx, kb)
@@ -589,7 +605,7 @@ func (s *knowledgeBaseService) FillKnowledgeBaseCounts(ctx context.Context, kb *
 			kb.ChunkCount = cnt
 		}
 	}
-	if processingCount, err := s.kgRepo.CountKnowledgeByStatus(ctx, tenantID, kb.ID, []string{"pending", "processing"}); err == nil {
+	if processingCount, err := s.kgRepo.CountKnowledgeByStatus(ctx, tenantID, kb.ID, []string{"pending", types.ParseStatusPendingIndex, "processing"}); err == nil {
 		kb.IsProcessing = processingCount > 0
 		kb.ProcessingCount = processingCount
 	}
@@ -707,6 +723,7 @@ func (s *knowledgeBaseService) UpdateKnowledgeBase(ctx context.Context,
 	changedFields := make([]string, 0, 3)
 	profileWasEnabled := kb.ProfileConfig.IsEnabled()
 	autoTagWasEnabled := kb.AutoTagConfig != nil && kb.AutoTagConfig.Enabled
+	wasCronScheduled := kb.IsCronIndexScheduled()
 	if kb.Name != name {
 		changedFields = append(changedFields, "name")
 	}
@@ -816,6 +833,28 @@ func (s *knowledgeBaseService) UpdateKnowledgeBase(ctx context.Context,
 			kb.QuestionGenerationConfig = &next
 			changedFields = append(changedFields, "question_generation_config")
 		}
+		if config.IndexScheduleMode != nil || config.IndexCronExpr != nil {
+			nextMode := kb.IndexScheduleMode
+			if config.IndexScheduleMode != nil {
+				nextMode = *config.IndexScheduleMode
+			}
+			nextExpr := kb.IndexCronExpr
+			if config.IndexCronExpr != nil {
+				nextExpr = strings.TrimSpace(*config.IndexCronExpr)
+			}
+			if err := types.ValidateIndexSchedule(nextMode, nextExpr); err != nil {
+				return nil, apperrors.NewBadRequestError(err.Error())
+			}
+			normalizedMode := types.NormalizeIndexScheduleMode(nextMode)
+			if kb.IndexScheduleMode != normalizedMode {
+				changedFields = append(changedFields, "index_schedule_mode")
+			}
+			if kb.IndexCronExpr != nextExpr {
+				changedFields = append(changedFields, "index_cron_expr")
+			}
+			kb.IndexScheduleMode = normalizedMode
+			kb.IndexCronExpr = nextExpr
+		}
 	}
 	// Apply multimodal (vision) config only when the caller provided it,
 	// mirroring the nil-means-no-change semantics used above.
@@ -855,6 +894,15 @@ func (s *knowledgeBaseService) UpdateKnowledgeBase(ctx context.Context,
 	if !autoTagWasEnabled && autoTagIsEnabled {
 		_ = enqueueSpaceAutoTagBackfill(ctx, s.asynqClient, kb)
 	}
+	// Switching from cron batch mode back to realtime immediately dispatches any
+	// Documents waiting in pending_index so they are not stranded.
+	if wasCronScheduled && !kb.IsCronIndexScheduled() && s.indexScheduler != nil {
+		if dispatched, dispatchErr := s.indexScheduler.DispatchSpacePendingDocuments(ctx, kb.ID, time.Now()); dispatchErr != nil {
+			logger.Warnf(ctx, "Failed to dispatch pending_index documents after switching space %s to realtime: %v", kb.ID, dispatchErr)
+		} else if dispatched > 0 {
+			logger.Infof(ctx, "Dispatched %d waiting pending_index document(s) after switching space %s to realtime", dispatched, kb.ID)
+		}
+	}
 
 	logger.Infof(ctx, "Knowledge base updated successfully, ID: %s, name: %s", kb.ID, kb.Name)
 	return kb, nil
@@ -893,13 +941,30 @@ func (s *knowledgeBaseService) updateStorageBackend(
 	return true, nil
 }
 
+func (s *knowledgeBaseService) validateEmbeddingModelCompat(ctx context.Context, modelID string) error {
+	if strings.TrimSpace(modelID) == "" {
+		return apperrors.NewBadRequestError("embedding_model_id cannot be empty")
+	}
+	if s.modelService == nil {
+		return apperrors.NewInternalServerError("model service is not configured")
+	}
+	model, err := s.modelService.GetModelByID(ctx, modelID)
+	if err != nil || model == nil {
+		return apperrors.NewBadRequestError("embedding_model_id does not match a model")
+	}
+	if model.Type != types.ModelTypeEmbedding {
+		return apperrors.NewBadRequestError("embedding_model_id must be a " + string(types.ModelTypeEmbedding) + " model")
+	}
+	if err := types.ValidateEmbeddingDimension(model.Parameters.EmbeddingParameters.Dimension); err != nil {
+		return apperrors.NewBadRequestError(err.Error())
+	}
+	return nil
+}
+
 func (s *knowledgeBaseService) rejectEmbeddingModelChange(
 	ctx context.Context, kb *types.KnowledgeBase, next string,
 ) error {
-	if next == "" {
-		return apperrors.NewBadRequestError("embedding_model_id cannot be empty")
-	}
-	if err := s.requireModelType(ctx, next, types.ModelTypeEmbedding, "embedding_model_id"); err != nil {
+	if err := s.validateEmbeddingModelCompat(ctx, next); err != nil {
 		return err
 	}
 	if kb.EmbeddingModelID == "" {
@@ -912,6 +977,15 @@ func (s *knowledgeBaseService) rejectEmbeddingModelChange(
 	}
 	if total > 0 {
 		return apperrors.NewBadRequestError("知识库中已有文件，无法修改Embedding模型")
+	}
+	if s.chunkRepo != nil {
+		chunkCount, chunkErr := s.chunkRepo.CountChunksByKnowledgeBaseID(ctx, kb.TenantID, kb.ID)
+		if chunkErr != nil {
+			return chunkErr
+		}
+		if chunkCount > 0 {
+			return apperrors.NewBadRequestError("知识库中已有向量索引，无法修改Embedding模型")
+		}
 	}
 	return nil
 }

@@ -56,6 +56,7 @@ import (
 	chatpipeline "github.com/Tencent/WeKnora/internal/application/service/chat_pipeline"
 	"github.com/Tencent/WeKnora/internal/application/service/credential"
 	"github.com/Tencent/WeKnora/internal/application/service/file"
+	"github.com/Tencent/WeKnora/internal/application/service/indexscheduler"
 	"github.com/Tencent/WeKnora/internal/application/service/memory"
 	"github.com/Tencent/WeKnora/internal/application/service/retriever"
 	"github.com/Tencent/WeKnora/internal/application/service/sandboxalloc"
@@ -571,6 +572,9 @@ func BuildContainer(container *dig.Container) *dig.Container {
 	must(container.Provide(service.NewHousekeepingService))
 	must(container.Invoke(startHousekeepingService))
 	logger.Debugf(ctx, "[Container] Knowledge housekeeping runner registered")
+	must(container.Provide(indexscheduler.NewScheduler))
+	must(container.Invoke(startSpaceIndexScheduler))
+	logger.Debugf(ctx, "[Container] Space Cron indexing scheduler registered")
 	must(container.Provide(chatpipeline.NewEventManager))
 	must(container.Invoke(chatpipeline.NewPluginSearch))
 	must(container.Invoke(chatpipeline.NewPluginRerank))
@@ -2188,6 +2192,28 @@ func startHousekeepingService(svc *service.HousekeepingService, cleaner interfac
 	}
 	cleaner.RegisterWithName("KnowledgeHousekeeping", func() error {
 		svc.StopWithin(cleanupStepTimeout)
+		return nil
+	})
+}
+
+// startSpaceIndexScheduler wires the per-Space Cron indexing scheduler into
+// KnowledgeBaseService and starts its background minute ticker (ADR-0006, Issue #5).
+func startSpaceIndexScheduler(
+	sched *indexscheduler.Scheduler,
+	kbSvc interfaces.KnowledgeBaseService,
+	cleaner interfaces.ResourceCleaner,
+) {
+	if sched == nil {
+		return
+	}
+	if aware, ok := kbSvc.(interface{ SetIndexScheduler(*indexscheduler.Scheduler) }); ok {
+		aware.SetIndexScheduler(sched)
+	}
+	if err := sched.Start(context.Background()); err != nil {
+		logger.Warnf(context.Background(), "[Container] space index scheduler start failed: %v", err)
+	}
+	cleaner.RegisterWithName("SpaceIndexScheduler", func() error {
+		sched.StopWithin(cleanupStepTimeout)
 		return nil
 	})
 }

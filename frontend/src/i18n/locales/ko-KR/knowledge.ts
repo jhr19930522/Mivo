@@ -208,6 +208,23 @@ export default {
         description: 'CSV/Excel 요약에 비즈니스 배경과 필드 의미를 추가합니다',
         placeholder: '예: 판매 주문 테이블이며 금액 단위와 내부 상태 코드를 설명…'
       },
+      indexSchedule: {
+        label: '문서 인덱싱 스케줄',
+        description: '새로 업로드된 문서를 즉시 인덱싱할지, 인덱싱 대기 상태로 보관한 뒤 설정된 Cron 시간대에 일괄 인덱싱할지 선택합니다.',
+        modeRealtime: '실시간(업로드 즉시 인덱싱)',
+        modeCron: '예약(Cron 시간대 일괄 인덱싱)',
+        cronLabel: 'Cron 표현식',
+        cronDescription: '대기 중인 문서를 인덱싱 큐에 투입할 시점을 지정하는 표준 5필드 Cron 표현식(분 시 일 월 요일)입니다.',
+        cronPlaceholder: '예: 0 2 * * * (매일 02:00)',
+        cronRequired: '예약 모드에서는 Cron 표현식을 입력해야 합니다',
+        cronInvalid: '유효하지 않은 Cron 표현식입니다 (예: 0 2 * * *)',
+        presets: {
+          daily02: '매일 02:00',
+          nightly23: '매일 23:00',
+          every2h: '2시간마다',
+          weekday01: '평일 01:00'
+        }
+      },
       questionGeneration: {
         modelLabel: '질문 생성 모델',
         modelDescription: '비워 두면 지식 베이스 요약 모델을 사용합니다.',
@@ -1679,7 +1696,12 @@ export default {
     stalledHint: '{minutes}분 동안 진행이 없습니다. 멈췄을 수 있습니다. Trace에서 멈춘 위치를 확인하거나 파싱을 중지한 뒤 지식을 재구축하세요.',
     statusQueued: '대기 중',
     queuedHint: '{minutes}분 동안 진행이 없지만 작업이 아직 대기열에서 기다리고 있습니다. 보통 작업 적체 때문이며 곧 자동으로 이어집니다.',
+    statusPendingIndex: '인덱싱 대기',
+    pendingIndexHint: '파일이 저장되어 즉시 파일명 검색, 미리보기, 다운로드가 가능하며 전문·시맨틱 인덱싱이 대기열에 등록되었습니다.',
     statusFailed: '실패',
+    statusFailedIndex: '인덱싱 실패',
+    failedIndexHint: '인덱싱에 실패했지만 탐색, 파일명 검색, 미리보기 및 다운로드는 계속 사용할 수 있습니다.',
+    reindexNow: '다시 인덱싱',
     statusCancelled: '취소됨',
     statusDraft: '초안',
     noDescription: '아직 설명이 없습니다',

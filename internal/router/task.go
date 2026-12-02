@@ -417,7 +417,7 @@ func newDeadLetterKnowledgeFailer(ks interfaces.KnowledgeService, tracker servic
 			return
 		}
 		switch row.ParseStatus {
-		case types.ParseStatusPending, types.ParseStatusProcessing, types.ParseStatusFinalizing:
+		case types.ParseStatusPending, types.ParseStatusPendingIndex, types.ParseStatusProcessing, types.ParseStatusFinalizing:
 		default:
 			return
 		}
@@ -431,7 +431,7 @@ func newDeadLetterKnowledgeFailer(ks interfaces.KnowledgeService, tracker servic
 		}
 		errMsg := truncateKnowledgeErrorMessage("task " + t.Type() + " exhausted retries: " + taskErr.Error())
 		before, after := *row, *row
-		after.ParseStatus = types.ParseStatusFailed
+		after.ParseStatus = types.FailedParseStatusFor(row)
 		after.ErrorMessage = errMsg
 		if err := repo.UpdateKnowledgeForTransfer(ctx, &before, &after); err != nil {
 			logger.Warnf(

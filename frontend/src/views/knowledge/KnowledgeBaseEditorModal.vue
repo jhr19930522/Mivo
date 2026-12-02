@@ -566,15 +566,17 @@
         <KBAdvancedSettings
           ref="advancedSettingsRef"
           v-if="formData"
+          :index-schedule="formData.indexSchedule"
           :question-generation="formData.questionGenerationConfig"
           :auto-tag="formData.autoTagConfig"
-                    :profile-config="formData.profileConfig"
+          :profile-config="formData.profileConfig"
           :rag-enabled="formData.indexingStrategy?.vectorEnabled || formData.indexingStrategy?.keywordEnabled"
           :all-models="allModels"
           :table-metadata-instructions="formData.chunkingConfig.tableMetadataInstructions"
+          @update:index-schedule="(value) => { if (formData) formData.indexSchedule = value }"
           @update:question-generation="handleQuestionGenerationUpdate"
           @update:auto-tag="(value) => { if (formData) formData.autoTagConfig = value }"
-                    @update:profile-config="(value) => { if (formData) formData.profileConfig = value }"
+          @update:profile-config="(value) => { if (formData) formData.profileConfig = value }"
           @update:table-metadata-instructions="(value: string) => { if (formData) formData.chunkingConfig.tableMetadataInstructions = value }"
         />
       </div>
@@ -704,6 +706,14 @@ import AssistantActionButton from '@/components/assistant/AssistantActionButton.
 import { spaceRoleCanManageSpace, type SpaceRole, type SpaceType } from '@/utils/kbPermission'
 import { normalizeSpaceType } from './spaceGrouping'
 import { createDefaultAutoTagConfig, didEnableAutoTagBackfill } from './settings/autoTagSettings'
+import { isWorkbenchOnlyMode } from '@/config/mivoMode'
+import {
+  normalizeIndexScheduleMode,
+  validateIndexCronExpr,
+  type IndexScheduleConfig,
+} from './settings/indexSchedule'
+
+const workbenchOnly = isWorkbenchOnlyMode()
 
 const uiStore = useUIStore()
 const authStore = useAuthStore()
@@ -993,6 +1003,10 @@ const initFormData = (type: 'document' | 'faq' = 'document') => {
   return {
     type,
     spaceType: 'department_project' as SpaceType,
+    indexSchedule: {
+      mode: 'realtime',
+      cronExpr: '',
+    } as IndexScheduleConfig,
     name: '',
     description: '',
     faqConfig: {
@@ -1155,6 +1169,10 @@ const loadKBData = async (
     formData.value = {
       type: kbType,
       spaceType: normalizeSpaceType((kb as any).space_type),
+      indexSchedule: {
+        mode: normalizeIndexScheduleMode((kb as any).index_schedule_mode),
+        cronExpr: String((kb as any).index_cron_expr || ''),
+      },
       name: kb.name || '',
       description: kb.description || '',
       faqConfig: {
@@ -1549,10 +1567,26 @@ const validateForm = (): boolean => {
     return false
   }
 
-  if (!formData.value.modelConfig.llmModelId) {
+  if (!workbenchOnly && !formData.value.modelConfig.llmModelId) {
     MessagePlugin.warning(t('knowledgeEditor.messages.summaryRequired'))
     currentSection.value = 'models'
     return false
+  }
+
+  if (formData.value.type !== 'faq' && formData.value.indexSchedule) {
+    const scheduleCheck = validateIndexCronExpr(
+      formData.value.indexSchedule.mode,
+      formData.value.indexSchedule.cronExpr,
+    )
+    if (!scheduleCheck.valid) {
+      MessagePlugin.warning(
+        scheduleCheck.reason === 'required'
+          ? t('knowledgeEditor.advanced.indexSchedule.cronRequired')
+          : t('knowledgeEditor.advanced.indexSchedule.cronInvalid')
+      )
+      currentSection.value = 'advanced'
+      return false
+    }
   }
 
   // 验证多模态配置（如果启用）
@@ -1589,6 +1623,8 @@ const buildSubmitData = () => {
     description: formData.value.description,
     type: formData.value.type,
     space_type: formData.value.spaceType || 'department_project',
+    index_schedule_mode: normalizeIndexScheduleMode(formData.value.indexSchedule?.mode),
+    index_cron_expr: (formData.value.indexSchedule?.cronExpr || '').trim(),
     chunking_config: {
       chunk_size: formData.value.chunkingConfig.chunkSize,
       chunk_overlap: formData.value.chunkingConfig.chunkOverlap,
@@ -1833,6 +1869,8 @@ const doSubmit = async () => {
       if (formData.value.type !== 'faq') {
         updateConfig.auto_tag_config = data.auto_tag_config
         updateConfig.profile_config = data.profile_config
+        updateConfig.index_schedule_mode = data.index_schedule_mode
+        updateConfig.index_cron_expr = data.index_cron_expr
         updateConfig.indexing_strategy = {
           vector_enabled: formData.value.indexingStrategy?.vectorEnabled ?? true,
           keyword_enabled: formData.value.indexingStrategy?.keywordEnabled ?? true,

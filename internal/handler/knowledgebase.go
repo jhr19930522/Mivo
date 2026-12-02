@@ -507,6 +507,10 @@ func (h *KnowledgeBaseHandler) CreateKnowledgeBase(c *gin.Context) {
 		_ = c.Error(apperrors.NewBadRequestError("space_type is required and must be one of public_plaza, department_project, personal_vault"))
 		return
 	}
+	if err := types.ValidateIndexSchedule(req.IndexScheduleMode, req.IndexCronExpr); err != nil {
+		_ = c.Error(apperrors.NewBadRequestError(err.Error()))
+		return
+	}
 	// A partial indexing_strategy must not turn the omitted pipelines off.
 	// Missing flags keep the defaults: vector and keyword on, wiki and graph off.
 	fillOmittedIndexingFlags(body, &req)
@@ -836,6 +840,10 @@ type UpdateKnowledgeBaseRequest struct {
 	Name        string                     `json:"name"        binding:"required"`
 	Description string                     `json:"description"`
 	Config      *types.KnowledgeBaseConfig `json:"config"`
+	// IndexScheduleMode / IndexCronExpr allow updating Space indexing schedule
+	// either at top level or inside config.
+	IndexScheduleMode *types.IndexScheduleMode `json:"index_schedule_mode,omitempty"`
+	IndexCronExpr     *string                  `json:"index_cron_expr,omitempty"`
 	// VLMConfig updates the knowledge base's multimodal (vision) config.
 	// Optional: nil means "no change", mirroring how CreateKnowledgeBase
 	// accepts a top-level vlm_config.
@@ -905,6 +913,17 @@ func (h *KnowledgeBaseHandler) UpdateKnowledgeBase(c *gin.Context) {
 		logger.Error(ctx, "Failed to parse request parameters", err)
 		c.Error(apperrors.NewBadRequestError("Invalid request parameters").WithDetails(err.Error()))
 		return
+	}
+	if req.IndexScheduleMode != nil || req.IndexCronExpr != nil {
+		if req.Config == nil {
+			req.Config = &types.KnowledgeBaseConfig{ChunkingConfig: currentKB.ChunkingConfig}
+		}
+		if req.Config.IndexScheduleMode == nil && req.IndexScheduleMode != nil {
+			req.Config.IndexScheduleMode = req.IndexScheduleMode
+		}
+		if req.Config.IndexCronExpr == nil && req.IndexCronExpr != nil {
+			req.Config.IndexCronExpr = req.IndexCronExpr
+		}
 	}
 	if !req.questionModelProvided && req.Config != nil && req.Config.QuestionGenerationConfig != nil &&
 		currentKB.QuestionGenerationConfig != nil {
@@ -1031,6 +1050,10 @@ type PatchKnowledgeBaseRequest struct {
 	Extract *types.ExtractConfig `json:"extract_config"`
 	// Generated questions for each chunk.
 	Questions *types.QuestionGenerationConfig `json:"question_generation_config"`
+	// Space indexing schedule mode ("realtime" or "cron").
+	IndexScheduleMode *types.IndexScheduleMode `json:"index_schedule_mode,omitempty" extensions:"x-agent"`
+	// Space Cron expression evaluated when index_schedule_mode is "cron".
+	IndexCronExpr *string `json:"index_cron_expr,omitempty" extensions:"x-agent"`
 }
 
 // knowledgeBaseUpdate is the merged result of a partial knowledge base edit.
@@ -1224,6 +1247,14 @@ func applyKnowledgeBasePatch(
 	}
 	if patch.StorageBackendID != nil {
 		cfg.StorageBackendID = patch.StorageBackendID
+		used = true
+	}
+	if patch.IndexScheduleMode != nil {
+		cfg.IndexScheduleMode = patch.IndexScheduleMode
+		used = true
+	}
+	if patch.IndexCronExpr != nil {
+		cfg.IndexCronExpr = patch.IndexCronExpr
 		used = true
 	}
 	if used {

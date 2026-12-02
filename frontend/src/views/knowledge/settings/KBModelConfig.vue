@@ -6,10 +6,14 @@
     </div>
 
     <div class="settings-group">
-      <!-- LLM 大语言模型 -->
+      <!-- LLM 大语言模型 (Mivo Phase 1 工作台模式下可选) -->
       <div class="setting-row" data-guide="kb-create-llm">
         <div class="setting-info">
-          <label>{{ $t('knowledgeEditor.models.llmLabel') }} <span class="required">*</span></label>
+          <label>
+            {{ $t('knowledgeEditor.models.llmLabel') }}
+            <span v-if="!workbenchOnly" class="required">*</span>
+            <span v-else class="optional">{{ $t('knowledgeEditor.models.embeddingOptional') }}</span>
+          </label>
           <p class="desc">{{ $t('knowledgeEditor.models.llmDesc') }}</p>
         </div>
         <div class="setting-control">
@@ -18,6 +22,7 @@
             model-type="KnowledgeQA"
             :selected-model-id="config.llmModelId"
             :all-models="allModels"
+            :clearable="workbenchOnly"
             @update:selected-model-id="handleLLMChange"
             @add-model="handleAddModel('chat')"
             :placeholder="$t('knowledgeEditor.models.llmPlaceholder')"
@@ -86,6 +91,9 @@ import { ref } from 'vue'
 import { useUIStore } from '@/stores/ui'
 import ModelSelector from '@/components/ModelSelector.vue'
 import { useI18n } from 'vue-i18n'
+import { isWorkbenchOnlyMode } from '@/config/mivoMode'
+
+const workbenchOnly = isWorkbenchOnlyMode()
 
 interface ModelConfig {
   llmModelId?: string
