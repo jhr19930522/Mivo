@@ -12,7 +12,17 @@ import KBSwitcherDropdown from '@/components/KBSwitcherDropdown.vue';
 import { useUIStore } from '@/stores/ui';
 import { useOrganizationStore } from '@/stores/organization';
 import { useAuthStore } from '@/stores/auth';
-import { permissionCanEditKB, permissionCanManageKB } from '@/utils/kbPermission';
+import {
+  isSpaceRole,
+  permissionCanEditKB,
+  permissionCanManageKB,
+  spaceRoleCanDownload,
+  spaceRoleCanEditAnyDocument,
+  spaceRoleCanManageSpace,
+  spaceRoleCanMutateDocument,
+  spaceRoleCanUpload,
+  type SpaceRole,
+} from '@/utils/kbPermission';
 import { useChatResourcesStore } from '@/stores/chatResources';
 import { useEditorResourcesStore } from '@/stores/editorResources';
 import KnowledgeBaseEditorModal from './KnowledgeBaseEditorModal.vue';
@@ -326,27 +336,22 @@ const currentSharedKb = computed(() =>
 // in the share list is the authoritative signal.
 const isViaShare = computed(() => !!currentSharedKb.value);
 
+// Mivo four-tier Space Role (space_admin | editor | contributor | viewer)
+// resolved per-Space by the backend and returned as kbInfo.my_role (ADR-0002).
+// When present, it is the single source of truth for Space permissions.
+const effectiveSpaceRole = computed<SpaceRole | ''>(() => {
+  const role = kbInfo.value?.my_role;
+  return typeof isSpaceRole === 'function' && isSpaceRole(role) ? role : '';
+});
+
 // Effective permission: from direct org share list or from GET /knowledge-bases/:id (e.g. agent-visible KB).
 // Declared first: the canEdit / canManage gates below treat an explicit
 // cross-tenant grant as the single source of truth.
 const effectiveKBPermission = computed(() => orgStore.getKBPermission(kbId.value) || kbInfo.value?.my_permission || '');
 
-// Can edit: when accessed via an organization share, ONLY the share grant
-// counts — even if the current user happens to be the original creator of
-// the KB. The backend's RBAC middleware authorizes based on the active
-// tenant, not on creator_id, so a creator viewing their own KB from a
-// different tenant context will be 403'd on write. Otherwise: KB creator
-// (Contributor+) or tenant Admin+ in the home tenant.
-//
-// A resolved cross-tenant permission (org share or shared-agent visibility,
-// already capped server-side by effective = min(share, org_role, tenant_role))
-// outranks every local signal: without this priority rule a personal-workspace
-// admin browsing a read-only shared KB saw edit entries that only led to 403s
-// (#3098).
-//
-// hasRole('contributor') is intentionally NOT here — being a Contributor
-// in a tenant does not by itself grant edit on someone else's KB.
+// Can edit Space-wide Documents/Folders/Tags (Editor or Space Admin in Mivo).
 const canEdit = computed(() => {
+  if (effectiveSpaceRole.value) return spaceRoleCanEditAnyDocument(effectiveSpaceRole.value);
   const permission = effectiveKBPermission.value;
   if (permission) return permissionCanEditKB(permission);
   if (isViaShare.value) return orgStore.canEditKB(kbId.value, false);
@@ -355,10 +360,15 @@ const canEdit = computed(() => {
   return orgStore.canEditKB(kbId.value, false);
 });
 
-// Can manage (delete, settings, etc.): same permission-first rule. For
-// shared KBs only an 'admin' share grant qualifies — editor/viewer (and
-// even being the creator viewed via share) never grant delete/settings.
+// Can upload / create new Documents in this Space (Contributor+ in Mivo).
+const canUpload = computed(() => {
+  if (effectiveSpaceRole.value) return spaceRoleCanUpload(effectiveSpaceRole.value);
+  return canEdit.value;
+});
+
+// Can manage Space settings, Member Roles, and Space deletion (Space Admin in Mivo).
 const canManage = computed(() => {
+  if (effectiveSpaceRole.value) return spaceRoleCanManageSpace(effectiveSpaceRole.value);
   const permission = effectiveKBPermission.value;
   if (permission) return permissionCanManageKB(permission);
   if (isViaShare.value) return orgStore.canManageKB(kbId.value, false);
@@ -367,17 +377,10 @@ const canManage = computed(() => {
   return orgStore.canManageKB(kbId.value, false);
 });
 
-// The activity feed exposes owner-side actor and configuration summaries.
-// It lives in KB settings (KnowledgeBaseEditorModal) for Owner/Admin in the home tenant.
-
-// Can mutate knowledge (move / batch-delete): the backend gate for these
-// two endpoints is g.Contributor(), so the caller MUST be Contributor+
-// in their tenant on top of having KB edit permission. Without the extra
-// role check, an org-share-editor whose tenant role is Viewer would see
-// the "Move" / "Batch manage" entries and 403 on click. For shared KBs
-// the local tenant role is irrelevant — canEdit already encodes the share
-// grant, so trust it.
+// Space-wide mutation gate (Editor or Space Admin). Per-Document mutations for
+// Contributors additionally evaluate `canMutateDocument(doc)` (ADR-0002).
 const canMutateKnowledge = computed(() => {
+  if (effectiveSpaceRole.value) return spaceRoleCanEditAnyDocument(effectiveSpaceRole.value);
   if (!canEdit.value) return false;
   if (isViaShare.value) return true;
   if (isOwner.value) return true;
@@ -385,15 +388,34 @@ const canMutateKnowledge = computed(() => {
   return authStore.hasRole('contributor');
 });
 
-// Downloading returns the original source file, which is intentionally more
-// restrictive than viewing parsed content or using the preview tab. A tenant
-// Viewer can never download; for cross-tenant KBs the effective share
-// permission must additionally be Editor or Admin.
+// Phase 1 Viewer download rule: any Member with Viewer or higher access to a
+// readable Space can download original Documents (single and batch).
 const canDownloadKnowledge = computed(() => {
-  if (!authStore.hasRole('contributor')) return false;
+  if (effectiveSpaceRole.value) return spaceRoleCanDownload(effectiveSpaceRole.value);
   const permission = effectiveKBPermission.value;
-  return !permission || permission === 'owner' || permission === 'admin' || permission === 'editor';
+  if (permission) {
+    return (
+      permission === 'space_admin' ||
+      permission === 'owner' ||
+      permission === 'admin' ||
+      permission === 'editor' ||
+      permission === 'contributor' ||
+      permission === 'viewer'
+    );
+  }
+  return Boolean(kbInfo.value) || authStore.hasRole('viewer');
 });
+
+// ADR-0002 fixed mutation ownership check:
+//   - Space Admin / Editor: any Document in the Space
+//   - Contributor: only Documents where creator_id === current Member ID
+//   - Viewer: never
+const canMutateDocument = (doc?: { id?: string; creator_id?: string } | null): boolean => {
+  if (effectiveSpaceRole.value) {
+    return spaceRoleCanMutateDocument(effectiveSpaceRole.value, doc?.creator_id, authStore.user?.id);
+  }
+  return canMutateKnowledge.value;
+};
 
 const knowledgeList = ref<WorkbenchSpaceItem[]>([]);
 let { cardList, total, moreIndex, details, getKnowled, onVisibleChange: _onVisibleChange, getCardDetails, getfDetails } = useKnowledgeBase(kbId.value)
@@ -511,6 +533,24 @@ watch(viewMode, (v) => {
 // Multi-select state — shared between grid and list views.
 // Vue 3.5 tracks Set#add/delete natively, so direct mutation is reactive.
 const selectedIds = ref<Set<string>>(new Set());
+
+// Batch mutation permission: Space Admin/Editor can mutate any selection;
+// Contributor can batch-mutate ONLY when every selected Document belongs to them.
+const canMutateSelectedBatch = computed(() => {
+  if (!effectiveSpaceRole.value) return canMutateKnowledge.value;
+  if (spaceRoleCanEditAnyDocument(effectiveSpaceRole.value)) return true;
+  if (effectiveSpaceRole.value !== 'contributor') return false;
+  if (selectedIds.value.size === 0) return false;
+  const byId = new Map<string, any>();
+  for (const item of cardList.value) {
+    if (item?.id) byId.set(item.id, item);
+  }
+  for (const id of selectedIds.value) {
+    const doc = byId.get(id);
+    if (!doc || !canMutateDocument(doc)) return false;
+  }
+  return true;
+});
 const selectedDocumentAssistantActions = computed(() => {
   const scope = { kb: kbId.value, ids: JSON.stringify([...selectedIds.value]) };
   return [
@@ -3007,7 +3047,7 @@ const handleKBEditorSuccess = (kbIdValue: string) => {
                       </button>
                     </t-tooltip>
                   </div>
-                  <div v-if="canEdit" class="doc-filter-actions">
+                  <div v-if="canUpload" class="doc-filter-actions">
                     <KbUploadSourceDropdown ref="uploadSourceRef" :accept-file-types="acceptFileTypes"
                       :supported-file-types="[...supportedFileTypes]" include-manual trigger-icon="add" :trigger-label="t('knowledgeBase.addDocument')"
                       trigger-class="content-bar-icon-btn" data-guide="kb-detail-add-doc"
@@ -3056,6 +3096,7 @@ const handleKBEditorSuccess = (kbIdValue: string) => {
                     :can-edit="canEdit"
                     :can-download="canDownloadKnowledge"
                     :can-mutate-knowledge="canMutateKnowledge"
+                    :can-mutate-document="canMutateDocument"
                     :trace-available-by-id="traceAvailableById"
                     :save-tags="saveDocumentTagsOptimistic"
                     :move-menu-mode="moveMenuMode"
@@ -3084,6 +3125,7 @@ const handleKBEditorSuccess = (kbIdValue: string) => {
                     :selected-ids="selectedIds"
                     :active-document-id="isCardDetails ? details.id : ''"
                     :can-edit="canEdit" :can-download="canDownloadKnowledge" :can-mutate-knowledge="canMutateKnowledge"
+                    :can-mutate-document="canMutateDocument"
                     :trace-visible-ids="traceAvailableById"
                     :save-tags="saveDocumentTagsOptimistic"
                     :move-menu-mode="moveMenuMode"
@@ -3123,9 +3165,9 @@ const handleKBEditorSuccess = (kbIdValue: string) => {
               <div class="doc-batch-bar-anchor" v-show="batchMode || selectedIds.size > 0">
                 <DocumentBatchBar :count="selectedIds.size" :delete-loading="batchDeleting"
                   :reparse-loading="batchReparsing" :tag-loading="batchTagging" :download-loading="batchDownloading"
-                  :can-download="canDownloadKnowledge" :can-mutate="canMutateKnowledge"
+                  :can-download="canDownloadKnowledge" :can-mutate="canMutateSelectedBatch"
                   :visible="batchMode || selectedIds.size > 0"
-                  :show-move-to-folder="canEdit" :folder-options="folderOptions"
+                  :show-move-to-folder="canMutateSelectedBatch" :folder-options="folderOptions"
                   @cancel="handleBatchCancel" @delete="confirmBatchDelete" @reparse="confirmBatchReparse"
                   @batch-tag="handleBatchTag" @download="handleBatchDownload" @select-loaded="toggleSelectAll(true)"
                   @move-to-folder="(path: string) => moveKnowledgeIntoFolder(Array.from(selectedIds), path)">
@@ -3140,7 +3182,7 @@ const handleKBEditorSuccess = (kbIdValue: string) => {
           </div>
           <!-- Docked in-place slide-over reading drawer (column 3 of Mivo workbench) -->
           <DocContent v-if="workbenchOnly && shownKbTab === 'documents'" ref="docContentRef" :docked="workbenchOnly"
-            :visible="isCardDetails" :details="details" :canEditKB="canEdit"
+            :visible="isCardDetails" :details="details" :canEditKB="canMutateDocument(details)"
             :canDownloadKB="canDownloadKnowledge" :kbId="kbId"
             @closeDoc="closeDoc" @getDoc="getDoc" @summaryStateChange="syncDocumentSummaryState">
           </DocContent>
@@ -3149,7 +3191,7 @@ const handleKBEditorSuccess = (kbIdValue: string) => {
 
       <!-- Overlay DocContent drawer (non-workbench mode or gallery/wiki tabs) -->
       <DocContent v-if="!workbenchOnly || shownKbTab !== 'documents'" ref="docContentRef" :docked="false"
-        :visible="isCardDetails" :details="details" :canEditKB="canEdit"
+        :visible="isCardDetails" :details="details" :canEditKB="canMutateDocument(details)"
         :canDownloadKB="canDownloadKnowledge" :kbId="kbId"
         @closeDoc="closeDoc" @getDoc="getDoc" @summaryStateChange="syncDocumentSummaryState">
       </DocContent>

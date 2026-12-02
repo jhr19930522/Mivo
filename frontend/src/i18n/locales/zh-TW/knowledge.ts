@@ -1876,5 +1876,38 @@ export default {
       },
       description: '先觀察圖片特徵並進行圖片描述，再根據圖片特徵決定是否呼叫 OCR 對圖片進行辨識，以節省模型呼叫次數並提升解析速度。當辨識到圖片為可校正的文件或標籤頁照片時，會在辨識前自動擺正並裁切頁面，以提升 OCR 準確率；若校正失敗則直接使用原圖。'
     }
+  },
+  space: {
+    createAction: '新建空間',
+    typeLabel: '空間類型',
+    typeDescription: '權限嚴格在空間與角色層生效，資料夾僅用於分類整理，不覆蓋空間讀取權限。',
+    tier: {
+      publicPlaza: '公共廣場',
+      departmentProject: '部門 / 專案空間',
+      personalVault: '個人空間'
+    },
+    role: {
+      space_admin: '空間管理員',
+      editor: '編輯者',
+      contributor: '貢獻者',
+      viewer: '檢視者'
+    },
+    members: {
+      navLabel: '成員與角色',
+      title: '空間成員與角色',
+      description: '為此空間成員指派空間管理員、編輯者、貢獻者或檢視者角色。',
+      personalVaultNotice: '個人空間僅對擁有者本人可見，無法新增其他成員。',
+      identifierPlaceholder: '輸入成員電子郵件或成員 ID',
+      addButton: '指派角色',
+      empty: '此空間尚未指派成員',
+      loadFailed: '載入空間成員失敗',
+      addSuccess: '成員角色已指派',
+      addFailed: '指派成員角色失敗',
+      roleUpdated: '成員角色已更新',
+      roleUpdateFailed: '更新成員角色失敗',
+      removeConfirm: '確定將 {name} 移出此空間嗎？',
+      removeSuccess: '已將成員移出空間',
+      removeFailed: '移除成員失敗'
+    }
   }
 }

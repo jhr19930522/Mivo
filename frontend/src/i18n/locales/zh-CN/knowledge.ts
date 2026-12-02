@@ -1876,5 +1876,38 @@ export default {
       },
       description: '先观察图片特征并进行图片描述，再根据图片特征决定是否调用OCR对图片进行识别，以节省模型调用次数并提升解析速度。当识别到图片为可校正的文档或标签页照片时，会在识别前自动摆正并裁剪页面，以提升 OCR 准确率；若校正失败则直接使用原图。'
     }
+  },
+  space: {
+    createAction: '新建空间',
+    typeLabel: '空间类型',
+    typeDescription: '权限严格在空间与角色层生效，目录仅用于分类组织，不覆盖空间读取权限。',
+    tier: {
+      publicPlaza: '公共广场',
+      departmentProject: '部门 / 项目空间',
+      personalVault: '个人空间'
+    },
+    role: {
+      space_admin: '空间管理员',
+      editor: '编辑者',
+      contributor: '贡献者',
+      viewer: '查看者'
+    },
+    members: {
+      navLabel: '成员与角色',
+      title: '空间成员与角色',
+      description: '为本空间成员分配空间管理员、编辑者、贡献者或查看者角色。',
+      personalVaultNotice: '个人空间仅对创建者本人可见，不支持添加其他成员。',
+      identifierPlaceholder: '输入成员邮箱或成员 ID',
+      addButton: '分配角色',
+      empty: '当前空间暂无成员',
+      loadFailed: '加载空间成员失败',
+      addSuccess: '成员角色已分配',
+      addFailed: '分配成员角色失败',
+      roleUpdated: '成员角色已更新',
+      roleUpdateFailed: '更新成员角色失败',
+      removeConfirm: '确定将 {name} 移出当前空间吗？',
+      removeSuccess: '已将成员移出空间',
+      removeFailed: '移除成员失败'
+    }
   }
 }

@@ -106,6 +106,8 @@ const EXTRA_PREFIXES = [
   'system.globalSettings.runtime.queueDescriptions.',
   'system.globalSettings.runtime.tasks.taskTypes.',
   'organization.role.',
+  'space.role.',
+  'space.tier.',
   'inviteRegister.',
   'modelSettings.builtinModels.',
   // Image-attribute display text is keyed by the backend attribute registry

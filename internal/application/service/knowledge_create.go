@@ -180,6 +180,7 @@ func (s *knowledgeService) createKnowledgeFromFile(ctx context.Context,
 		ID:               uuid.New().String(),
 		TenantID:         tenantID,
 		KnowledgeBaseID:  kbID,
+		CreatorID:        knowledgeCreatorIDFromContext(ctx),
 		Type:             "file",
 		Channel:          defaultChannel(channel),
 		Title:            safeFilename,
@@ -413,6 +414,7 @@ func (s *knowledgeService) createKnowledgeFromURL(ctx context.Context,
 		ID:               uuid.New().String(),
 		TenantID:         tenantID,
 		KnowledgeBaseID:  kbID,
+		CreatorID:        knowledgeCreatorIDFromContext(ctx),
 		Type:             "url",
 		Channel:          defaultChannel(channel),
 		Title:            title,
@@ -648,6 +650,7 @@ func (s *knowledgeService) createKnowledgeFromFileURLWithReplacement(
 		ID:               uuid.New().String(),
 		TenantID:         tenantID,
 		KnowledgeBaseID:  kbID,
+		CreatorID:        knowledgeCreatorIDFromContext(ctx),
 		Type:             "file_url",
 		Channel:          defaultChannel(channel),
 		Title:            title,
@@ -818,6 +821,7 @@ func (s *knowledgeService) CreateKnowledgeFromManual(ctx context.Context,
 	knowledge := &types.Knowledge{
 		TenantID:         tenantID,
 		KnowledgeBaseID:  kbID,
+		CreatorID:        knowledgeCreatorIDFromContext(ctx),
 		Type:             types.KnowledgeTypeManual,
 		Channel:          defaultChannel(channel),
 		Title:            title,
@@ -934,6 +938,7 @@ func (s *knowledgeService) createKnowledgeFromPassageInternal(ctx context.Contex
 		ID:               uuid.New().String(),
 		TenantID:         ctx.Value(types.TenantIDContextKey).(uint64),
 		KnowledgeBaseID:  kbID,
+		CreatorID:        knowledgeCreatorIDFromContext(ctx),
 		Type:             "passage",
 		Channel:          defaultChannel(channel),
 		ParseStatus:      "pending",
@@ -1500,4 +1505,13 @@ func (s *knowledgeService) triggerManualProcessing(ctx context.Context,
 		}
 	}()
 	return nil
+}
+
+// knowledgeCreatorIDFromContext returns the human Member ID uploading a Document,
+// or empty string for synthetic / system principals.
+func knowledgeCreatorIDFromContext(ctx context.Context) string {
+	if uid, ok := types.UserIDFromContext(ctx); ok && !types.IsSyntheticUserID(uid) {
+		return uid
+	}
+	return ""
 }

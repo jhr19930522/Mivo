@@ -13,6 +13,7 @@ import type { FolderEntry } from '../folderTree';
 
 interface KnowledgeCard {
   id: string;
+  creator_id?: string;
   knowledge_base_id?: string;
   parse_status: string;
   summary_status?: string;
@@ -45,6 +46,7 @@ const props = defineProps<{
   canEdit: boolean;
   canDownload: boolean;
   canMutateKnowledge: boolean;
+  canMutateDocument?: (item: KnowledgeCard) => boolean;
   traceAvailableById: Record<string, boolean>;
   /** Optional optimistic tag save handler delegated from parent workbench. */
   saveTags?: (knowledgeId: string, tagIds: string[], tags: Array<{ id: string; name: string; color?: string }>) => Promise<void> | void;
@@ -88,6 +90,8 @@ const emit = defineEmits<{
 const { t } = useI18n();
 const tagEditorId = ref<string | null>(null);
 const subFolderCards = computed(() => props.subFolders || []);
+const canMutateCard = (item: KnowledgeCard): boolean =>
+  props.canMutateDocument ? props.canMutateDocument(item) : props.canMutateKnowledge;
 const cardSummaries = computed(() => new Map(props.items.map(item => [item.id, formatReferenceSnippet(item.description)])));
 
 // Which row's action popup is currently showing the folder picker. Kept local so
@@ -395,7 +399,7 @@ const handleAction = (action: 'download' | 'edit' | 'view-trace' | 'reparse' | '
             />
           </div>
           <t-popup
-            v-else-if="canEdit"
+            v-else-if="canEdit || canDownload || canMutateCard(item)"
             :visible="activeMenuIndex === index"
             overlayClassName="card-more"
             :on-visible-change="(v: boolean) => onMenuVisibleChange(v, item, index)"
@@ -427,14 +431,14 @@ const handleAction = (action: 'download' | 'edit' | 'view-trace' | 'reparse' | '
 
               <!-- Normal menu -->
               <div v-else-if="moveMenuMode === 'normal'" class="card-menu">
-                <button type="button" class="card-menu-item card-tag-menu-action" @click.stop="editTags(item)">
+                <button v-if="canMutateCard(item)" type="button" class="card-menu-item card-tag-menu-action" @click.stop="editTags(item)">
                   <t-icon class="icon" name="tag" />
                   <span>{{ t('knowledgeBase.tagEditDialogHeading') }}</span>
                 </button>
                 <DocumentActionMenu
                   :item="item"
                   :can-download="canDownload"
-                  :can-mutate-knowledge="canMutateKnowledge"
+                  :can-mutate-knowledge="canMutateCard(item)"
                   :trace-visible="isTraceMenuVisible(item)"
                   :folders-available="Boolean(folderOptions?.length)"
                   @download="handleAction('download', item)"

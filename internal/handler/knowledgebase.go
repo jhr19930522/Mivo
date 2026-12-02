@@ -46,8 +46,9 @@ type KnowledgeBaseHandler struct {
 	// fileService and storageResolver back the optional `resource_urls=public`
 	// mode on hybrid-search. Both may be nil in tests, in which case only the
 	// default handle mode is available.
-	fileService     interfaces.FileService
-	storageResolver interfaces.StorageBackendResolver
+	fileService        interfaces.FileService
+	storageResolver    interfaces.StorageBackendResolver
+	spaceMemberService interfaces.SpaceMemberService
 }
 
 // NewKnowledgeBaseHandler creates a new knowledge base handler instance
@@ -63,6 +64,7 @@ func NewKnowledgeBaseHandler(
 	fileService interfaces.FileService,
 	storageResolver interfaces.StorageBackendResolver,
 	profileService interfaces.KnowledgeBaseProfileService,
+	spaceMemberService interfaces.SpaceMemberService,
 ) *KnowledgeBaseHandler {
 	return &KnowledgeBaseHandler{
 		cfg:                cfg,
@@ -76,6 +78,7 @@ func NewKnowledgeBaseHandler(
 		userService:        userService,
 		fileService:        fileService,
 		storageResolver:    storageResolver,
+		spaceMemberService: spaceMemberService,
 	}
 }
 
@@ -500,6 +503,10 @@ func (h *KnowledgeBaseHandler) CreateKnowledgeBase(c *gin.Context) {
 		_ = c.Error(apperrors.NewBadRequestError("name cannot be empty"))
 		return
 	}
+	if !req.SpaceType.IsValid() {
+		_ = c.Error(apperrors.NewBadRequestError("space_type is required and must be one of public_plaza, department_project, personal_vault"))
+		return
+	}
 	// A partial indexing_strategy must not turn the omitted pipelines off.
 	// Missing flags keep the defaults: vector and keyword on, wiki and graph off.
 	fillOmittedIndexingFlags(body, &req)
@@ -556,9 +563,14 @@ func (h *KnowledgeBaseHandler) validateAndGetKnowledgeBase(
 	c *gin.Context,
 ) (*types.KnowledgeBase, string, uint64, types.OrgMemberRole, error) {
 	id := secutils.SanitizeForLog(c.Param("id"))
-	grant, err := resolveHandlerKBAccess(c, id, h.service, h.kbShareService, h.agentShareService)
+	grant, err := resolveHandlerKBAccessWithSpaceRoles(
+		c, id, h.service, h.kbShareService, h.agentShareService, h.spaceMemberService, types.OrgRoleViewer,
+	)
 	if err != nil {
 		return nil, id, 0, "", err
+	}
+	if grant.SpaceRole.IsValid() {
+		grant.KnowledgeBase.MyRole = grant.SpaceRole
 	}
 	return grant.KnowledgeBase, id, grant.EffectiveTenantID, grant.Permission, nil
 }
@@ -875,8 +887,14 @@ func (h *KnowledgeBaseHandler) UpdateKnowledgeBase(c *gin.Context) {
 		return
 	}
 
-	// Only admin/editor can update knowledge base
-	if permission != types.OrgRoleAdmin && permission != types.OrgRoleEditor {
+	// Only Space Admin can update Space settings when Space RBAC is active;
+	// otherwise preserve upstream admin/editor check.
+	if h.spaceMemberService != nil {
+		if _, isAPIKey := types.TenantAPIKeyScopeFromContext(ctx); !isAPIKey && !currentKB.MyRole.CanManageSpace() {
+			c.Error(apperrors.NewForbiddenError("Only Space Admin can update Space settings"))
+			return
+		}
+	} else if permission != types.OrgRoleAdmin && permission != types.OrgRoleEditor {
 		c.Error(apperrors.NewForbiddenError("No permission to update knowledge base"))
 		return
 	}
@@ -1268,7 +1286,12 @@ func (h *KnowledgeBaseHandler) PatchKnowledgeBase(c *gin.Context) {
 		_ = c.Error(err)
 		return
 	}
-	if permission != types.OrgRoleAdmin && permission != types.OrgRoleEditor {
+	if h.spaceMemberService != nil {
+		if _, isAPIKey := types.TenantAPIKeyScopeFromContext(ctx); !isAPIKey && !currentKB.MyRole.CanManageSpace() {
+			_ = c.Error(apperrors.NewForbiddenError("Only Space Admin can update Space settings"))
+			return
+		}
+	} else if permission != types.OrgRoleAdmin && permission != types.OrgRoleEditor {
 		_ = c.Error(apperrors.NewForbiddenError("No permission to update knowledge base"))
 		return
 	}
@@ -1359,7 +1382,12 @@ func (h *KnowledgeBaseHandler) GenerateKnowledgeBaseProfile(c *gin.Context) {
 		_ = c.Error(err)
 		return
 	}
-	if permission != types.OrgRoleAdmin && permission != types.OrgRoleEditor {
+	if h.spaceMemberService != nil {
+		if _, isAPIKey := types.TenantAPIKeyScopeFromContext(ctx); !isAPIKey && !kb.MyRole.CanManageSpace() {
+			_ = c.Error(apperrors.NewForbiddenError("Only Space Admin can update Space settings"))
+			return
+		}
+	} else if permission != types.OrgRoleAdmin && permission != types.OrgRoleEditor {
 		_ = c.Error(apperrors.NewForbiddenError("No permission to update knowledge base"))
 		return
 	}

@@ -26,6 +26,19 @@
               </div>
             </div>
 
+            <div class="form-item" data-guide="kb-create-space-type">
+              <label class="form-label required">{{ $t('space.typeLabel') }}</label>
+              <t-radio-group
+                v-model="formData.spaceType"
+                :disabled="editorMode === 'edit'"
+              >
+                <t-radio-button value="public_plaza">{{ $t('space.tier.publicPlaza') }}</t-radio-button>
+                <t-radio-button value="department_project">{{ $t('space.tier.departmentProject') }}</t-radio-button>
+                <t-radio-button value="personal_vault">{{ $t('space.tier.personalVault') }}</t-radio-button>
+              </t-radio-group>
+              <p class="form-tip">{{ $t('space.typeDescription') }}</p>
+            </div>
+
             <div class="form-item">
               <label class="form-label required">{{ $t('knowledgeEditor.basic.typeLabel') }}</label>
               <t-radio-group
@@ -571,6 +584,15 @@
         <DataSourceSettings :kb-id="activeKbId" @count="dsCount = $event" />
       </div>
 
+      <!-- 空间成员角色管理（仅编辑模式） -->
+      <div v-if="editorMode === 'edit' && activeKbId && currentSection === 'members'" class="section">
+        <SpaceMembersSettings
+          :space-id="activeKbId"
+          :space-type="formData?.spaceType"
+          :can-manage="canManageSpaceMembers"
+        />
+      </div>
+
       <!-- 共享设置（仅编辑模式） -->
       <div v-if="editorMode === 'edit' && activeKbId && currentSection === 'share'" class="section">
         <KBShareSettings :kb-id="activeKbId" :can-share="canShareKB" />
@@ -673,11 +695,14 @@ import KBAdvancedSettings from './settings/KBAdvancedSettings.vue'
 import ModelSelector from '@/components/ModelSelector.vue'
 import GraphSettings from './settings/GraphSettings.vue'
 import KBShareSettings from './settings/KBShareSettings.vue'
+import SpaceMembersSettings from './settings/SpaceMembersSettings.vue'
 import DataSourceSettings from './settings/DataSourceSettings.vue'
 import KnowledgeBaseActivitySettings from './settings/KnowledgeBaseActivitySettings.vue'
 import ImagePipelineSettings from './ImagePipelineSettings.vue'
 import { useI18n } from 'vue-i18n'
 import AssistantActionButton from '@/components/assistant/AssistantActionButton.vue'
+import { spaceRoleCanManageSpace, type SpaceRole, type SpaceType } from '@/utils/kbPermission'
+import { normalizeSpaceType } from './spaceGrouping'
 
 const uiStore = useUIStore()
 const authStore = useAuthStore()
@@ -821,10 +846,16 @@ const DEFAULT_CHUNKING_PRESET = {
   enableParentChild: true,
 } as const
 
-// 这些分区的操作在点击时即时生效（共享 / 数据源 / 活动记录），不经过底部「保存」，
+// 这些分区的操作在点击时即时生效（成员 / 共享 / 数据源 / 活动记录），不经过底部「保存」，
 // 因此底部只显示「关闭」并提示，避免用户以为需要再点保存或以为「取消」能撤销。
-const INSTANT_SECTIONS = new Set(['datasource', 'share', 'activity'])
+const INSTANT_SECTIONS = new Set(['members', 'datasource', 'share', 'activity'])
 const isInstantSection = computed(() => INSTANT_SECTIONS.has(currentSection.value))
+
+const kbMyRole = ref<SpaceRole | ''>('')
+const canManageSpaceMembers = computed(() => {
+  if (kbMyRole.value) return spaceRoleCanManageSpace(kbMyRole.value)
+  return isKbOwner.value || authStore.hasRole('admin')
+})
 
 const navItems = computed(() => {
   const items: { key: string; icon: string; label: string; badge?: number }[] = [
@@ -850,6 +881,9 @@ const navItems = computed(() => {
     if (editorMode.value === 'edit' && activeKbId.value) {
       items.push({ key: 'datasource', icon: 'cloud-download', label: t('knowledgeEditor.sidebar.datasource'), badge: dsCount.value || undefined })
     }
+  }
+  if (editorMode.value === 'edit' && activeKbId.value) {
+    items.push({ key: 'members', icon: 'usergroup', label: t('space.members.navLabel') })
   }
   if (editorMode.value === 'edit' && activeKbId.value && !authStore.isLiteMode) {
     items.push({ key: 'share', icon: 'share', label: t('knowledgeEditor.sidebar.share') })
@@ -889,7 +923,7 @@ const navGroups = computed(() => {
     {
       key: 'management',
       label: t('knowledgeEditor.navGroups.management'),
-      items: pickItems(['activity']),
+      items: pickItems(['members', 'activity']),
     },
   ].filter((group) => group.items.length > 0)
 })
@@ -956,6 +990,7 @@ watch(
 const initFormData = (type: 'document' | 'faq' = 'document') => {
   return {
     type,
+    spaceType: 'department_project' as SpaceType,
     name: '',
     description: '',
     faqConfig: {
@@ -1116,11 +1151,13 @@ const loadKBData = async (
     generatedProfile.value = (kb as any).generated_profile || null
     kbCreatorId.value = (kb as any).creator_id || ''
     kbTenantId.value = Number((kb as any).tenant_id || 0)
+    kbMyRole.value = ((kb as any).my_role || '') as SpaceRole | ''
 
     // 设置表单数据
     const kbType = (kb.type as 'document' | 'faq') || 'document'
     formData.value = {
       type: kbType,
+      spaceType: normalizeSpaceType((kb as any).space_type),
       name: kb.name || '',
       description: kb.description || '',
       faqConfig: {
@@ -1555,6 +1592,7 @@ const buildSubmitData = () => {
     name: formData.value.name,
     description: formData.value.description,
     type: formData.value.type,
+    space_type: formData.value.spaceType || 'department_project',
     chunking_config: {
       chunk_size: formData.value.chunkingConfig.chunkSize,
       chunk_overlap: formData.value.chunkingConfig.chunkOverlap,

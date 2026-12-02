@@ -1876,5 +1876,38 @@ export default {
       },
       description: '먼저 이미지 특징을 관찰하여 설명을 생성하고, 그 특징을 바탕으로 OCR 실행 여부를 결정합니다. 모델 호출을 절약하고 분석 속도를 높입니다 이미지가 보정 가능한 문서나 라벨 사진으로 인식되면 인식 전에 페이지를 자동으로 정렬하고 잘라내어 OCR 정확도를 높입니다. 보정에 실패하면 원본 이미지를 사용합니다.'
     }
+  },
+  space: {
+    createAction: '새 스페이스',
+    typeLabel: '스페이스 유형',
+    typeDescription: '접근 제어는 폴더별 재정의 없이 스페이스와 역할 수준에서만 엄격하게 적용됩니다.',
+    tier: {
+      publicPlaza: '공용 광장',
+      departmentProject: '부서 / 프로젝트 스페이스',
+      personalVault: '개인 보관함'
+    },
+    role: {
+      space_admin: '스페이스 관리자',
+      editor: '편집자',
+      contributor: '기여자',
+      viewer: '뷰어'
+    },
+    members: {
+      navLabel: '멤버 및 역할',
+      title: '스페이스 멤버 및 역할',
+      description: '이 스페이스의 멤버에게 스페이스 관리자, 편집자, 기여자 또는 뷰어 역할을 할당합니다.',
+      personalVaultNotice: '개인 보관함은 소유자만 접근할 수 있으며 다른 멤버를 추가할 수 없습니다.',
+      identifierPlaceholder: '멤버 이메일 또는 멤버 ID 입력',
+      addButton: '역할 할당',
+      empty: '이 스페이스에 할당된 멤버가 없습니다',
+      loadFailed: '스페이스 멤버 목록을 불러오지 못했습니다',
+      addSuccess: '멤버 역할이 할당되었습니다',
+      addFailed: '멤버 역할 할당에 실패했습니다',
+      roleUpdated: '멤버 역할이 업데이트되었습니다',
+      roleUpdateFailed: '멤버 역할 업데이트에 실패했습니다',
+      removeConfirm: '{name} 님을 이 스페이스에서 제거하시겠습니까?',
+      removeSuccess: '멤버가 스페이스에서 제거되었습니다',
+      removeFailed: '멤버 제거에 실패했습니다'
+    }
   }
 }

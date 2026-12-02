@@ -39,9 +39,10 @@ type KnowledgeHandler struct {
 	chunkService      interfaces.ChunkService
 	systemSettingSvc  interfaces.SystemSettingService
 	userSvc           interfaces.UserService
-	asynqClient       interfaces.TaskEnqueuer
-	spanRepo          repository.KnowledgeSpanRepository
-	backlog           backlogProbe
+	asynqClient        interfaces.TaskEnqueuer
+	spanRepo           repository.KnowledgeSpanRepository
+	backlog            backlogProbe
+	spaceMemberService interfaces.SpaceMemberService
 }
 
 // backlogProbe tells a backlogged document (work still queued) from a stuck
@@ -98,23 +99,25 @@ func NewKnowledgeHandler(
 	asynqClient interfaces.TaskEnqueuer,
 	spanRepo repository.KnowledgeSpanRepository,
 	housekeeping *service.HousekeepingService,
+	spaceMemberService interfaces.SpaceMemberService,
 ) *KnowledgeHandler {
 	var backlog backlogProbe
 	if housekeeping != nil {
 		backlog = housekeeping
 	}
 	return &KnowledgeHandler{
-		backlog:           backlog,
-		cfg:               cfg,
-		kgService:         kgService,
-		kbService:         kbService,
-		kbShareService:    kbShareService,
-		agentShareService: agentShareService,
-		chunkService:      chunkService,
-		systemSettingSvc:  systemSettingSvc,
-		userSvc:           userSvc,
-		asynqClient:       asynqClient,
-		spanRepo:          spanRepo,
+		backlog:            backlog,
+		cfg:                cfg,
+		kgService:          kgService,
+		kbService:          kbService,
+		kbShareService:     kbShareService,
+		agentShareService:  agentShareService,
+		chunkService:       chunkService,
+		systemSettingSvc:   systemSettingSvc,
+		userSvc:            userSvc,
+		asynqClient:        asynqClient,
+		spanRepo:           spanRepo,
+		spaceMemberService: spaceMemberService,
 	}
 }
 
@@ -157,7 +160,9 @@ func (h *KnowledgeHandler) validateKnowledgeBaseAccessWithKBID(
 	kbID string,
 ) (*types.KnowledgeBase, string, uint64, types.OrgMemberRole, error) {
 	kbID = secutils.SanitizeForLog(kbID)
-	grant, err := resolveHandlerKBAccess(c, kbID, h.kbService, h.kbShareService, h.agentShareService)
+	grant, err := resolveHandlerKBAccessWithSpaceRoles(
+		c, kbID, h.kbService, h.kbShareService, h.agentShareService, h.spaceMemberService, types.OrgRoleViewer,
+	)
 	if err != nil {
 		return nil, kbID, 0, "", err
 	}
@@ -168,12 +173,13 @@ func (h *KnowledgeHandler) validateKnowledgeBaseWriteAccessWithKBID(
 	c *gin.Context,
 	kbID string,
 ) (*types.KnowledgeBase, string, uint64, types.OrgMemberRole, error) {
-	grant, err := resolveHandlerKBAccessFor(
+	grant, err := resolveHandlerKBAccessWithSpaceRoles(
 		c,
 		kbID,
 		h.kbService,
 		h.kbShareService,
 		h.agentShareService,
+		h.spaceMemberService,
 		types.OrgRoleEditor,
 	)
 	if err != nil {
@@ -185,9 +191,43 @@ func (h *KnowledgeHandler) validateKnowledgeBaseWriteAccessWithKBID(
 	return grant.KnowledgeBase, kbID, grant.EffectiveTenantID, grant.Permission, nil
 }
 
+// authorizeSpaceDocumentMutation enforces ADR-0002's Document mutation rule on
+// batch endpoints when Space RBAC is active:
+//   - Space Admin / Editor: may mutate any Document in the Space.
+//   - Contributor: may mutate only Documents they uploaded (CreatorID == caller.UserID).
+//   - Viewer / non-members: 403 Forbidden.
+//
+// When spaceMemberService is nil (legacy tests), falls back to requireKBOwnershipOrAdmin.
+func (h *KnowledgeHandler) authorizeSpaceDocumentMutation(
+	c *gin.Context,
+	kbID string,
+	docs []*types.Knowledge,
+) error {
+	if h.spaceMemberService == nil {
+		return h.requireKBOwnershipOrAdmin(c, kbID)
+	}
+	if _, isAPIKey := types.TenantAPIKeyScopeFromContext(c.Request.Context()); isAPIKey {
+		return nil
+	}
+	grant, err := resolveHandlerKBAccessWithSpaceRoles(
+		c, kbID, h.kbService, h.kbShareService, h.agentShareService, h.spaceMemberService, types.OrgRoleEditor,
+	)
+	if err != nil {
+		return err
+	}
+	for _, doc := range docs {
+		if doc == nil {
+			continue
+		}
+		if !grant.SpaceRole.CanMutateDocument(doc.CreatorID, grant.Caller.UserID) {
+			return errors.NewForbiddenError("Permission denied: contributors can only modify or delete documents they uploaded")
+		}
+	}
+	return nil
+}
+
 // resolveKnowledgeAndValidateKBAccess resolves a document and checks its parent
-// KB using the same policy as KB routes. The persisted document supplies the KB
-// and owner reference, so unguarded callers do not need an additional KB lookup.
+// KB using the same policy as KB routes.
 func (h *KnowledgeHandler) resolveKnowledgeAndValidateKBAccess(
 	c *gin.Context,
 	knowledgeID string,
@@ -195,6 +235,7 @@ func (h *KnowledgeHandler) resolveKnowledgeAndValidateKBAccess(
 ) (*types.Knowledge, context.Context, error) {
 	ctx := c.Request.Context()
 	request := middleware.KBAccessRequest(c)
+	request.SpaceRoles = h.spaceMemberService
 	if request.Caller.TenantID == 0 {
 		return nil, ctx, errors.NewUnauthorizedError("Unauthorized")
 	}
@@ -211,7 +252,16 @@ func (h *KnowledgeHandler) resolveKnowledgeAndValidateKBAccess(
 		}
 		return knowledge, grant.Context(ctx), nil
 	}
-	kb := &types.KnowledgeBase{ID: knowledge.KnowledgeBaseID, TenantID: knowledge.TenantID}
+	var kb *types.KnowledgeBase
+	if h.kbService != nil {
+		loadedKB, kbErr := h.kbService.GetKnowledgeBaseByID(ctx, knowledge.KnowledgeBaseID)
+		if kbErr == nil && loadedKB != nil {
+			kb = loadedKB
+		}
+	}
+	if kb == nil {
+		kb = &types.KnowledgeBase{ID: knowledge.KnowledgeBaseID, TenantID: knowledge.TenantID}
+	}
 	grant, err := access.ResolveKB(ctx, request, kb, requiredPermission, h.kbShareService, h.agentShareService)
 	if goerrors.Is(err, access.ErrForbidden) {
 		return nil, ctx, errors.NewForbiddenError("Permission denied to access this knowledge")
@@ -1632,18 +1682,37 @@ func (h *KnowledgeHandler) MoveKnowledgeToFolder(c *gin.Context) {
 		return
 	}
 
-	kbID, effectiveTenantID, err := h.requireKnowledgeWriteAccess(c, req.KBID)
-	if err != nil {
-		c.Error(err)
-		return
+	var kbID string
+	var effectiveTenantID uint64
+	if h.spaceMemberService != nil {
+		var err error
+		_, kbID, effectiveTenantID, _, err = h.validateKnowledgeBaseWriteAccessWithKBID(c, req.KBID)
+		if err != nil {
+			c.Error(err)
+			return
+		}
+	} else {
+		var err error
+		kbID, effectiveTenantID, err = h.requireKnowledgeWriteAccess(c, req.KBID)
+		if err != nil {
+			c.Error(err)
+			return
+		}
 	}
 	ctx = types.WithExecutionTenant(c.Request.Context(), effectiveTenantID)
 
 	// Guard against cross-KB moves: the service layer scopes by tenant, so the
 	// handler must confirm every entry belongs to the requested knowledge base.
-	if err := h.requireKnowledgeInKB(ctx, effectiveTenantID, kbID, ids); err != nil {
+	knowledgeList, err := h.requireKnowledgeInKBList(ctx, effectiveTenantID, kbID, ids)
+	if err != nil {
 		c.Error(err)
 		return
+	}
+	if h.spaceMemberService != nil {
+		if err := h.authorizeSpaceDocumentMutation(c, kbID, knowledgeList); err != nil {
+			c.Error(err)
+			return
+		}
 	}
 
 	affected, err := h.kgService.MoveKnowledgeToFolder(ctx, kbID, ids, req.FolderPath)
@@ -1709,7 +1778,14 @@ func (h *KnowledgeHandler) RenameKnowledgeFolder(c *gin.Context) {
 		c.Error(errors.NewForbiddenError("No permission to modify knowledge"))
 		return
 	}
-	if err := h.requireKBOwnershipOrAdmin(c, kbID); err != nil {
+	if h.spaceMemberService != nil {
+		if grant, ok := middleware.KBAccessFromContext(c); ok && !grant.SpaceRole.CanEditAnyDocument() {
+			if _, isAPIKey := types.TenantAPIKeyScopeFromContext(ctx); !isAPIKey {
+				c.Error(errors.NewForbiddenError("Only Editor or Space Admin can rename folders"))
+				return
+			}
+		}
+	} else if err := h.requireKBOwnershipOrAdmin(c, kbID); err != nil {
 		c.Error(err)
 		return
 	}
@@ -1781,22 +1857,32 @@ func (h *KnowledgeHandler) requireKnowledgeInKB(
 	kbID string,
 	ids []string,
 ) error {
+	_, err := h.requireKnowledgeInKBList(ctx, tenantID, kbID, ids)
+	return err
+}
+
+func (h *KnowledgeHandler) requireKnowledgeInKBList(
+	ctx context.Context,
+	tenantID uint64,
+	kbID string,
+	ids []string,
+) ([]*types.Knowledge, error) {
 	knowledgeList, err := h.kgService.GetKnowledgeBatch(ctx, tenantID, ids)
 	if err != nil {
 		logger.ErrorWithFields(ctx, err, nil)
-		return errors.NewInternalServerError(err.Error())
+		return nil, errors.NewInternalServerError(err.Error())
 	}
 	if len(knowledgeList) != len(ids) {
-		return errors.NewBadRequestError("One or more knowledge entries not found")
+		return nil, errors.NewBadRequestError("One or more knowledge entries not found")
 	}
 	for _, k := range knowledgeList {
 		if k.KnowledgeBaseID != kbID {
-			return errors.NewBadRequestError(
+			return nil, errors.NewBadRequestError(
 				fmt.Sprintf("Knowledge %s does not belong to knowledge base %s",
 					secutils.SanitizeForLog(k.ID), secutils.SanitizeForLog(kbID)))
 		}
 	}
-	return nil
+	return knowledgeList, nil
 }
 
 // DeleteKnowledge godoc
@@ -1920,9 +2006,11 @@ func (h *KnowledgeHandler) BatchDeleteKnowledge(c *gin.Context) {
 		c.Error(errors.NewForbiddenError("No permission to delete knowledge"))
 		return
 	}
-	if err := h.requireKBOwnershipOrAdmin(c, kbID); err != nil {
-		c.Error(err)
-		return
+	if h.spaceMemberService == nil {
+		if err := h.requireKBOwnershipOrAdmin(c, kbID); err != nil {
+			c.Error(err)
+			return
+		}
 	}
 	ctx = types.WithExecutionTenant(c.Request.Context(), effectiveTenantID)
 
@@ -1947,6 +2035,12 @@ func (h *KnowledgeHandler) BatchDeleteKnowledge(c *gin.Context) {
 			c.Error(errors.NewBadRequestError(
 				fmt.Sprintf("Knowledge %s does not belong to knowledge base %s",
 					secutils.SanitizeForLog(k.ID), secutils.SanitizeForLog(kbID))))
+			return
+		}
+	}
+	if h.spaceMemberService != nil {
+		if err := h.authorizeSpaceDocumentMutation(c, kbID, knowledgeList); err != nil {
+			c.Error(err)
 			return
 		}
 	}
@@ -2070,10 +2164,8 @@ func (h *KnowledgeHandler) DownloadKnowledgeFile(c *gin.Context) {
 		return
 	}
 
-	// Keep a handler-level Editor check in addition to the route guard. The
-	// original file is more sensitive than parsed-content reads and must not
-	// be downloadable through a read-only organization share.
-	_, effCtx, err := h.resolveKnowledgeAndValidateKBAccess(c, id, types.OrgRoleEditor)
+	// Mivo Phase 1 (ADR-0002): any Viewer+ in a readable Space may download original Documents.
+	_, effCtx, err := h.resolveKnowledgeAndValidateKBAccess(c, id, types.OrgRoleViewer)
 	if err != nil {
 		c.Error(err)
 		return
@@ -2247,6 +2339,19 @@ func (h *KnowledgeHandler) GetKnowledgeBatch(c *gin.Context) {
 
 	if apiKeySet := tenantAPIKeyAllowedKBSet(ctx); apiKeySet != nil {
 		allowedKBSet = intersectKBAllowSet(allowedKBSet, apiKeySet)
+	}
+	if h.spaceMemberService != nil && scopeKBID == "" && agentScope == nil && h.kbService != nil {
+		if _, isAPIKey := types.TenantAPIKeyScopeFromContext(ctx); !isAPIKey {
+			if readableKBs, listErr := h.kbService.ListKnowledgeBases(ctx); listErr == nil {
+				readableSet := make(map[string]bool, len(readableKBs))
+				for _, kb := range readableKBs {
+					if kb != nil {
+						readableSet[kb.ID] = true
+					}
+				}
+				allowedKBSet = intersectKBAllowSet(allowedKBSet, readableSet)
+			}
+		}
 	}
 	if allowedKBSet != nil {
 		knowledges = filterKnowledgesByKBAllowSet(knowledges, allowedKBSet)
@@ -2799,7 +2904,23 @@ func (h *KnowledgeHandler) UpdateKnowledgeTagBatch(c *gin.Context) {
 			ctx = effCtx
 		}
 	}
-	if err := h.requireKBOwnershipOrAdmin(c, authorizedKBID); err != nil {
+	if h.spaceMemberService != nil {
+		effTenant, _ := ctx.Value(types.TenantIDContextKey).(uint64)
+		updateIDs := make([]string, 0, len(req.Updates))
+		for id := range req.Updates {
+			updateIDs = append(updateIDs, id)
+		}
+		docs, batchErr := h.kgService.GetKnowledgeBatch(ctx, effTenant, updateIDs)
+		if batchErr != nil {
+			logger.ErrorWithFields(ctx, batchErr, nil)
+			_ = c.Error(errors.NewInternalServerError(batchErr.Error()))
+			return
+		}
+		if err := h.authorizeSpaceDocumentMutation(c, authorizedKBID, docs); err != nil {
+			_ = c.Error(err)
+			return
+		}
+	} else if err := h.requireKBOwnershipOrAdmin(c, authorizedKBID); err != nil {
 		_ = c.Error(err)
 		return
 	}
@@ -3022,6 +3143,45 @@ func (h *KnowledgeHandler) SearchKnowledge(c *gin.Context) {
 		return
 	}
 
+	if h.spaceMemberService != nil && h.kbService != nil {
+		if _, isAPIKey := types.TenantAPIKeyScopeFromContext(ctx); !isAPIKey {
+			readableKBs, listErr := h.kbService.ListKnowledgeBases(ctx)
+			if listErr != nil {
+				logger.ErrorWithFields(ctx, listErr, nil)
+				c.Error(errors.NewInternalServerError("Failed to resolve authorized spaces").WithDetails(listErr.Error()))
+				return
+			}
+			scopes := make([]types.KnowledgeSearchScope, 0, len(readableKBs))
+			for _, kb := range readableKBs {
+				if kb != nil {
+					scopes = append(scopes, types.KnowledgeSearchScope{TenantID: kb.TenantID, KBID: kb.ID})
+				}
+			}
+			if len(scopes) == 0 {
+				c.JSON(http.StatusOK, gin.H{
+					"success":  true,
+					"data":     []interface{}{},
+					"has_more": false,
+					"total":    0,
+				})
+				return
+			}
+			knowledges, hasMore, total, err := h.kgService.SearchKnowledgeForScopes(ctx, scopes, keyword, offset, limit, fileTypes)
+			if err != nil {
+				logger.ErrorWithFields(ctx, err, nil)
+				c.Error(errors.NewInternalServerError("Failed to search knowledge").WithDetails(err.Error()))
+				return
+			}
+			c.JSON(http.StatusOK, gin.H{
+				"success":  true,
+				"data":     knowledges,
+				"has_more": hasMore,
+				"total":    total,
+			})
+			return
+		}
+	}
+
 	// Default: own + shared KBs
 	knowledges, hasMore, total, err := h.kgService.SearchKnowledge(ctx, keyword, offset, limit, fileTypes)
 	if err != nil {
@@ -3115,9 +3275,11 @@ func (h *KnowledgeHandler) MoveKnowledge(c *gin.Context) {
 		c.Error(errors.NewForbiddenError("No permission to access source knowledge base"))
 		return
 	}
-	if err := h.requireKBOwnershipOrAdmin(c, req.SourceKBID); err != nil {
-		c.Error(err)
-		return
+	if h.spaceMemberService == nil {
+		if err := h.requireKBOwnershipOrAdmin(c, req.SourceKBID); err != nil {
+			c.Error(err)
+			return
+		}
 	}
 
 	// Validate target KB
@@ -3134,17 +3296,19 @@ func (h *KnowledgeHandler) MoveKnowledge(c *gin.Context) {
 		c.Error(errors.NewForbiddenError("No permission to access target knowledge base"))
 		return
 	}
-	if err := h.requireKBOwnershipOrAdmin(c, req.TargetKBID); err != nil {
-		c.Error(err)
-		return
+	if h.spaceMemberService == nil {
+		if err := h.requireKBOwnershipOrAdmin(c, req.TargetKBID); err != nil {
+			c.Error(err)
+			return
+		}
 	}
 
 	// Resolve explicit write grants independently for both body IDs.
-	if _, err := resolveHandlerKBAccessFor(c, req.SourceKBID, h.kbService, nil, nil, types.OrgRoleEditor); err != nil {
+	if _, err := resolveHandlerKBAccessWithSpaceRoles(c, req.SourceKBID, h.kbService, nil, nil, h.spaceMemberService, types.OrgRoleEditor); err != nil {
 		_ = c.Error(err)
 		return
 	}
-	if _, err := resolveHandlerKBAccessFor(c, req.TargetKBID, h.kbService, nil, nil, types.OrgRoleEditor); err != nil {
+	if _, err := resolveHandlerKBAccessWithSpaceRoles(c, req.TargetKBID, h.kbService, nil, nil, h.spaceMemberService, types.OrgRoleEditor); err != nil {
 		_ = c.Error(err)
 		return
 	}
@@ -3178,6 +3342,7 @@ func (h *KnowledgeHandler) MoveKnowledge(c *gin.Context) {
 	req.KnowledgeIDs = uniqueIDs
 
 	// Validate all knowledge IDs belong to source KB and are in completed status
+	moveDocs := make([]*types.Knowledge, 0, len(req.KnowledgeIDs))
 	for _, kID := range req.KnowledgeIDs {
 		knowledge, err := h.kgService.GetKnowledgeByID(ctx, kID)
 		if err != nil {
@@ -3195,6 +3360,13 @@ func (h *KnowledgeHandler) MoveKnowledge(c *gin.Context) {
 		}
 		if knowledge.ParseStatus != types.ParseStatusCompleted {
 			c.Error(errors.NewBadRequestError(fmt.Sprintf("Knowledge item %s is not in completed status (current: %s)", kID, knowledge.ParseStatus)))
+			return
+		}
+		moveDocs = append(moveDocs, knowledge)
+	}
+	if h.spaceMemberService != nil {
+		if err := h.authorizeSpaceDocumentMutation(c, req.SourceKBID, moveDocs); err != nil {
+			c.Error(err)
 			return
 		}
 	}
@@ -3411,9 +3583,11 @@ func (h *KnowledgeHandler) BatchReparseKnowledge(c *gin.Context) {
 		c.Error(errors.NewForbiddenError("no permission to reparse knowledge in this kb"))
 		return
 	}
-	if err := h.requireKBOwnershipOrAdmin(c, kbID); err != nil {
-		_ = c.Error(err)
-		return
+	if h.spaceMemberService == nil {
+		if err := h.requireKBOwnershipOrAdmin(c, kbID); err != nil {
+			_ = c.Error(err)
+			return
+		}
 	}
 	ctx = types.WithExecutionTenant(c.Request.Context(), effectiveTenantID)
 
@@ -3436,6 +3610,12 @@ func (h *KnowledgeHandler) BatchReparseKnowledge(c *gin.Context) {
 			c.Error(errors.NewBadRequestError(
 				fmt.Sprintf("Knowledge %s does not belong to knowledge base %s",
 					secutils.SanitizeForLog(k.ID), secutils.SanitizeForLog(kbID))))
+			return
+		}
+	}
+	if h.spaceMemberService != nil {
+		if err := h.authorizeSpaceDocumentMutation(c, kbID, knowledgeList); err != nil {
+			_ = c.Error(err)
 			return
 		}
 	}

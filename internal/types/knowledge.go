@@ -172,6 +172,8 @@ type Knowledge struct {
 	TenantID uint64 `json:"tenant_id"`
 	// ID of the knowledge base
 	KnowledgeBaseID string `json:"knowledge_base_id" extensions:"x-agent"`
+	// CreatorID records the uploading Member's user ID for Contributor mutation ownership checks (ADR-0002).
+	CreatorID string `json:"creator_id"        gorm:"type:varchar(36);not null;default:''" extensions:"x-agent"`
 	// Tags holds the tags associated with this knowledge (populated on query, not persisted directly).
 	Tags []*KnowledgeTag `json:"tags"               gorm:"-" extensions:"x-agent"`
 	// Type of the knowledge

@@ -1876,5 +1876,38 @@ export default {
       },
       description: 'まず画像の特徴を観察して説明を生成し、その特徴に基づいて OCR を実行するかどうかを判断します。モデル呼び出しを節約し、解析速度を向上させます 画像が補正可能な書類やラベルの写真と判定された場合、認識前にページを傾き補正・トリミングして OCR 精度を高めます。補正に失敗した場合は元の画像を使用します。'
     }
+  },
+  space: {
+    createAction: '新規スペース',
+    typeLabel: 'スペース種別',
+    typeDescription: 'アクセス制御はフォルダ単位の上書きを行わず、スペースとロールの境界でのみ厳格に適用されます。',
+    tier: {
+      publicPlaza: 'パブリック広場',
+      departmentProject: '部門・プロジェクトスペース',
+      personalVault: 'パーソナル保管庫'
+    },
+    role: {
+      space_admin: 'スペース管理者',
+      editor: '編集者',
+      contributor: 'コントリビューター',
+      viewer: '閲覧者'
+    },
+    members: {
+      navLabel: 'メンバーとロール',
+      title: 'スペースメンバーとロール',
+      description: 'このスペースのメンバーにスペース管理者、編集者、コントリビューター、または閲覧者のロールを割り当てます。',
+      personalVaultNotice: 'パーソナル保管庫は所有者専用であり、他のメンバーを追加することはできません。',
+      identifierPlaceholder: 'メンバーのメールアドレスまたはメンバーIDを入力',
+      addButton: 'ロールを割り当て',
+      empty: 'このスペースにはまだメンバーが割り当てられていません',
+      loadFailed: 'スペースメンバーの読み込みに失敗しました',
+      addSuccess: 'メンバーのロールを割り当てました',
+      addFailed: 'メンバーのロール割り当てに失敗しました',
+      roleUpdated: 'メンバーのロールを更新しました',
+      roleUpdateFailed: 'メンバーのロール更新に失敗しました',
+      removeConfirm: '{name} をこのスペースから削除しますか？',
+      removeSuccess: 'メンバーをスペースから削除しました',
+      removeFailed: 'メンバーの削除に失敗しました'
+    }
   }
 }
