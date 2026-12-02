@@ -2,6 +2,7 @@ package access
 
 import (
 	"context"
+	"errors"
 
 	apperrors "github.com/Tencent/WeKnora/internal/errors"
 	"github.com/Tencent/WeKnora/internal/logger"
@@ -15,14 +16,25 @@ import (
 // (share role + caller's tenant-org role + tenant Viewer cap) introduced
 // in Plan 3 of #1303.
 //
-// Returning NotFound rather than Forbidden avoids leaking the existence
-// of unauthorized KB IDs that the caller could not otherwise observe.
-// Structured logs record the rejection with the offending kb_id (always
-// safe — KB IDs are UUIDs without sensitive content) and the requesting
-// tenant for audit.
+// Even without a SpaceRoleLookup wired, Personal Vaults are strictly restricted
+// to their owning Member and never accessible via API keys or other Members.
 func AuthorizeKBAccess(
 	ctx context.Context,
 	shares KBShareLookup,
+	kbs []*types.KnowledgeBase,
+) error {
+	return AuthorizeSpaceKBAccess(ctx, shares, nil, kbs)
+}
+
+// AuthorizeSpaceKBAccess enforces Mivo's three-tier Space read boundaries
+// (ADR-0002 / ADR-0003) on top of tenant/organization KB search authorization.
+//
+// Returning NotFound rather than Forbidden avoids leaking the existence
+// of unauthorized Space IDs that the caller could not otherwise observe.
+func AuthorizeSpaceKBAccess(
+	ctx context.Context,
+	shares KBShareLookup,
+	spaceRoles SpaceRoleLookup,
 	kbs []*types.KnowledgeBase,
 ) error {
 	if len(kbs) == 0 {
@@ -37,10 +49,47 @@ func AuthorizeKBAccess(
 		return err
 	}
 
-	requestTenantID := types.CallerFromContext(ctx).TenantID
+	caller := types.CallerFromContext(ctx)
+	requestTenantID := caller.TenantID
 	permissions := NewKBPermissions(ctx, shares)
 
 	for _, kb := range kbs {
+		if kb == nil {
+			continue
+		}
+		// Enforce Mivo three-tier Space boundaries whenever SpaceRoles is wired
+		// OR the target Space is a Personal Vault (which is unconditionally
+		// restricted to its owning Member).
+		if kb.SpaceType == types.SpaceTypePersonalVault || (spaceRoles != nil && kb.TenantID == requestTenantID) {
+			if HasKBGrant(ctx, kb.ID, kb.TenantID, types.OrgRoleViewer) && kb.SpaceType != types.SpaceTypePersonalVault {
+				continue
+			}
+			_, err := ResolveKB(ctx, KBRequest{
+				Caller:     caller,
+				SpaceRoles: spaceRoles,
+			}, kb, types.OrgRoleViewer, shares, nil)
+			if err != nil {
+				if errors.Is(err, ErrForbidden) || errors.Is(err, ErrNotFound) || errors.Is(err, ErrUnauthorized) {
+					logger.WarnWithFields(ctx, logger.Fields{
+						"caller_tenant_id": requestTenantID,
+						"caller_user_id":   caller.UserID,
+						"kb_tenant_id":     kb.TenantID,
+						"kb_id":            kb.ID,
+						"space_type":       string(kb.SpaceType),
+						"reason":           "member lacks read access to space",
+					}, "search scope rejected: unauthorized space")
+					return apperrors.NewNotFoundError("knowledge base not found")
+				}
+				logger.ErrorWithFields(ctx, err, map[string]interface{}{
+					"caller_tenant_id": requestTenantID,
+					"kb_id":            kb.ID,
+					"reason":           "space permission lookup failed",
+				})
+				return apperrors.NewInternalServerError("failed to verify knowledge base access")
+			}
+			continue
+		}
+
 		hasPermission, permErr := permissions.Check(kb.ID, kb.TenantID, types.OrgRoleViewer)
 		if permErr != nil {
 			logger.ErrorWithFields(ctx, permErr, map[string]interface{}{

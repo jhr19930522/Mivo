@@ -38,7 +38,9 @@ async function fixture(options: { kbId?: string; unsupported?: boolean; missingK
   const group = { knowledgeId: 'handbook', kbId: options.missingKb ? '' : 'travel-kb', title: 'Travel handbook', kbName: 'Travel', chunks }
   const query = ref('travel')
   const search = {
-    query, loading: ref(false), hasSearched: ref(true), searchFailures: ref([]), retrySearch() {},
+    query, loading: ref(false), metadataLoading: ref(false), bodyLoading: ref(false),
+    hasSearched: ref(true), searchFailures: ref([]), retrySearch() {},
+    metadataHits: ref([]), totalMetadata: ref(0),
     fileGroups: ref([group]), messageGroups: ref([]), kbMatches: ref([]), knowledgeBases: ref([]),
     agentMatches: ref([]), sessionMatches: ref([]), totalChunks: ref(2), totalMessages: ref(0), clearResults() {},
   }
@@ -78,6 +80,7 @@ async function fixture(options: { kbId?: string; unsupported?: boolean; missingK
         if (name === 'vue-i18n') return { useI18n: () => ({ t: (key: string) => key }) }
         if (name === 'vue-router') return { useRouter: () => router, useRoute: () => route }
         if (name === 'pinia') return { storeToRefs: () => toRefs(store) }
+        if (name === '@/config/mivoMode') return { isWorkbenchOnlyMode: () => false }
         if (name === '@/stores/commandPalette') return { useCommandPaletteStore: () => store }
         if (name === '@/stores/auth') return { useAuthStore: () => ({ hasRole: () => false }) }
         if (name === '@/stores/deploymentCapabilities') {

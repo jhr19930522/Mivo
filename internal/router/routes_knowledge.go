@@ -147,6 +147,7 @@ func RegisterKnowledgeRoutes(r *gin.RouterGroup, handler *handler.KnowledgeHandl
 		kRead.GET("/:id/preview", g.Viewer(), g.KBAccessReadFromKnowledgeIDParam("id"), handler.PreviewKnowledgeFile)
 		k.PUT("/image/:id/:chunk_id", g.withSpaceDocumentMutate("id", handler.UpdateImageInfo, g.OwnedKnowledgeKBOrAdmin(), g.KBAccessWriteFromKnowledgeIDParam("id"))...)
 		kRead.GET("/search", g.Viewer(), handler.SearchKnowledge)
+		kRead.GET("/fast-search", g.Viewer(), handler.FastMetadataSearch)
 		kRead.GET("/move/progress/:task_id", g.Viewer(), handler.GetKnowledgeMoveProgress)
 		// Batch / cross-KB content writes: Space RBAC checks per-document
 		// Contributor ownership inside the handler; legacy mode requires Contributor+.

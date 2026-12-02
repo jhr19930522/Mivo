@@ -83,6 +83,10 @@ type Handler struct {
 	background        *service.BackgroundWork
 	// hostModes switches the Lite host approval mode. Nil outside Lite.
 	hostModes HostApprovalModes
+	// spaceMemberService & knowledgeService enforce Mivo's three-tier Space read
+	// boundaries on cross-Space hybrid body search (/api/v1/knowledge-search).
+	spaceMemberService interfaces.SpaceMemberService
+	knowledgeService   interfaces.KnowledgeService
 }
 
 // NewHandler creates a new instance of Handler with all necessary dependencies
@@ -121,6 +125,8 @@ func NewHandler(
 	approvedProjectDirs HostProjectDirsLoader,
 	backgroundWork *service.BackgroundWork,
 	hostModes HostApprovalModes,
+	spaceMemberService interfaces.SpaceMemberService,
+	knowledgeService interfaces.KnowledgeService,
 ) *Handler {
 	h := &Handler{
 		browserSkill:          browserSkill,
@@ -153,6 +159,8 @@ func NewHandler(
 		approvedProjectDirs:   approvedProjectDirs,
 		background:            backgroundWork,
 		hostModes:             hostModes,
+		spaceMemberService:    spaceMemberService,
+		knowledgeService:      knowledgeService,
 		attachmentProcessor: NewAttachmentProcessor(
 			fileService,
 			documentReader,
@@ -167,6 +175,15 @@ func NewHandler(
 		h.rewindService = rewindService
 	}
 	return h
+}
+
+// SetSpaceAccess configures Mivo Space RBAC dependencies on handlers built in tests.
+func (h *Handler) SetSpaceAccess(
+	spaceMemberService interfaces.SpaceMemberService,
+	knowledgeService interfaces.KnowledgeService,
+) {
+	h.spaceMemberService = spaceMemberService
+	h.knowledgeService = knowledgeService
 }
 
 // CreateSession godoc

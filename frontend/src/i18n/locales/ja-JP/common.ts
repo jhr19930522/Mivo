@@ -592,10 +592,13 @@ export default {
   },
   commandPalette: {
     placeholder: 'ナレッジベース、ファイル、会話を検索…',
+    workbenchPlaceholder: 'ドキュメント名、ピンイン、フォルダ、タグ、本文を検索…',
+    streamingBody: 'ドキュメント本文を検索中…',
     clearRecent: 'クリア',
     retrieval: '検索設定',
     untitledSession: '無題の会話',
     errors: {
+      metadata: 'ドキュメントのメタデータ検索に失敗しました。再試行してください。',
       knowledge: 'ナレッジベースの検索に失敗しました。再試行してください。',
       messages: '会話内容の検索に失敗しました。再試行してください。'
     },
@@ -604,6 +607,7 @@ export default {
       remove: '範囲を解除（Backspace）'
     },
     group: {
+      metadata: 'ドキュメント（高速一致）',
       chunks: 'ファイル',
       messages: 'メッセージ',
       kbs: 'ナレッジベース',

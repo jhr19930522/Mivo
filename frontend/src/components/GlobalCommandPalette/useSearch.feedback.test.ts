@@ -27,11 +27,19 @@ async function setup(t: TestContext, options: { noKbs?: boolean; discoveryFails?
   t.mock.method(console, 'error', () => {})
   const mod = f.evaluate(source, {
     vue,
-    '@/api/knowledge-base': { knowledgeSemanticSearch(params: { query: string }) {
-      const request = { ...deferred<Reply>(), query: params.query }
-      knowledge.push(request)
-      return request.promise
-    } },
+    '@/config/mivoMode': {
+      isWorkbenchOnlyMode: () => false,
+    },
+    '@/api/knowledge-base': {
+      fastMetadataSearch() {
+        return Promise.resolve({ success: true, data: [], total: 0 })
+      },
+      knowledgeSemanticSearch(params: { query: string }) {
+        const request = { ...deferred<Reply>(), query: params.query }
+        knowledge.push(request)
+        return request.promise
+      },
+    },
     '@/api/chat-history': { searchMessages(params: { query: string }) {
       const request = { ...deferred<Reply>(), query: params.query }
       messages.push(request)
@@ -49,7 +57,7 @@ async function setup(t: TestContext, options: { noKbs?: boolean; discoveryFails?
   const start = async (query = 'question') => {
     mounted.vm.query = query
     await flush()
-    t.mock.timers.tick(350)
+    t.mock.timers.tick(80)
     await flush()
   }
   const failures = () => Array.from(mounted.vm.searchFailures ?? [])

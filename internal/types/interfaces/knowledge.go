@@ -243,6 +243,10 @@ type KnowledgeService interface {
 	SearchKnowledge(ctx context.Context, keyword string, offset, limit int, fileTypes []string) ([]*types.Knowledge, bool, int64, error)
 	// SearchKnowledgeForScopes searches knowledge within the given (tenant_id, kb_id) scopes (e.g. for shared agent context).
 	SearchKnowledgeForScopes(ctx context.Context, scopes []types.KnowledgeSearchScope, keyword string, offset, limit int, fileTypes []string) ([]*types.Knowledge, bool, int64, error)
+	// FastMetadataSearch executes Mivo's sub-20ms PostgreSQL metadata lookup across
+	// authorized Spaces matching filename, title, extension, folder path, attached Tag name,
+	// full Chinese pinyin, and pinyin initials (ADR-0003).
+	FastMetadataSearch(ctx context.Context, scopes []types.KnowledgeSearchScope, keyword string, limit int, fileTypes []string) ([]*types.Knowledge, bool, error)
 }
 
 // KnowledgeRepository defines the interface for knowledge repositories.
@@ -372,6 +376,9 @@ type KnowledgeRepository interface {
 	HardDeleteKnowledgeList(ctx context.Context, tenantID uint64, ids []string) error
 	// SearchKnowledgeInScopes searches knowledge items by keyword within the given (tenant_id, kb_id) scopes (own + shared).
 	SearchKnowledgeInScopes(ctx context.Context, scopes []types.KnowledgeSearchScope, keyword string, offset, limit int, fileTypes []string) ([]*types.Knowledge, bool, int64, error)
+	// FastMetadataSearch searches Documents strictly pre-filtered to authorized Space scopes
+	// across filename, title, extension, folder path, attached Tag name, full pinyin, and pinyin initials.
+	FastMetadataSearch(ctx context.Context, scopes []types.KnowledgeSearchScope, keyword string, limit int, fileTypes []string) ([]*types.Knowledge, bool, error)
 	// ListIDsByTagIDs returns all knowledge IDs that have any of the specified tag IDs (OR semantics).
 	ListIDsByTagIDs(ctx context.Context, tenantID uint64, kbID string, tagIDs []string) ([]string, error)
 	// SetKnowledgeTags replaces all tags for a single knowledge entry (deletes old, inserts new).

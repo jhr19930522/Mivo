@@ -72,10 +72,13 @@ export default {
   },
   commandPalette: {
     placeholder: '搜索知识库、文件、对话…',
+    workbenchPlaceholder: '搜索文档名、拼音首字母、文件夹、标签或正文…',
+    streamingBody: '正在深度检索文档正文…',
     clearRecent: '清除',
     retrieval: '检索参数',
     untitledSession: '未命名对话',
     errors: {
+      metadata: '文档元数据快速搜索失败，请重试。',
       knowledge: '知识库搜索失败，请重试。',
       messages: '对话内容搜索失败，请重试。'
     },
@@ -105,6 +108,7 @@ export default {
       keyword: '关键字'
     },
     group: {
+      metadata: '文档（极速匹配）',
       chunks: '知识库文件',
       messages: '对话消息',
       kbs: '知识库',
