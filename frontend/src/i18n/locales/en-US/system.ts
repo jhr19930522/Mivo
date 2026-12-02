@@ -282,6 +282,8 @@ export default {
             manualProcess: 'Manual reprocessing',
             temporaryDocumentProcess: 'Chat attachment parsing',
             postProcess: 'Document post-processing',
+            autoTag: 'AI auto-tagging',
+            spaceAutoTagBackfill: 'Space AI auto-tag backfill',
             summary: 'Summary generation',
             tableSummary: 'Table summary generation',
             question: 'Question generation',
@@ -628,6 +630,54 @@ export default {
           requestMethod: 'Method'
         }
       }
+    }
+  },
+  tagDictionary: {
+    title: 'Tag Dictionary & AI Auto-Tagging',
+    description: 'Manage the global Tag Dictionary and external OpenAI-compatible LLM credential used when Space Admins opt in to AI Auto-Tagging.',
+    llm: {
+      title: 'Global AI Auto-Tagging LLM',
+      description: 'Single external OpenAI-compatible LLM endpoint shared by opted-in Spaces for document classification. API keys are encrypted at rest and never exposed in full.',
+      statusConfigured: 'Configured',
+      statusNotConfigured: 'Not configured',
+      baseUrlLabel: 'API Base URL',
+      baseUrlPlaceholder: 'https://api.openai.com/v1',
+      modelNameLabel: 'Model Name',
+      modelNamePlaceholder: 'gpt-4o-mini',
+      apiKeyLabel: 'API Key',
+      currentKeyLabel: 'Stored: {masked}',
+      apiKeyKeepPlaceholder: 'Leave empty to keep the current encrypted key',
+      apiKeyPlaceholder: 'sk-...',
+      clearApiKey: 'Clear stored API key',
+      complianceHint: 'Only document outline/headings and the first ~2,000 characters are sent to this endpoint for opted-in Spaces.',
+      saveSuccess: 'AI Auto-Tagging LLM configuration saved'
+    },
+    dictionary: {
+      title: 'Global Tag Dictionary',
+      description: 'Standardized Tags shared across Mivo. AI Auto-Tagging only selects matching entries from this dictionary.',
+      create: 'Add Tag',
+      editTitle: 'Edit Dictionary Tag',
+      drawerDesc: 'Define the standardized Tag name, category, color, and classification guidance.',
+      searchPlaceholder: 'Search tag name, category, or description…',
+      allCategories: 'All categories',
+      empty: 'No Tag Dictionary entries yet.',
+      colName: 'Tag',
+      colCategory: 'Category',
+      colColor: 'Color',
+      colDescription: 'Description',
+      colActions: 'Actions',
+      namePlaceholder: 'e.g. Architecture, Security Policy',
+      categoryPlaceholder: 'e.g. Engineering, Compliance',
+      descriptionPlaceholder: 'Describe when this Tag should be applied to a Document…',
+      deleteConfirm: 'Delete Tag Dictionary entry "{name}"?',
+      createSuccess: 'Dictionary Tag created',
+      updateSuccess: 'Dictionary Tag updated',
+      deleteSuccess: 'Dictionary Tag deleted'
+    },
+    errors: {
+      nameRequired: 'Please enter a Tag name',
+      nameTooLong: 'Tag name cannot exceed 128 characters',
+      invalidBaseUrl: 'Please enter a valid http(s) Base URL'
     }
   }
 }

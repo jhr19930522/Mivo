@@ -389,3 +389,28 @@ func RegisterSystemAdminRoutes(
 		}
 	}
 }
+
+// RegisterTagDictionaryRoutes wires Mivo's company-wide Tag Dictionary and
+// global AI Auto-Tagging external LLM configuration routes (Issue #8).
+// Authenticated Members (Viewer+) can read the standard Tag Dictionary;
+// all mutations and global LLM credential operations are strictly gated to System Admins.
+func RegisterTagDictionaryRoutes(
+	r *gin.RouterGroup,
+	tagDictHandler *handler.TagDictionaryHandler,
+	g *rbacGuards,
+) {
+	if tagDictHandler == nil {
+		return
+	}
+	r.GET("/system/tag-dictionary", g.Viewer(), tagDictHandler.ListEntries)
+
+	adminRoutes := r.Group("/system/admin", g.SystemAdmin())
+	{
+		adminRoutes.GET("/tag-dictionary", tagDictHandler.ListEntries)
+		adminRoutes.POST("/tag-dictionary", tagDictHandler.CreateEntry)
+		adminRoutes.PUT("/tag-dictionary/:id", tagDictHandler.UpdateEntry)
+		adminRoutes.DELETE("/tag-dictionary/:id", tagDictHandler.DeleteEntry)
+		adminRoutes.GET("/auto-tag-llm", tagDictHandler.GetAutoTagLLMConfig)
+		adminRoutes.PUT("/auto-tag-llm", tagDictHandler.UpdateAutoTagLLMConfig)
+	}
+}

@@ -706,6 +706,7 @@ func (s *knowledgeBaseService) UpdateKnowledgeBase(ctx context.Context,
 
 	changedFields := make([]string, 0, 3)
 	profileWasEnabled := kb.ProfileConfig.IsEnabled()
+	autoTagWasEnabled := kb.AutoTagConfig != nil && kb.AutoTagConfig.Enabled
 	if kb.Name != name {
 		changedFields = append(changedFields, "name")
 	}
@@ -846,6 +847,13 @@ func (s *knowledgeBaseService) UpdateKnowledgeBase(ctx context.Context,
 	// description now, not after the next upload.
 	if !profileWasEnabled && kb.ProfileConfig.IsEnabled() {
 		_ = requestKnowledgeBaseProfileRefresh(ctx, s.asynqClient, kb, false)
+	}
+	// Mivo Phase 1 (Issue #8): transitioning Space AI Auto-Tagging OFF -> ON
+	// dispatches an async Space-wide backfill over all already-parsed Documents.
+	autoTagIsEnabled := kb.Type == types.KnowledgeBaseTypeDocument &&
+		kb.AutoTagConfig != nil && kb.AutoTagConfig.Enabled
+	if !autoTagWasEnabled && autoTagIsEnabled {
+		_ = enqueueSpaceAutoTagBackfill(ctx, s.asynqClient, kb)
 	}
 
 	logger.Infof(ctx, "Knowledge base updated successfully, ID: %s, name: %s", kb.ID, kb.Name)

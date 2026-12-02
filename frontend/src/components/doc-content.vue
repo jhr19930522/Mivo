@@ -1691,8 +1691,11 @@ const handleChunkPageChange = (pageInfo: { current: number }) => {
                   size="small"
                   variant="light-outline"
                   class="doc-tag-chip"
+                  :title="tag.source === 'ai' ? `${tag.name} (${$t('knowledgeBase.tagSourceAiTooltip')})` : tag.name"
                 >
+                  <span v-if="tag.color" class="doc-tag-chip__dot" :style="{ backgroundColor: tag.color }" aria-hidden="true" />
                   <span class="tag-text">{{ tag.name }}</span>
+                  <span v-if="tag.source === 'ai'" class="doc-tag-chip__ai-badge">AI</span>
                 </t-tag>
               </span>
             </div>
@@ -2743,6 +2746,28 @@ const handleChunkPageChange = (pageInfo: { current: number }) => {
     vertical-align: middle;
     font-size: var(--app-text-xs);
   }
+}
+
+.doc-tag-chip__dot {
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  margin-right: 4px;
+  border-radius: 50%;
+  vertical-align: middle;
+}
+
+.doc-tag-chip__ai-badge {
+  display: inline-block;
+  margin-left: 4px;
+  padding: 0 4px;
+  border-radius: 3px;
+  background: var(--app-selection-bg);
+  color: var(--td-brand-color);
+  font-size: 9px;
+  font-weight: 600;
+  line-height: 13px;
+  vertical-align: middle;
 }
 
 .chunk-count {

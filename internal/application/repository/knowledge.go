@@ -994,12 +994,13 @@ func (r *knowledgeRepository) SearchKnowledge(
 		Where("knowledge_bases.type = ?", types.KnowledgeBaseTypeDocument).
 		Where("knowledges.deleted_at IS NULL")
 
-	// If keyword is provided, filter by file_name or title (case-insensitive).
+	// If keyword is provided, filter by file_name, title, or attached Tag names (case-insensitive).
 	if keyword != "" {
 		escaped := strings.ToLower(escapeLikeKeyword(keyword))
+		pattern := "%" + escaped + "%"
 		query = query.Where(
-			"(LOWER(knowledges.file_name) LIKE ? ESCAPE ? OR LOWER(knowledges.title) LIKE ? ESCAPE ?)",
-			"%"+escaped+"%", likeEscapeChar, "%"+escaped+"%", likeEscapeChar,
+			"(LOWER(knowledges.file_name) LIKE ? ESCAPE ? OR LOWER(knowledges.title) LIKE ? ESCAPE ? OR EXISTS (SELECT 1 FROM knowledge_tag_relations ktr JOIN knowledge_tags kt ON kt.id = ktr.tag_id WHERE ktr.knowledge_id = knowledges.id AND LOWER(kt.name) LIKE ? ESCAPE ?))",
+			pattern, likeEscapeChar, pattern, likeEscapeChar, pattern, likeEscapeChar,
 		)
 	}
 
@@ -1119,9 +1120,10 @@ func (r *knowledgeRepository) SearchKnowledgeInScopes(
 
 	if keyword != "" {
 		escaped := strings.ToLower(escapeLikeKeyword(keyword))
+		pattern := "%" + escaped + "%"
 		query = query.Where(
-			"(LOWER(knowledges.file_name) LIKE ? ESCAPE ? OR LOWER(knowledges.title) LIKE ? ESCAPE ?)",
-			"%"+escaped+"%", likeEscapeChar, "%"+escaped+"%", likeEscapeChar,
+			"(LOWER(knowledges.file_name) LIKE ? ESCAPE ? OR LOWER(knowledges.title) LIKE ? ESCAPE ? OR EXISTS (SELECT 1 FROM knowledge_tag_relations ktr JOIN knowledge_tags kt ON kt.id = ktr.tag_id WHERE ktr.knowledge_id = knowledges.id AND LOWER(kt.name) LIKE ? ESCAPE ?))",
+			pattern, likeEscapeChar, pattern, likeEscapeChar, pattern, likeEscapeChar,
 		)
 	}
 

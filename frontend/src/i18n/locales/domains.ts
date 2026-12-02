@@ -126,6 +126,7 @@ export const DOMAIN_BY_NAMESPACE: Readonly<Record<string, LocaleDomain>> = {
   // system administration, queues & document progress
   system: 'system',
   documentProgress: 'system',
+  tagDictionary: 'system',
 }
 
 export function resolveLocaleDomain(namespace: string): LocaleDomain {

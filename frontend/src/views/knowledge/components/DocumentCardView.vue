@@ -29,7 +29,7 @@ interface KnowledgeCard {
   isMore?: boolean;
   metadata?: any;
   error_message?: string;
-  tags?: Array<{ id: string; name: string; color?: string }>;
+  tags?: Array<{ id: string; name: string; color?: string; source?: 'manual' | 'ai' }>;
   stalled_minutes?: number;
   stall_state?: string;
   source?: string;
@@ -49,7 +49,7 @@ const props = defineProps<{
   canMutateDocument?: (item: KnowledgeCard) => boolean;
   traceAvailableById: Record<string, boolean>;
   /** Optional optimistic tag save handler delegated from parent workbench. */
-  saveTags?: (knowledgeId: string, tagIds: string[], tags: Array<{ id: string; name: string; color?: string }>) => Promise<void> | void;
+  saveTags?: (knowledgeId: string, tagIds: string[], tags: Array<{ id: string; name: string; color?: string; source?: 'manual' | 'ai' }>) => Promise<void> | void;
   /** Every folder of the knowledge base, for the "move to folder" picker. */
   folderOptions?: FolderOption[];
   /**
@@ -606,7 +606,13 @@ const handleAction = (action: 'download' | 'edit' | 'view-trace' | 'reparse' | '
           <div class="card-tags">
             <template v-if="item.tags?.length">
               <button v-for="tag in item.tags.slice(0, 1)" :key="tag.id" type="button" class="card-tag-chip"
-                :disabled="!canEdit" :title="tag.name">{{ tag.name }}</button>
+                :class="{ 'card-tag-chip--ai': tag.source === 'ai' }"
+                :disabled="!canEdit"
+                :title="tag.source === 'ai' ? `${tag.name} (${t('knowledgeBase.tagSourceAiTooltip')})` : tag.name">
+                <span v-if="tag.color" class="card-tag-dot" :style="{ backgroundColor: tag.color }" aria-hidden="true" />
+                <span class="card-tag-name">{{ tag.name }}</span>
+                <span v-if="tag.source === 'ai'" class="card-tag-ai-badge">AI</span>
+              </button>
               <button v-if="item.tags.length > 1" type="button" class="card-tag-overflow" :disabled="!canEdit"
                 :title="item.tags.slice(1).map(tag => tag.name).join('、')">+{{ item.tags.length - 1 }}</button>
             </template>
@@ -684,7 +690,9 @@ const handleAction = (action: 'download' | 'edit' | 'view-trace' | 'reparse' | '
               variant="light-outline"
               class="card-popover-tag-chip"
             >
+              <span v-if="tag.color" class="card-tag-dot" :style="{ backgroundColor: tag.color }" aria-hidden="true" />
               <span class="tag-text">{{ tag.name }}</span>
+              <span v-if="tag.source === 'ai'" class="card-tag-ai-badge">AI</span>
             </t-tag>
           </div>
           <span class="card-popover-type">{{ getKnowledgeType(hoveredCardItem) }}</span>
@@ -955,7 +963,8 @@ const handleAction = (action: 'download' | 'edit' | 'view-trace' | 'reparse' | '
     &:disabled { cursor: default; }
     &:not(:disabled):hover { color: var(--td-text-color-primary); border-color: var(--td-component-stroke); background: var(--td-bg-color-container-hover); }
   }
-  .card-tag-chip { display: block; min-width: 0; }
+  .card-tag-chip { display: inline-flex; align-items: center; min-width: 0; }
+  .card-tag-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .card-tag-add {
     width: auto;
     max-width: 100%;
@@ -970,6 +979,23 @@ const handleAction = (action: 'download' | 'edit' | 'view-trace' | 'reparse' | '
     }
   }
   .card-tag-overflow { flex-shrink: 0; }
+}
+.card-tag-dot {
+  flex: 0 0 auto;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+}
+.card-tag-ai-badge {
+  flex: 0 0 auto;
+  padding: 0 4px;
+  border-radius: 3px;
+  background: var(--app-selection-bg);
+  color: var(--td-brand-color);
+  font-size: 9px;
+  font-weight: 600;
+  line-height: 13px;
+  letter-spacing: 0.02em;
 }
 .card-tag-menu-action { width: 100%; border: 0; background: transparent; font-family: inherit; text-align: left; }
 

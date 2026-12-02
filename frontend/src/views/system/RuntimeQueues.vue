@@ -585,6 +585,8 @@ const runtimeTaskTypeKeys: Record<string, string> = {
   'manual:process': 'manualProcess',
 	'temporary_document:process': 'temporaryDocumentProcess',
   'knowledge:post_process': 'postProcess',
+  'knowledge:auto_tag': 'autoTag',
+  'space:auto_tag_backfill': 'spaceAutoTagBackfill',
   'summary:generation': 'summary',
   'datatable:summary': 'tableSummary',
   'question:generation': 'question',

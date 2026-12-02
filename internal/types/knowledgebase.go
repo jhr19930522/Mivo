@@ -224,10 +224,11 @@ type AutoTagConfig struct {
 }
 
 // ShouldSkipIfTagged reports whether documents with existing tags are left
-// alone. Defaults to true for nil receivers and unset values.
+// alone. In Mivo Phase 1 AI Auto-Tagging always performs a non-destructive
+// union merge with manual Tags, so nil/unset defaults to false.
 func (c *AutoTagConfig) ShouldSkipIfTagged() bool {
 	if c == nil || c.SkipIfTagged == nil {
-		return true
+		return false
 	}
 	return *c.SkipIfTagged
 }
@@ -263,7 +264,7 @@ func (c *AutoTagConfig) Normalize() {
 		c.MaxTags = MaximumAutoTagMaxTags
 	}
 	if c.SkipIfTagged == nil {
-		skip := true
+		skip := false
 		c.SkipIfTagged = &skip
 	}
 }
@@ -899,8 +900,17 @@ func (kb *KnowledgeBase) EnsureDefaults() {
 	if kb.Type != KnowledgeBaseTypeDocument {
 		kb.AutoTagConfig = nil
 		kb.ProfileConfig = nil
-	} else if kb.AutoTagConfig != nil {
-		kb.AutoTagConfig.Normalize()
+	} else {
+		if kb.AutoTagConfig == nil {
+			skip := false
+			kb.AutoTagConfig = &AutoTagConfig{
+				Enabled:      false,
+				MaxTags:      DefaultAutoTagMaxTags,
+				SkipIfTagged: &skip,
+			}
+		} else {
+			kb.AutoTagConfig.Normalize()
+		}
 	}
 	// Set defaults for FAQ. This must not return early: the indexing strategy
 	// defaults below are what a FAQ knowledge base is retrieved with, and a

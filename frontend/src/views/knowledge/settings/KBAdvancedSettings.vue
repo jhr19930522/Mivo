@@ -6,8 +6,8 @@
     </div>
 
     <div class="settings-group">
-      <!-- Question Generation feature (only useful for RAG indexing) -->
-      <template v-if="ragEnabled !== false">
+      <!-- Question Generation feature (hidden in Mivo workbench-only mode) -->
+      <template v-if="!workbenchOnly && ragEnabled !== false">
       <div class="setting-row">
         <div class="setting-info">
           <label>{{ $t('knowledgeEditor.advanced.questionGeneration.label') }}</label>
@@ -81,12 +81,19 @@
           <p class="desc">{{ $t('knowledgeEditor.advanced.autoTag.description') }}</p>
         </div>
         <div class="setting-control">
-          <t-switch v-model="localAutoTag.enabled" size="medium" @change="emitAutoTag" />
+          <t-switch
+            :value="localAutoTag.enabled"
+            size="medium"
+            @change="handleAutoTagToggle"
+          />
         </div>
       </div>
 
       <div v-if="localAutoTag.enabled" class="subsection">
-        <div class="setting-row setting-row-vertical">
+        <p v-if="workbenchOnly" class="auto-tag-policy-note">
+          {{ $t('knowledgeEditor.advanced.autoTag.mivoPolicyHint') }}
+        </p>
+        <div v-if="!workbenchOnly" class="setting-row setting-row-vertical">
           <div class="setting-info">
             <label>{{ $t('knowledgeEditor.advanced.autoTag.modelLabel') }}</label>
             <p class="desc">{{ $t('knowledgeEditor.advanced.autoTag.modelDescription') }}</p>
@@ -119,7 +126,7 @@
             />
           </div>
         </div>
-        <div class="setting-row">
+        <div v-if="!workbenchOnly" class="setting-row">
           <div class="setting-info">
             <label>{{ $t('knowledgeEditor.advanced.autoTag.skipIfTaggedLabel') }}</label>
             <p class="desc">{{ $t('knowledgeEditor.advanced.autoTag.skipIfTaggedDescription') }}</p>
@@ -130,6 +137,7 @@
         </div>
       </div>
 
+      <template v-if="!workbenchOnly">
       <div class="setting-row">
         <div class="setting-info">
           <label>{{ $t('knowledgeEditor.advanced.profile.label') }}</label>
@@ -173,6 +181,27 @@
           </div>
         </div>
       </div>
+      </template>
+
+      <t-dialog
+        v-model:visible="autoTagComplianceVisible"
+        :header="$t('knowledgeEditor.advanced.autoTag.complianceDialogTitle')"
+        :confirm-btn="{ content: $t('knowledgeEditor.advanced.autoTag.complianceConfirm'), theme: 'primary' }"
+        :cancel-btn="{ content: $t('common.cancel') }"
+        :close-on-overlay-click="false"
+        @confirm="confirmAutoTagEnable"
+        @cancel="cancelAutoTagEnable"
+        @close="cancelAutoTagEnable"
+      >
+        <div class="auto-tag-compliance-notice">
+          <p>{{ $t('knowledgeEditor.advanced.autoTag.complianceNoticeSummary') }}</p>
+          <ul>
+            <li>{{ $t('knowledgeEditor.advanced.autoTag.complianceBulletPayload') }}</li>
+            <li>{{ $t('knowledgeEditor.advanced.autoTag.complianceBulletBackfill') }}</li>
+            <li>{{ $t('knowledgeEditor.advanced.autoTag.complianceBulletUnionMerge') }}</li>
+          </ul>
+        </div>
+      </t-dialog>
 
       <div class="setting-row setting-row-vertical">
         <div class="setting-info">
@@ -197,19 +226,18 @@
 <script setup lang="ts">
 import { ref, watch } from 'vue'
 import ModelSelector from '@/components/ModelSelector.vue'
+import { isWorkbenchOnlyMode } from '@/config/mivoMode'
+import {
+  createDefaultAutoTagConfig,
+  shouldPromptAutoTagCompliance,
+  type AutoTagConfig,
+} from './autoTagSettings'
 
 interface QuestionGenerationConfig {
   modelId?: string
   enabled: boolean
   questionCount: number
   customInstructions?: string
-}
-
-interface AutoTagConfig {
-  enabled: boolean
-  modelId: string
-  maxTags: number
-  skipIfTagged: boolean
 }
 
 interface ProfileConfig {
@@ -239,6 +267,9 @@ const emit = defineEmits<{
   'update:tableMetadataInstructions': [value: string]
 }>()
 
+const workbenchOnly = isWorkbenchOnlyMode()
+const autoTagComplianceVisible = ref(false)
+
 const localProfile = ref<ProfileConfig>(
   props.profileConfig
     ? { ...props.profileConfig }
@@ -260,7 +291,7 @@ const localQuestionGeneration = ref<QuestionGenerationConfig>(
 )
 
 const localAutoTag = ref<AutoTagConfig>(
-  props.autoTag ? { ...props.autoTag } : { enabled: false, modelId: '', maxTags: 3, skipIfTagged: true }
+  props.autoTag ? { ...createDefaultAutoTagConfig(), ...props.autoTag } : createDefaultAutoTagConfig()
 )
 
 watch(() => props.questionGeneration, (newVal) => {
@@ -270,13 +301,38 @@ watch(() => props.questionGeneration, (newVal) => {
 }, { deep: true })
 
 watch(() => props.autoTag, (newVal) => {
-  if (newVal) localAutoTag.value = { ...newVal }
+  if (newVal) localAutoTag.value = { ...createDefaultAutoTagConfig(), ...newVal }
 }, { deep: true })
 
 const emitAutoTag = () => {
   if (!localAutoTag.value.maxTags) localAutoTag.value.maxTags = 3
   localAutoTag.value.maxTags = Math.min(10, Math.max(1, Math.trunc(localAutoTag.value.maxTags)))
+  if (workbenchOnly) {
+    localAutoTag.value.skipIfTagged = false
+  }
   emit('update:autoTag', { ...localAutoTag.value })
+}
+
+const handleAutoTagToggle = (nextValue: boolean | string | number) => {
+  const nextEnabled = Boolean(nextValue)
+  if (shouldPromptAutoTagCompliance(localAutoTag.value.enabled, nextEnabled)) {
+    autoTagComplianceVisible.value = true
+    return
+  }
+  localAutoTag.value.enabled = nextEnabled
+  emitAutoTag()
+}
+
+const confirmAutoTagEnable = () => {
+  autoTagComplianceVisible.value = false
+  localAutoTag.value.enabled = true
+  localAutoTag.value.skipIfTagged = false
+  emitAutoTag()
+}
+
+const cancelAutoTagEnable = () => {
+  autoTagComplianceVisible.value = false
+  localAutoTag.value.enabled = false
 }
 
 const handleQuestionGenerationToggle = () => {
@@ -294,6 +350,31 @@ const handleQuestionGenerationChange = () => {
 <style lang="less" scoped>
 .kb-advanced-settings {
   width: 100%;
+}
+
+.auto-tag-policy-note {
+  margin: 0;
+  padding: 12px 0 4px;
+  font-size: var(--app-text-sm);
+  color: var(--td-text-color-secondary);
+  line-height: 1.5;
+}
+
+.auto-tag-compliance-notice {
+  font-size: var(--app-text-md);
+  color: var(--td-text-color-primary);
+  line-height: 1.6;
+  p {
+    margin: 0 0 10px;
+  }
+  ul {
+    margin: 0;
+    padding-left: 18px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    color: var(--td-text-color-secondary);
+  }
 }
 
 .section-header {
