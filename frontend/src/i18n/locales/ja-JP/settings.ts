@@ -1406,6 +1406,25 @@ export default {
     tokenShownOnceWarning: 'セキュリティ保護のため、完全なキーはここで一度だけ表示されます。閉じる前に安全な場所へ保存してください。',
     copySuccess: 'API キーをクリップボードにコピーしました',
     copyFailed: 'API キーのコピーに失敗しました',
-    scopeHint: 'キーは最新のスペース閲覧権限を継承し、外部 API 公開が有効なスペースのみに適用され、パーソナル保管庫は恒久的に除外されます。'
+    scopeHint: 'キーは最新のスペース閲覧権限を継承し、外部 API 公開が有効なスペースのみに適用され、パーソナル保管庫は恒久的に除外されます。',
+    mcpConfig: {
+      title: '外部 AI エージェント連携（内蔵 MCP サーバー）',
+      description: '以下の JSON 設定をエージェントクライアントに貼り付けるだけで、Streamable HTTP / SSE 経由で外部 API 公開が有効な閲覧可能スペースを読み取り専用で検索できます。',
+      endpointUrlLabel: 'MCP エンドポイント URL',
+      endpointCopied: 'MCP エンドポイント URL をコピーしました',
+      endpointCopyFailed: 'MCP エンドポイント URL のコピーに失敗しました',
+      toolsLabel: '公開中の読み取り専用ツール',
+      tokenAutoFilled: '作成したばかりの API キーが下の設定に自動入力されています。上の通知を閉じるとプレースホルダーに戻ります。',
+      placeholderHint: '設定内の <your-api-key> を上で作成した個人 API キーに置き換えてください。',
+      copySnippet: 'JSON 設定をコピー',
+      copySuccess: 'MCP 設定をクリップボードにコピーしました',
+      copyFailed: 'MCP 設定のコピーに失敗しました',
+      agents: {
+        antigravityDesc: 'Antigravity の MCP 設定ファイルの mcpServers に追加してください。',
+        codexDesc: 'Codex CLI 設定ファイルの mcpServers に追加してください。',
+        workbuddyDesc: 'WorkBuddy の MCP 設定ファイルの mcpServers に追加してください。',
+        deepseekHarnessDesc: 'DeepSeek Harness の MCP 設定ファイルの mcpServers に追加してください。'
+      }
+    }
   }
 }

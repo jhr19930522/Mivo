@@ -20,6 +20,7 @@ const (
 // external contract is simpler (one query, server-side session handling).
 const (
 	MCPEndpointToolListKnowledgeBases = "list_knowledge_bases"
+	MCPEndpointToolListSpaces         = "list_spaces"
 	MCPEndpointToolSearchKnowledge    = "search_knowledge"
 	MCPEndpointToolGrepChunks         = "grep_chunks"
 	MCPEndpointToolListDocuments      = "list_documents"
@@ -32,6 +33,34 @@ const (
 	MCPEndpointToolUpdateDocument     = "update_document"
 	MCPEndpointToolDeleteDocument     = "delete_document"
 )
+
+// MemberMCPPhase1Tools returns the strictly read-only retrieval tool allowlist
+// exposed by Mivo's built-in Member API Key MCP Server in Phase 1 (ADR-0005).
+// Chat (ask), Auto-Wiki, and ingest/write/delete tools are intentionally excluded.
+func MemberMCPPhase1Tools() []string {
+	return []string{
+		MCPEndpointToolListSpaces,
+		MCPEndpointToolSearchKnowledge,
+		MCPEndpointToolGrepChunks,
+		MCPEndpointToolListDocuments,
+		MCPEndpointToolReadDocument,
+	}
+}
+
+// IsMemberMCPPhase1Tool reports whether name is permitted on Mivo's Phase 1
+// read-only Member API Key MCP surface.
+func IsMemberMCPPhase1Tool(name string) bool {
+	switch strings.TrimSpace(name) {
+	case MCPEndpointToolListSpaces,
+		MCPEndpointToolSearchKnowledge,
+		MCPEndpointToolGrepChunks,
+		MCPEndpointToolListDocuments,
+		MCPEndpointToolReadDocument:
+		return true
+	default:
+		return false
+	}
+}
 
 // MCPEndpointToolDefinition is the settings-facing description of one tool.
 // Label and Description are i18n keys resolved by the frontend.
@@ -125,6 +154,10 @@ func NormalizeMCPEndpointTools(in []string) []string {
 func MCPEndpointCapabilitiesForTools(tools []string) []string {
 	groups := map[MCPEndpointToolGroup]bool{}
 	for _, name := range tools {
+		if strings.TrimSpace(name) == MCPEndpointToolListSpaces {
+			groups[MCPEndpointToolGroupRetrieve] = true
+			continue
+		}
 		if def, ok := LookupMCPEndpointTool(name); ok {
 			groups[def.Group] = true
 		}

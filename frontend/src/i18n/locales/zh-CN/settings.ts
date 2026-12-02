@@ -1406,6 +1406,25 @@ export default {
     tokenShownOnceWarning: '出于安全原因，完整明文密钥仅在此处展示一次，关闭后将无法再次查看。',
     copySuccess: 'API Key 已复制到剪贴板',
     copyFailed: '复制 API Key 失败',
-    scopeHint: '该密钥实时遵循你的空间读取权限，仅限已开启外部 API 检索的空间，且永久排除个人空间。'
+    scopeHint: '该密钥实时遵循你的空间读取权限，仅限已开启外部 API 检索的空间，且永久排除个人空间。',
+    mcpConfig: {
+      title: '接入外部 AI 智能体（内置 MCP Server）',
+      description: '将下方任意一份即用型 JSON 配置粘贴到对应智能体客户端，即可通过 Streamable HTTP / SSE 只读检索你可读且已开启「允许外部 API 检索」的空间知识。',
+      endpointUrlLabel: 'MCP 端点地址',
+      endpointCopied: 'MCP 端点地址已复制到剪贴板',
+      endpointCopyFailed: '复制 MCP 端点地址失败',
+      toolsLabel: '开放的只读检索工具',
+      tokenAutoFilled: '已自动将刚创建的 API Key 填入下方配置，关闭上方一次性提示后将恢复为占位符。',
+      placeholderHint: '请将配置中的 <your-api-key> 替换为你上方创建的个人 API Key。',
+      copySnippet: '复制 JSON 配置',
+      copySuccess: 'MCP 配置已复制到剪贴板',
+      copyFailed: '复制 MCP 配置失败',
+      agents: {
+        antigravityDesc: '添加到 Antigravity 的 MCP 配置文件 mcpServers 节点下。',
+        codexDesc: '添加到 Codex CLI 配置文件的 mcpServers 节点下。',
+        workbuddyDesc: '添加到 WorkBuddy 的 MCP 配置文件 mcpServers 节点下。',
+        deepseekHarnessDesc: '添加到 DeepSeek Harness 的 MCP 配置文件 mcpServers 节点下。'
+      }
+    }
   }
 }

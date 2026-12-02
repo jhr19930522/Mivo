@@ -96,12 +96,14 @@ type resourceKBScope struct {
 }
 
 type resourceURLResolver struct {
-	server   *Server
-	ctx      context.Context
-	endpoint *types.MCPEndpoint
-	bindings resourceBindingLookup
-	kbs      map[string]*resourceKBScope
-	files    map[resourceStorageKey]interfaces.FileService
+	server        *Server
+	ctx           context.Context
+	endpoint      *types.MCPEndpoint
+	bindings      resourceBindingLookup
+	kbs           map[string]*resourceKBScope
+	files         map[resourceStorageKey]interfaces.FileService
+	memberAllowed map[string]struct{}
+	memberLoaded  bool
 }
 
 // ResolveFileService implements storageurl.Resolver. Failure leaves the
@@ -163,7 +165,22 @@ func (r *resourceURLResolver) knowledgeBaseScope(kbID string) *resourceKBScope {
 	}
 	scope := &resourceKBScope{}
 	r.kbs[kbID] = scope
-	if r.endpoint.RestrictsKnowledgeBases() && !slices.Contains(r.endpoint.KnowledgeBaseIDs, kbID) {
+	if types.IsMemberAPIKeyContext(r.ctx) {
+		if !r.memberLoaded {
+			r.memberLoaded = true
+			r.memberAllowed = map[string]struct{}{}
+			if spaces, err := r.server.allowedKnowledgeBases(r.ctx, r.endpoint); err == nil {
+				for _, sp := range spaces {
+					if sp != nil && sp.ID != "" {
+						r.memberAllowed[sp.ID] = struct{}{}
+					}
+				}
+			}
+		}
+		if _, ok := r.memberAllowed[kbID]; !ok {
+			return scope
+		}
+	} else if r.endpoint.RestrictsKnowledgeBases() && !slices.Contains(r.endpoint.KnowledgeBaseIDs, kbID) {
 		return scope
 	}
 	kb, err := r.server.kbService.GetKnowledgeBaseByIDOnly(r.ctx, kbID)

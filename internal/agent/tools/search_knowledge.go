@@ -1086,9 +1086,17 @@ func (t *SearchKnowledgeTool) formatOutput(
 			snippet = extractSnippetForQueries(result.Content, queries)
 		}
 
+		anchor := result.Anchor
+		if anchor == nil && len(result.SourceLocators) > 0 {
+			anchor = types.BuildSearchHitAnchor(result.SourceLocators, snippet, result.Content)
+		}
+
 		tag := "chunk"
 		idAttr := fmt.Sprintf("chunk_id=\"%s\" chunk_index=\"%d\" knowledge_id=\"%s\"",
 			xmlEscape(result.ID), result.ChunkIndex, xmlEscape(result.KnowledgeID))
+		if anchor != nil && anchor.PageNo > 0 {
+			idAttr += fmt.Sprintf(" page_no=\"%d\"", anchor.PageNo)
+		}
 		if isFAQ {
 			tag = "faq"
 			idAttr = fmt.Sprintf("faq_id=\"%s\" index=\"%d\"", xmlEscape(result.ID), result.ChunkIndex)
@@ -1153,6 +1161,17 @@ func (t *SearchKnowledgeTool) formatOutput(
 			}
 			if len(result.SourceLocators) > 0 {
 				row["source_locators"] = result.SourceLocators
+			}
+			if anchor != nil {
+				row["anchor"] = anchor
+				if anchor.PageNo > 0 {
+					row["page_no"] = anchor.PageNo
+				}
+				if anchor.Excerpt != "" {
+					row["excerpt"] = anchor.Excerpt
+				}
+			} else if snippet != "" {
+				row["excerpt"] = snippet
 			}
 		}
 		formattedResults = append(formattedResults, row)

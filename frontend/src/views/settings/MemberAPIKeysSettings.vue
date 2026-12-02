@@ -113,6 +113,70 @@
       </div>
     </section>
 
+    <section class="mcp-config-section" data-testid="member-mcp-config-panel">
+      <div class="mcp-config-header">
+        <div class="mcp-config-header__titlewrap">
+          <h3>{{ t('memberApiKeys.mcpConfig.title') }}</h3>
+          <p class="mcp-config-description">{{ t('memberApiKeys.mcpConfig.description') }}</p>
+        </div>
+      </div>
+
+      <div class="mcp-endpoint-row">
+        <span class="mcp-endpoint-row__label">{{ t('memberApiKeys.mcpConfig.endpointUrlLabel') }}</span>
+        <div class="mcp-endpoint-row__box">
+          <code class="mcp-endpoint-row__url">{{ mcpEndpointUrl }}</code>
+          <t-button size="small" variant="outline" @click="copyMcpEndpointUrl">
+            <template #icon><t-icon name="file-copy" /></template>
+            {{ t('common.copy') }}
+          </t-button>
+        </div>
+      </div>
+
+      <div class="mcp-tools-row">
+        <span class="mcp-tools-row__label">{{ t('memberApiKeys.mcpConfig.toolsLabel') }}</span>
+        <div class="mcp-tools-row__list">
+          <t-tag v-for="toolName in phase1Tools" :key="toolName" size="small" variant="light" theme="primary">
+            <code>{{ toolName }}</code>
+          </t-tag>
+        </div>
+      </div>
+
+      <p v-if="createdToken" class="mcp-token-status mcp-token-status--filled">
+        <t-icon name="check-circle-filled" />
+        {{ t('memberApiKeys.mcpConfig.tokenAutoFilled') }}
+      </p>
+      <p v-else class="mcp-token-status">
+        {{ t('memberApiKeys.mcpConfig.placeholderHint') }}
+      </p>
+
+      <t-tabs v-model="activeAgentTab" size="medium" class="mcp-snippet-tabs">
+        <t-tab-panel
+          v-for="preset in mcpAgentPresets"
+          :key="preset.id"
+          :value="preset.id"
+          :label="preset.label"
+        >
+          <div class="mcp-snippet-meta">
+            <span class="mcp-snippet-desc">{{ t(`memberApiKeys.mcpConfig.agents.${preset.id}Desc`) }}</span>
+            <code class="mcp-snippet-path">{{ preset.configPathHint }}</code>
+          </div>
+          <div class="mcp-code-box">
+            <pre class="mcp-code-box__pre">{{ preset.snippet }}</pre>
+            <t-button
+              class="mcp-code-box__copy"
+              size="small"
+              variant="outline"
+              :title="t('memberApiKeys.mcpConfig.copySnippet')"
+              @click="copyAgentSnippet(preset.id)"
+            >
+              <template #icon><t-icon name="file-copy" /></template>
+              {{ t('common.copy') }}
+            </t-button>
+          </div>
+        </t-tab-panel>
+      </t-tabs>
+    </section>
+
     <t-dialog
       v-model:visible="createDialogVisible"
       :header="t('memberApiKeys.create')"
@@ -144,7 +208,7 @@
 </template>
 
 <script setup lang="ts">
-import { onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { MessagePlugin } from 'tdesign-vue-next'
 import {
@@ -155,6 +219,12 @@ import {
   type MemberAPIKeyStatus,
 } from '@/api/member-api-keys'
 import { copyWithToast } from '@/utils/clipboard'
+import {
+  MIVO_MCP_PHASE1_TOOLS,
+  buildMivoMcpAgentPresets,
+  buildMivoMcpUrl,
+  type MivoMcpAgentId,
+} from './memberMcpSnippets'
 
 const { t, locale } = useI18n()
 
@@ -164,6 +234,11 @@ const loadError = ref('')
 const createDialogVisible = ref(false)
 const creating = ref(false)
 const createdToken = ref('')
+const activeAgentTab = ref<MivoMcpAgentId>('antigravity')
+const phase1Tools = MIVO_MCP_PHASE1_TOOLS
+
+const mcpEndpointUrl = computed(() => buildMivoMcpUrl())
+const mcpAgentPresets = computed(() => buildMivoMcpAgentPresets(mcpEndpointUrl.value, createdToken.value))
 
 const form = reactive({
   name: '',
@@ -243,6 +318,24 @@ const copyCreatedToken = async () => {
 
 const dismissCreatedToken = () => {
   createdToken.value = ''
+}
+
+const copyMcpEndpointUrl = async () => {
+  await copyWithToast(
+    mcpEndpointUrl.value,
+    t('memberApiKeys.mcpConfig.endpointCopied'),
+    t('memberApiKeys.mcpConfig.endpointCopyFailed'),
+  )
+}
+
+const copyAgentSnippet = async (agentId: MivoMcpAgentId) => {
+  const preset = mcpAgentPresets.value.find((item) => item.id === agentId)
+  if (!preset) return
+  await copyWithToast(
+    preset.snippet,
+    t('memberApiKeys.mcpConfig.copySuccess'),
+    t('memberApiKeys.mcpConfig.copyFailed'),
+  )
 }
 
 const handleRevoke = async (item: MemberAPIKey) => {
@@ -412,5 +505,138 @@ onMounted(() => {
   font-size: 12px;
   color: var(--td-text-color-secondary);
   line-height: 1.5;
+}
+
+.mcp-config-section {
+  margin-top: 8px;
+  padding: 16px;
+  border: 1px solid var(--td-component-border);
+  border-radius: var(--app-radius-md, 8px);
+  background: var(--td-bg-color-container);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.mcp-config-header__titlewrap {
+  h3 {
+    margin: 0;
+    font-size: 15px;
+    font-weight: 600;
+    color: var(--td-text-color-primary);
+  }
+}
+
+.mcp-config-description {
+  margin: 4px 0 0;
+  font-size: 12px;
+  color: var(--td-text-color-secondary);
+  line-height: 1.5;
+}
+
+.mcp-endpoint-row {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.mcp-endpoint-row__label,
+.mcp-tools-row__label {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--td-text-color-secondary);
+}
+
+.mcp-endpoint-row__box {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.mcp-endpoint-row__url {
+  flex: 1;
+  padding: 6px 10px;
+  border-radius: 4px;
+  border: 1px solid var(--td-component-border);
+  background: var(--td-bg-color-secondarycontainer);
+  font-family: monospace;
+  font-size: 12px;
+  color: var(--td-text-color-primary);
+  word-break: break-all;
+}
+
+.mcp-tools-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.mcp-tools-row__list {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.mcp-token-status {
+  margin: 0;
+  font-size: 12px;
+  color: var(--td-text-color-secondary);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+
+  &--filled {
+    color: var(--td-success-color-7, #007a45);
+    font-weight: 500;
+  }
+}
+
+.mcp-snippet-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.mcp-snippet-desc {
+  font-size: 12px;
+  color: var(--td-text-color-secondary);
+}
+
+.mcp-snippet-path {
+  font-family: monospace;
+  font-size: 11px;
+  padding: 2px 6px;
+  border-radius: 4px;
+  background: var(--td-bg-color-secondarycontainer);
+  color: var(--td-text-color-secondary);
+}
+
+.mcp-code-box {
+  position: relative;
+  border: 1px solid var(--td-component-border);
+  border-radius: var(--app-radius-sm, 6px);
+  background: var(--td-bg-color-secondarycontainer);
+}
+
+.mcp-code-box__pre {
+  margin: 0;
+  padding: 12px 96px 12px 12px;
+  font-family: monospace;
+  font-size: 12px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  word-break: break-all;
+  color: var(--td-text-color-primary);
+}
+
+.mcp-code-box__copy {
+  position: absolute;
+  top: 8px;
+  right: 8px;
 }
 </style>
