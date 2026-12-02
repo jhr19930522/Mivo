@@ -62,7 +62,7 @@ export default {
       selectSpaceHint: 'ドキュメントを閲覧するスペースを選択または作成してください',
       spaceTypePublicPlaza: 'パブリック広場',
       spaceTypeDepartmentProject: '部門・プロジェクト',
-      spaceTypePersonalVault: '個人ボルト',
+      spaceTypePersonalVault: 'パーソナル保管庫',
       tagsHeading: 'タグ',
       clearTagFilter: 'クリア',
       collapseLeftPane: 'ナビゲーションを折りたたむ',

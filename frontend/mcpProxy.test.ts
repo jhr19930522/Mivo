@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { once } from 'node:events'
-import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises'
+import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { createServer as createHttpServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
@@ -68,36 +68,43 @@ for (const mode of ['dev', 'preview'] as const) {
         })
         port = (gateway.httpServer.address() as AddressInfo).port
       }
-      const url = `http://127.0.0.1:${port}/mcp/test-endpoint?probe=1`
+      const targets = ['/mcp', '/mcp?probe=1', '/mcp/test-endpoint?probe=1']
       const headers = {
         Authorization: 'Bearer test-token',
         'Mcp-Session-Id': 'test-session',
         'MCP-Protocol-Version': '2025-03-26',
         'Content-Type': 'application/json',
       }
-      for (const method of ['POST', 'GET', 'DELETE']) {
-        const body = method === 'POST' ? '{"jsonrpc":"2.0","id":1,"method":"initialize"}' : undefined
-        const response = await fetch(url, { method, headers, body, signal: AbortSignal.timeout(5000) })
-        assert.equal(response.status, 200)
-        assert.equal(response.headers.get('Mcp-Session-Id'), 'test-session')
-        assert.deepEqual(await response.json(), {
-          method, path: '/mcp/test-endpoint?probe=1', body: body ?? '',
-          session: 'test-session', protocol: '2025-03-26',
+      for (const target of targets) {
+        const url = `http://127.0.0.1:${port}${target}`
+        for (const method of ['POST', 'GET', 'DELETE']) {
+          const body = method === 'POST' ? '{"jsonrpc":"2.0","id":1,"method":"initialize"}' : undefined
+          const response = await fetch(url, { method, headers, body, signal: AbortSignal.timeout(5000) })
+          assert.equal(response.status, 200, `${mode} ${method} ${target} returned ${response.status}`)
+          assert.equal(response.headers.get('Mcp-Session-Id'), 'test-session')
+          assert.deepEqual(await response.json(), {
+            method, path: target, body: body ?? '',
+            session: 'test-session', protocol: '2025-03-26',
+          })
+        }
+        const unauthorized = await fetch(url, { signal: AbortSignal.timeout(5000) })
+        assert.equal(unauthorized.status, 401, `${mode} unauthorized ${target}`)
+        assert.deepEqual(await unauthorized.json(), { error: 'unauthorized' })
+        const response = await fetch(url, {
+          headers: { ...headers, Accept: 'text/event-stream' }, signal: AbortSignal.timeout(5000),
         })
+        assert.equal(response.headers.get('Content-Type'), 'text/event-stream', `${mode} SSE ${target}`)
+        const reader = response.body!.getReader()
+        // The backend cannot finish until the first event reaches the client.
+        assert.equal(new TextDecoder().decode((await reader.read()).value), 'event: message\ndata: first\n\n')
+        releaseStream!()
+        assert.equal(new TextDecoder().decode((await reader.read()).value), 'event: message\ndata: last\n\n')
+        assert.equal((await reader.read()).done, true)
       }
-      const unauthorized = await fetch(url, { signal: AbortSignal.timeout(5000) })
-      assert.equal(unauthorized.status, 401)
-      assert.deepEqual(await unauthorized.json(), { error: 'unauthorized' })
-      const response = await fetch(url, {
-        headers: { ...headers, Accept: 'text/event-stream' }, signal: AbortSignal.timeout(5000),
-      })
-      assert.equal(response.headers.get('Content-Type'), 'text/event-stream')
-      const reader = response.body!.getReader()
-      // The backend cannot finish until the first event reaches the client.
-      assert.equal(new TextDecoder().decode((await reader.read()).value), 'event: message\ndata: first\n\n')
-      releaseStream!()
-      assert.equal(new TextDecoder().decode((await reader.read()).value), 'event: message\ndata: last\n\n')
-      assert.equal((await reader.read()).done, true)
+      // Sibling SPA paths sharing the "/mcp" prefix (e.g. /mcp-services) must NOT be hijacked.
+      const spaFallback = await fetch(`http://127.0.0.1:${port}/mcp-services`, { signal: AbortSignal.timeout(5000) })
+      assert.equal(spaFallback.status, 200)
+      assert.match(await spaFallback.text(), /main SPA/)
     } finally {
       releaseStream?.()
       await closeGateway?.()
@@ -109,3 +116,22 @@ for (const mode of ['dev', 'preview'] as const) {
     }
   })
 }
+
+test('nginx.conf proxies both exact /mcp and /mcp/ with SSE streaming settings', async () => {
+  const nginxConf = await readFile(new URL('./nginx.conf', import.meta.url), 'utf8')
+  const apiProxyConf = await readFile(new URL('./nginx-api-proxy.conf', import.meta.url), 'utf8')
+
+  const exactMatch = nginxConf.match(/location\s*=\s*\/mcp\s*\{([\s\S]*?)\r?\n\s*\}/)
+  assert.ok(exactMatch, 'nginx.conf must proxy exact location = /mcp')
+  assert.match(exactMatch[1], /proxy_pass\s+\$\{APP_SCHEME\}:\/\/\$\{APP_HOST\}:\$\{APP_PORT\};/)
+  assert.match(exactMatch[1], /include\s+\/etc\/nginx\/api-proxy\.conf;/)
+
+  const prefixMatch = nginxConf.match(/location\s+\^~\s*\/mcp\/\s*\{([\s\S]*?)\r?\n\s*\}/)
+  assert.ok(prefixMatch, 'nginx.conf must continue proxying location ^~ /mcp/')
+  assert.match(prefixMatch[1], /proxy_pass\s+\$\{APP_SCHEME\}:\/\/\$\{APP_HOST\}:\$\{APP_PORT\};/)
+  assert.match(prefixMatch[1], /include\s+\/etc\/nginx\/api-proxy\.conf;/)
+
+  assert.match(apiProxyConf, /proxy_http_version\s+1\.1;/)
+  assert.match(apiProxyConf, /proxy_buffering\s+off;/)
+  assert.match(apiProxyConf, /proxy_cache\s+off;/)
+})

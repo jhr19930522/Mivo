@@ -206,4 +206,9 @@ test('router, platform shell, and sidebar menu gate all LLM surfaces without del
   assert.match(platformSource, /if \(!workbenchOnly\)\s*\{\s*void useChatResourcesStore\(\)\.prefetchChatInput\(\)/)
   assert.match(menuSource, /!workbenchOnly && assistantStore\.entry === 'sidebar'/)
   assert.match(menuSource, /class="submenu"\s+v-if="!workbenchOnly && !uiStore\.sidebarCollapsed"/)
+  assert.match(
+    menuSource,
+    /<SpaceSidebarGroups\s+v-if="!workbenchOnly && item\.path === 'knowledge-bases'"/,
+    'SpaceSidebarGroups must be hidden in workbench-only mode to avoid duplicating WorkbenchLeftPane',
+  )
 })

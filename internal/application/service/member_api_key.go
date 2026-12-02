@@ -173,27 +173,11 @@ func (s *memberAPIKeyService) ResolveExternalExposedSpaces(
 		if kb == nil || !kb.ExternalAPIEnabled || kb.SpaceType == types.SpaceTypePersonalVault {
 			continue
 		}
-		switch kb.SpaceType {
-		case types.SpaceTypePublicPlaza:
-			role := types.SpaceRoleContributor
-			if r, ok := roleMap[kb.ID]; ok && r.IsValid() {
-				role = r
-			} else if kb.CreatorID != "" && kb.CreatorID == userID {
-				role = types.SpaceRoleSpaceAdmin
-			}
+		explicitRole, hasExplicit := roleMap[kb.ID]
+		if role, allowed := types.ResolveSpaceMemberRole(kb, userID, explicitRole, hasExplicit, false); allowed {
 			kb.MyRole = role
 			kb.EnsureDefaults()
 			exposed = append(exposed, kb)
-		default:
-			if r, ok := roleMap[kb.ID]; ok && r.IsValid() {
-				kb.MyRole = r
-				kb.EnsureDefaults()
-				exposed = append(exposed, kb)
-			} else if kb.CreatorID != "" && kb.CreatorID == userID {
-				kb.MyRole = types.SpaceRoleSpaceAdmin
-				kb.EnsureDefaults()
-				exposed = append(exposed, kb)
-			}
 		}
 	}
 	return exposed, nil

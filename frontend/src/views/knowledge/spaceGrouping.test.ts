@@ -51,4 +51,14 @@ describe('spaceGrouping (three-tier Space taxonomy)', () => {
     assert.equal(groupSpacesByTier(onlyPlaza).length, 1)
     assert.equal(groupSpacesByTier(onlyPlaza, { includeEmpty: true }).length, 3)
   })
+
+  it('deduplicates spaces sharing the same id while preserving the first occurrence', () => {
+    const spaces = [
+      { id: 'dept-1', name: 'Engineering', space_type: 'department_project' },
+      { id: 'dept-1', name: 'Engineering (duplicate)', space_type: 'department_project' },
+    ]
+    const groups = groupSpacesByTier(spaces)
+    assert.equal(groups.length, 1)
+    assert.deepEqual(groups[0].items.map((s) => s.name), ['Engineering'])
+  })
 })

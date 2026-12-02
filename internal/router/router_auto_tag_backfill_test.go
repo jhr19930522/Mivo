@@ -121,7 +121,7 @@ func newAutoTagBackfillEnv(t *testing.T) *autoTagBackfillEnv {
 	enabled := true
 	cfg := &config.Config{Tenant: &config.TenantConfig{EnableRBAC: &enabled}}
 
-	spaceSvc := service.NewSpaceMemberService(spaceMemberRepo, kbRepo, userRepo)
+	spaceSvc := service.NewSpaceMemberService(spaceMemberRepo, kbRepo, userRepo, nil)
 	settingSvc := service.NewSystemSettingService(settingRepo, nil, nil, cfg)
 	tagDictSvc := service.NewTagDictionaryService(dictRepo, settingSvc)
 

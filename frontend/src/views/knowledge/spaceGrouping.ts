@@ -1,5 +1,7 @@
 import type { SpaceType } from '@/utils/kbPermission';
 
+export type { SpaceType };
+
 export interface SpaceTierItem {
   id: string;
   space_type?: string | null;
@@ -36,8 +38,16 @@ export const SPACE_TIER_META: Record<SpaceType, { labelKey: string; icon: string
   },
 };
 
+export function isSpaceType(value: unknown): value is SpaceType {
+  return (
+    value === 'public_plaza' ||
+    value === 'department_project' ||
+    value === 'personal_vault'
+  );
+}
+
 export function normalizeSpaceType(raw: string | null | undefined): SpaceType {
-  if (raw === 'public_plaza' || raw === 'department_project' || raw === 'personal_vault') {
+  if (isSpaceType(raw)) {
     return raw;
   }
   return 'department_project';
@@ -54,7 +64,8 @@ function pinnedOrder(item: SpaceTierItem): number {
  *   1. Public Plaza
  *   2. Department/Project Spaces
  *   3. Personal Vault
- * Pinned Spaces float to the top within their tier without breaking tier boundaries.
+ * Deduplicates by Space id (preserving first occurrence) and floats pinned
+ * Spaces to the top within their tier without breaking tier boundaries.
  */
 export function groupSpacesByTier<T extends SpaceTierItem>(
   spaces: readonly T[],
@@ -65,9 +76,11 @@ export function groupSpacesByTier<T extends SpaceTierItem>(
     department_project: [],
     personal_vault: [],
   };
+  const seen = new Set<string>();
 
   for (const space of spaces) {
-    if (!space) continue;
+    if (!space?.id || seen.has(space.id)) continue;
+    seen.add(space.id);
     buckets[normalizeSpaceType(space.space_type)].push(space);
   }
 

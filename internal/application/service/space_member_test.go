@@ -64,7 +64,7 @@ func TestSpaceMemberService_EnsureMemberDefaultSpaces(t *testing.T) {
 		},
 	}
 
-	svc := NewSpaceMemberService(memberRepo, kbRepo, userRepo)
+	svc := NewSpaceMemberService(memberRepo, kbRepo, userRepo, nil)
 
 	// Provision defaults for Alice and Bob in the same tenant (tenant 1).
 	require.NoError(t, svc.EnsureMemberDefaultSpaces(ctx, "alice", 1))
@@ -128,7 +128,7 @@ func TestSpaceMemberService_DepartmentRoleManagementAndGuards(t *testing.T) {
 			"charlie": {ID: "charlie", Username: "Charlie", Email: "charlie@mivo.test", TenantID: 1, IsActive: true},
 		},
 	}
-	svc := NewSpaceMemberService(memberRepo, kbRepo, userRepo)
+	svc := NewSpaceMemberService(memberRepo, kbRepo, userRepo, nil)
 
 	dept := &types.KnowledgeBase{
 		ID:        "space-dept-1",

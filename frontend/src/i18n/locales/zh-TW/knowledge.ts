@@ -1400,7 +1400,7 @@ export default {
       selectSpaceHint: '選擇或建立一個空間以瀏覽文件',
       spaceTypePublicPlaza: '公共廣場',
       spaceTypeDepartmentProject: '部門與專案空間',
-      spaceTypePersonalVault: '個人保險箱',
+      spaceTypePersonalVault: '個人私密庫',
       tagsHeading: '標籤',
       clearTagFilter: '清除',
       collapseLeftPane: '收合導覽列',
@@ -1916,7 +1916,7 @@ export default {
     tier: {
       publicPlaza: '公共廣場',
       departmentProject: '部門 / 專案空間',
-      personalVault: '個人空間'
+      personalVault: '個人私密庫'
     },
     role: {
       space_admin: '空間管理員',
@@ -1928,7 +1928,7 @@ export default {
       navLabel: '成員與角色',
       title: '空間成員與角色',
       description: '為此空間成員指派空間管理員、編輯者、貢獻者或檢視者角色。',
-      personalVaultNotice: '個人空間僅對擁有者本人可見，無法新增其他成員。',
+      personalVaultNotice: '個人私密庫僅對擁有者本人可見，無法新增其他成員。',
       identifierPlaceholder: '輸入成員電子郵件或成員 ID',
       addButton: '指派角色',
       empty: '此空間尚未指派成員',
@@ -1944,7 +1944,7 @@ export default {
     externalApi: {
       title: '允許外部 API 檢索',
       description: '開啟後，擁有此空間讀取權限的成員可透過個人 API Key 經由外部 REST 或 MCP 工具唯讀檢索此空間內容（預設關閉）。',
-      personalVaultDisabledDesc: '個人空間始終嚴格私有，永久禁止透過外部 API 或 MCP 存取。',
+      personalVaultDisabledDesc: '個人私密庫始終嚴格私有，永久禁止透過外部 API 或 MCP 存取。',
       adminOnlyHint: '僅空間管理員可修改此空間的外部 API 檢索開關。'
     }
   }

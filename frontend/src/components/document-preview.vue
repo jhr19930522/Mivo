@@ -1971,6 +1971,80 @@ onUnmounted(() => {
     }
   }
 }
+
+.preview-office-status {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  min-height: 260px;
+  padding: 32px 24px;
+  border: 1px solid @border-color;
+  border-radius: @border-radius;
+  background: @bg-subtle;
+  text-align: center;
+
+  &__title {
+    margin: 0;
+    font-size: var(--app-text-base);
+    font-weight: 500;
+    color: @text-primary;
+  }
+
+  &__hint {
+    margin: 0;
+    max-width: 420px;
+    font-size: var(--app-text-sm);
+    color: @text-secondary;
+  }
+
+  &__actions {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-top: 6px;
+  }
+
+  &--failed {
+    color: @error-color;
+  }
+}
+
+.excel-sheet-tabs {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 6px 8px;
+  border: 1px solid @border-color;
+  border-bottom: none;
+  border-radius: @border-radius @border-radius 0 0;
+  background: @bg-muted;
+  overflow-x: auto;
+}
+
+.excel-sheet-tab {
+  border: 1px solid transparent;
+  border-radius: 4px;
+  padding: 4px 10px;
+  background: transparent;
+  color: @text-secondary;
+  font-size: 12px;
+  white-space: nowrap;
+  cursor: pointer;
+
+  &:hover {
+    color: @text-primary;
+    background: @bg-white;
+  }
+
+  &.is-active {
+    color: @accent;
+    background: @bg-white;
+    border-color: @border-color;
+    font-weight: 500;
+  }
+}
 </style>
 
 <!-- highlight.js github.css is a light theme imported globally; its token
@@ -2056,80 +2130,6 @@ html[theme-mode="dark"] {
   .hljs-deletion {
     color: #ffdcd7;
     background-color: #67060c;
-  }
-}
-
-.preview-office-status {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 10px;
-  min-height: 260px;
-  padding: 32px 24px;
-  border: 1px solid @border-color;
-  border-radius: @border-radius;
-  background: @bg-subtle;
-  text-align: center;
-
-  &__title {
-    margin: 0;
-    font-size: var(--app-text-base);
-    font-weight: 500;
-    color: @text-primary;
-  }
-
-  &__hint {
-    margin: 0;
-    max-width: 420px;
-    font-size: var(--app-text-sm);
-    color: @text-secondary;
-  }
-
-  &__actions {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    margin-top: 6px;
-  }
-
-  &--failed {
-    color: @error-color;
-  }
-}
-
-.excel-sheet-tabs {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  padding: 6px 8px;
-  border: 1px solid @border-color;
-  border-bottom: none;
-  border-radius: @border-radius @border-radius 0 0;
-  background: @bg-muted;
-  overflow-x: auto;
-}
-
-.excel-sheet-tab {
-  border: 1px solid transparent;
-  border-radius: 4px;
-  padding: 4px 10px;
-  background: transparent;
-  color: @text-secondary;
-  font-size: 12px;
-  white-space: nowrap;
-  cursor: pointer;
-
-  &:hover {
-    color: @text-primary;
-    background: @bg-white;
-  }
-
-  &.is-active {
-    color: @accent;
-    background: @bg-white;
-    border-color: @border-color;
-    font-weight: 500;
   }
 }
 </style>

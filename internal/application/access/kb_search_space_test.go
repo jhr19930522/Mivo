@@ -70,3 +70,68 @@ func TestAuthorizeSpaceKBAccess_EnforcesThreeTierSpaceBoundaries(t *testing.T) {
 		assert.Error(t, err)
 	})
 }
+
+type stubReadableKBListing struct {
+	kbs []*types.KnowledgeBase
+}
+
+func (s stubReadableKBListing) ListKnowledgeBases(context.Context) ([]*types.KnowledgeBase, error) {
+	return s.kbs, nil
+}
+
+type stubSharedKBListing struct {
+	shared []*types.SharedKnowledgeBaseInfo
+}
+
+func (s stubSharedKBListing) ListSharedKnowledgeBases(context.Context, uint64, types.TenantRole) ([]*types.SharedKnowledgeBaseInfo, error) {
+	return s.shared, nil
+}
+
+func TestResolveReadableSearchScopes(t *testing.T) {
+	ownDoc := &types.KnowledgeBase{ID: "space-pub", TenantID: 1, Type: types.KnowledgeBaseTypeDocument, SpaceType: types.SpaceTypePublicPlaza, ExternalAPIEnabled: true}
+	ownFAQ := &types.KnowledgeBase{ID: "faq-1", TenantID: 1, Type: types.KnowledgeBaseTypeFAQ, SpaceType: types.SpaceTypeDepartmentProject, ExternalAPIEnabled: true}
+	sharedExposed := &types.SharedKnowledgeBaseInfo{
+		SourceTenantID: 2,
+		KnowledgeBase:  &types.KnowledgeBase{ID: "shared-exp", TenantID: 2, Type: types.KnowledgeBaseTypeDocument, SpaceType: types.SpaceTypeDepartmentProject, ExternalAPIEnabled: true},
+	}
+	sharedPrivate := &types.SharedKnowledgeBaseInfo{
+		SourceTenantID: 2,
+		KnowledgeBase:  &types.KnowledgeBase{ID: "shared-priv", TenantID: 2, Type: types.KnowledgeBaseTypeDocument, SpaceType: types.SpaceTypeDepartmentProject, ExternalAPIEnabled: false},
+	}
+	sharedVault := &types.SharedKnowledgeBaseInfo{
+		SourceTenantID: 2,
+		KnowledgeBase:  &types.KnowledgeBase{ID: "shared-vault", TenantID: 2, Type: types.KnowledgeBaseTypeDocument, SpaceType: types.SpaceTypePersonalVault, ExternalAPIEnabled: true},
+	}
+
+	kbList := stubReadableKBListing{kbs: []*types.KnowledgeBase{ownDoc, ownFAQ}}
+	kbShares := stubSharedKBListing{shared: []*types.SharedKnowledgeBaseInfo{sharedExposed, sharedPrivate, sharedVault}}
+
+	jwtCtx := types.WithCaller(context.Background(), types.Caller{TenantID: 1, UserID: "alice", Role: types.TenantRoleContributor})
+
+	// DocumentOnly excludes FAQ and always excludes shared Personal Vault.
+	docScopes, err := ResolveReadableSearchScopes(jwtCtx, kbList, kbShares, ReadableScopeOptions{DocumentOnly: true})
+	require.NoError(t, err)
+	assert.Equal(t, []types.KnowledgeSearchScope{
+		{TenantID: 1, KBID: "space-pub"},
+		{TenantID: 2, KBID: "shared-exp"},
+		{TenantID: 2, KBID: "shared-priv"},
+	}, docScopes)
+
+	// Member API Key strictly excludes unexposed shared spaces too.
+	memberKeyCtx := types.WithMemberAPIKeyScope(jwtCtx, types.MemberAPIKeyScope{KeyID: 1, TenantID: 1, UserID: "alice"})
+	keyScopes, err := ResolveReadableSearchScopes(memberKeyCtx, kbList, kbShares, ReadableScopeOptions{})
+	require.NoError(t, err)
+	assert.Equal(t, []types.KnowledgeSearchScope{
+		{TenantID: 1, KBID: "space-pub"},
+		{TenantID: 1, KBID: "faq-1"},
+		{TenantID: 2, KBID: "shared-exp"},
+	}, keyScopes)
+
+	// RequestedKBSet narrows to intersection.
+	filtered, err := ResolveReadableSearchScopes(jwtCtx, kbList, kbShares, ReadableScopeOptions{
+		DocumentOnly:   true,
+		RequestedKBSet: map[string]bool{"shared-exp": true, "shared-vault": true},
+	})
+	require.NoError(t, err)
+	assert.Equal(t, []types.KnowledgeSearchScope{{TenantID: 2, KBID: "shared-exp"}}, filtered)
+}

@@ -300,7 +300,7 @@ func newMemberMCPRouterTestEnv(t *testing.T) *memberMCPRouterTestEnv {
 	userRepo := apprepo.NewUserRepository(db)
 	memberKeyRepo := apprepo.NewMemberAPIKeyRepository(db)
 
-	spaceSvc := service.NewSpaceMemberService(spaceMemberRepo, kbRepo, userRepo)
+	spaceSvc := service.NewSpaceMemberService(spaceMemberRepo, kbRepo, userRepo, nil)
 	memberKeySvc := service.NewMemberAPIKeyService(memberKeyRepo, kbRepo, spaceSvc)
 	realKBSvc := service.NewKnowledgeBaseService(
 		kbRepo, kgRepo, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil,

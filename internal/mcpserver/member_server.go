@@ -242,7 +242,7 @@ func resolveSpaceSelectorArg(req mcp.CallToolRequest) (string, error) {
 	if kbID != "" {
 		return kbID, nil
 	}
-	return "", fmt.Errorf("knowledge_base_id is required")
+	return "", fmt.Errorf("space_id is required")
 }
 
 func resolveDocumentIDArg(req mcp.CallToolRequest) (string, error) {
@@ -274,7 +274,7 @@ func resolveDocumentIDArg(req mcp.CallToolRequest) (string, error) {
 	if kID != "" {
 		return kID, nil
 	}
-	return "", fmt.Errorf("knowledge_id is required")
+	return "", fmt.Errorf("document_id is required")
 }
 
 func emptyMemberSearchResult(query, mode string) (*mcp.CallToolResult, error) {

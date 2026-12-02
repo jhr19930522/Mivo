@@ -156,7 +156,9 @@ export default defineConfig({
     host: true,
     // 代理配置，用于开发环境
     proxy: {
-      '/mcp/': {
+      // Proxy both exact /mcp (Mivo Member API Key MCP server) and /mcp/*
+      // without hijacking sibling SPA paths such as /mcp-services.
+      '^/mcp(?:/|\\?|$)': {
         target: DEV_PROXY_TARGET,
         changeOrigin: true,
         secure: false,
@@ -190,7 +192,7 @@ export default defineConfig({
     port: 4173,
     host: true,
     proxy: {
-      '/mcp/': {
+      '^/mcp(?:/|\\?|$)': {
         target: DEV_PROXY_TARGET,
         changeOrigin: true,
         secure: false,

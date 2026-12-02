@@ -3,6 +3,7 @@ package access
 import (
 	"context"
 	"errors"
+	"fmt"
 
 	apperrors "github.com/Tencent/WeKnora/internal/errors"
 	"github.com/Tencent/WeKnora/internal/logger"
@@ -125,4 +126,100 @@ func AuthorizeSpaceKBAccess(
 		}
 	}
 	return nil
+}
+
+// ReadableKBListing lists Spaces/KBs readable by the authenticated caller in
+// their active workspace.
+type ReadableKBListing interface {
+	ListKnowledgeBases(ctx context.Context) ([]*types.KnowledgeBase, error)
+}
+
+// SharedKBListing lists organization-shared KBs visible to the caller's tenant.
+type SharedKBListing interface {
+	ListSharedKnowledgeBases(ctx context.Context, tenantID uint64, role types.TenantRole) ([]*types.SharedKnowledgeBaseInfo, error)
+}
+
+// ReadableScopeOptions controls optional filtering applied by ResolveReadableSearchScopes.
+type ReadableScopeOptions struct {
+	// DocumentOnly restricts results to document-type Spaces (excluding FAQ KBs).
+	DocumentOnly bool
+	// RequestedKBSet, when non-nil, intersects results with the caller-requested IDs.
+	RequestedKBSet map[string]bool
+}
+
+// ResolveReadableSearchScopes is the single shared readable-Space scope
+// resolver used by both fast metadata search and hybrid body search. It merges
+// the caller's own readable Spaces with non-Personal-Vault organization-shared
+// Spaces, deduplicates them, and enforces Member API Key External API Exposure
+// and Tenant API Key KB allow-list boundaries (ADR-0002 / ADR-0005).
+func ResolveReadableSearchScopes(
+	ctx context.Context,
+	kbList ReadableKBListing,
+	kbShares SharedKBListing,
+	opts ReadableScopeOptions,
+) ([]types.KnowledgeSearchScope, error) {
+	if kbList == nil {
+		return nil, nil
+	}
+	readableKBs, err := kbList.ListKnowledgeBases(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	isMemberAPIKey := types.IsMemberAPIKeyContext(ctx)
+	seen := make(map[string]struct{}, len(readableKBs))
+	scopes := make([]types.KnowledgeSearchScope, 0, len(readableKBs))
+
+	addScope := func(tenantID uint64, kb *types.KnowledgeBase) {
+		if kb == nil || kb.ID == "" {
+			return
+		}
+		if opts.DocumentOnly && kb.Type != types.KnowledgeBaseTypeDocument {
+			return
+		}
+		if opts.RequestedKBSet != nil && !opts.RequestedKBSet[kb.ID] {
+			return
+		}
+		if types.AuthorizeTenantAPIKeyKnowledgeBases(ctx, kb.ID) != nil {
+			return
+		}
+		key := fmt.Sprintf("%d:%s", tenantID, kb.ID)
+		if _, dup := seen[key]; dup {
+			return
+		}
+		seen[key] = struct{}{}
+		scopes = append(scopes, types.KnowledgeSearchScope{
+			TenantID: tenantID,
+			KBID:     kb.ID,
+		})
+	}
+
+	for _, kb := range readableKBs {
+		if kb == nil {
+			continue
+		}
+		addScope(kb.TenantID, kb)
+	}
+
+	if kbShares != nil {
+		caller := types.CallerFromContext(ctx)
+		if caller.UserID != "" && caller.TenantID != 0 {
+			if sharedList, shareErr := kbShares.ListSharedKnowledgeBases(ctx, caller.TenantID, caller.Role); shareErr == nil {
+				for _, info := range sharedList {
+					if info == nil || info.KnowledgeBase == nil {
+						continue
+					}
+					if info.KnowledgeBase.SpaceType == types.SpaceTypePersonalVault {
+						continue
+					}
+					if isMemberAPIKey && !info.KnowledgeBase.ExternalAPIEnabled {
+						continue
+					}
+					addScope(info.SourceTenantID, info.KnowledgeBase)
+				}
+			}
+		}
+	}
+
+	return scopes, nil
 }

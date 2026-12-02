@@ -1197,6 +1197,22 @@ func apiKeyMaySeeKB(ctx context.Context, kbID string) bool {
 	return types.AuthorizeTenantAPIKeyKnowledgeBases(ctx, kbID) == nil
 }
 
+// apiKeyMaySeeKnowledgeBase applies both Tenant API Key KB allow-list filtering
+// and defensive ADR-0005 Member API Key boundary checks (external_api_enabled
+// and non-Personal-Vault).
+func apiKeyMaySeeKnowledgeBase(ctx context.Context, kb *types.KnowledgeBase) bool {
+	if kb == nil {
+		return true
+	}
+	if !apiKeyMaySeeKB(ctx, kb.ID) {
+		return false
+	}
+	if types.IsMemberAPIKeyContext(ctx) {
+		return kb.ExternalAPIEnabled && kb.SpaceType != types.SpaceTypePersonalVault
+	}
+	return true
+}
+
 // kbShareOnPath binds share_id to the route's :id. The route's ownership guard
 // is evaluated against :id, so a share of another KB must not be reachable
 // through an unrelated (or nonexistent) KB path.
@@ -1371,7 +1387,7 @@ func (h *OrganizationHandler) ListSharedKnowledgeBases(c *gin.Context) {
 	// metadata (share_id, organization_id, etc.) is preserved as-is.
 	rows := make([]map[string]interface{}, 0, len(sharedKBs))
 	for _, info := range sharedKBs {
-		if info.KnowledgeBase != nil && !apiKeyMaySeeKB(ctx, info.KnowledgeBase.ID) {
+		if !apiKeyMaySeeKnowledgeBase(ctx, info.KnowledgeBase) {
 			continue
 		}
 		rows = append(rows, sharedKBRow(info, nil))
@@ -1751,7 +1767,7 @@ func (h *OrganizationHandler) ListOrganizationSharedKnowledgeBases(c *gin.Contex
 	// ("share endpoints never leak vector-store metadata").
 	rows := make([]map[string]interface{}, 0, len(list))
 	for _, item := range list {
-		if item.KnowledgeBase != nil && !apiKeyMaySeeKB(ctx, item.KnowledgeBase.ID) {
+		if !apiKeyMaySeeKnowledgeBase(ctx, item.KnowledgeBase) {
 			continue
 		}
 		extras := map[string]interface{}{"is_mine": item.IsMine}

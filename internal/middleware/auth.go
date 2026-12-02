@@ -235,77 +235,18 @@ func authenticateMemberAPIKeyRequest(
 	cfg *config.Config,
 	rawKey string,
 ) bool {
-	ctx := c.Request.Context()
-	key, err := memberAPIKeyService.AuthenticateMemberAPIKey(ctx, rawKey)
-	if err != nil || key == nil {
-		c.JSON(http.StatusUnauthorized, gin.H{"error": "Unauthorized: invalid, revoked, or expired API key"})
-		c.Abort()
-		return false
-	}
-
-	if userService == nil {
-		c.JSON(http.StatusUnauthorized, gin.H{"error": "Unauthorized: user service unavailable"})
-		c.Abort()
-		return false
-	}
-	user, err := userService.GetUserByID(ctx, key.UserID)
-	if err != nil || user == nil || !user.IsActive {
-		logger.Warnf(ctx, "[auth] member API key user lookup failed: user=%s key_id=%d err=%v", key.UserID, key.ID, err)
-		c.JSON(http.StatusUnauthorized, gin.H{"error": "Unauthorized: invalid API key owner"})
-		c.Abort()
-		return false
-	}
-
-	if tenantHeader := strings.TrimSpace(c.GetHeader("X-Tenant-ID")); tenantHeader != "" {
-		requestedTenantID, parseErr := strconv.ParseUint(tenantHeader, 10, 64)
-		if parseErr != nil || requestedTenantID == 0 {
-			c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid X-Tenant-ID header"})
-			c.Abort()
-			return false
-		}
-		if requestedTenantID != key.TenantID {
-			c.JSON(http.StatusForbidden, gin.H{"error": "Forbidden: member API key cannot switch workspaces"})
-			c.Abort()
-			return false
-		}
-	}
-
-	var tenant *types.Tenant
-	if tenantService != nil {
-		tenant, err = tenantService.GetTenantByID(ctx, key.TenantID)
-		if err != nil || tenant == nil {
-			logger.Warnf(ctx, "[auth] member API key tenant lookup failed: tenant=%d key_id=%d err=%v", key.TenantID, key.ID, err)
-			c.JSON(http.StatusUnauthorized, gin.H{"error": "Unauthorized: invalid workspace"})
-			c.Abort()
-			return false
-		}
-	}
-
-	if memberService != nil {
-		if _, ok := resolveTenantRole(ctx, memberService, user, key.TenantID, false, cfg); !ok {
-			logger.Warnf(ctx, "[auth] member API key owner %s has no active membership in workspace %d", user.ID, key.TenantID)
-			c.JSON(http.StatusForbidden, gin.H{"error": "Forbidden: not a member of the target workspace"})
-			c.Abort()
-			return false
-		}
-	}
-
-	applyAuthSession(c, authSession{
-		User:        user,
-		Principal:   types.Principal{Type: types.PrincipalMemberAPIKey, ID: fmt.Sprintf("%s:%d", user.ID, key.ID)},
-		TenantID:    key.TenantID,
-		Tenant:      tenant,
-		Role:        types.TenantRoleViewer,
-		SystemAdmin: false,
-		AuthSource:  types.AuthSourceMemberAPIKey,
-		MemberAPIKeyScope: &types.MemberAPIKeyScope{
-			KeyID:     key.ID,
-			Name:      key.Name,
-			UserID:    user.ID,
-			TenantID:  key.TenantID,
-			KeyPrefix: key.KeyPrefix,
+	_, session, ok := resolveMemberAPIKeySession(
+		c, rawKey, memberAPIKeyService, userService, tenantService, memberService, cfg,
+		memberAPIKeyAuthOptions{
+			logTag:          "auth",
+			validateTenantH: true,
+			missingTenantST: http.StatusUnauthorized,
 		},
-	})
+	)
+	if !ok {
+		return false
+	}
+	applyAuthSession(c, session)
 	return true
 }
 

@@ -145,24 +145,44 @@ func newSpaceRBACEnv(t *testing.T) *spaceRBACEnv {
 
 	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
 	require.NoError(t, err)
-	require.NoError(t, db.AutoMigrate(&types.User{}, &types.KnowledgeBase{}, &types.SpaceMember{}))
+	require.NoError(t, db.AutoMigrate(&types.User{}, &types.TenantMember{}, &types.KnowledgeBase{}, &types.SpaceMember{}))
 
 	users := map[string]*types.User{
-		"alice":   {ID: "alice", Username: "Alice", Email: "alice@mivo.test", TenantID: 1, IsActive: true},
-		"bob":     {ID: "bob", Username: "Bob", Email: "bob@mivo.test", TenantID: 1, IsActive: true},
-		"editor":  {ID: "editor", Username: "Ed", Email: "editor@mivo.test", TenantID: 1, IsActive: true},
-		"contrib": {ID: "contrib", Username: "Con", Email: "contrib@mivo.test", TenantID: 1, IsActive: true},
-		"viewer":  {ID: "viewer", Username: "Vic", Email: "viewer@mivo.test", TenantID: 1, IsActive: true},
-		"eve":     {ID: "eve", Username: "Eve", Email: "eve@mivo.test", TenantID: 1, IsActive: true},
+		"owner":          {ID: "owner", Username: "Owner", Email: "owner@mivo.test", TenantID: 1, IsActive: true},
+		"sysadmin":       {ID: "sysadmin", Username: "SysAdmin", Email: "sysadmin@mivo.test", TenantID: 1, IsActive: true, IsSystemAdmin: true, CanAccessAllTenants: true},
+		"alice":          {ID: "alice", Username: "Alice", Email: "alice@mivo.test", TenantID: 1, IsActive: true},
+		"bob":            {ID: "bob", Username: "Bob", Email: "bob@mivo.test", TenantID: 1, IsActive: true},
+		"editor":         {ID: "editor", Username: "Ed", Email: "editor@mivo.test", TenantID: 1, IsActive: true},
+		"contrib":        {ID: "contrib", Username: "Con", Email: "contrib@mivo.test", TenantID: 1, IsActive: true},
+		"viewer":         {ID: "viewer", Username: "Vic", Email: "viewer@mivo.test", TenantID: 1, IsActive: true},
+		"eve":            {ID: "eve", Username: "Eve", Email: "eve@mivo.test", TenantID: 1, IsActive: true},
+		"removed-member": {ID: "removed-member", Username: "Removed", Email: "removed-member@mivo.test", TenantID: 1, IsActive: true},
+		"foreign-user":   {ID: "foreign-user", Username: "Foreign", Email: "foreign@other-tenant.test", TenantID: 2, IsActive: true},
 	}
 	for _, u := range users {
 		require.NoError(t, db.Create(u).Error)
+	}
+	tenantMembers := []*types.TenantMember{
+		{TenantID: 1, UserID: "owner", Role: types.TenantRoleOwner, Status: types.TenantMemberStatusActive},
+		{TenantID: 1, UserID: "sysadmin", Role: types.TenantRoleViewer, Status: types.TenantMemberStatusActive},
+		{TenantID: 1, UserID: "alice", Role: types.TenantRoleContributor, Status: types.TenantMemberStatusActive},
+		{TenantID: 1, UserID: "bob", Role: types.TenantRoleContributor, Status: types.TenantMemberStatusActive},
+		{TenantID: 1, UserID: "editor", Role: types.TenantRoleContributor, Status: types.TenantMemberStatusActive},
+		{TenantID: 1, UserID: "contrib", Role: types.TenantRoleContributor, Status: types.TenantMemberStatusActive},
+		{TenantID: 1, UserID: "viewer", Role: types.TenantRoleViewer, Status: types.TenantMemberStatusActive},
+		{TenantID: 1, UserID: "eve", Role: types.TenantRoleViewer, Status: types.TenantMemberStatusActive},
+		{TenantID: 1, UserID: "removed-member", Role: types.TenantRoleViewer, Status: types.TenantMemberStatusSuspended},
+		{TenantID: 2, UserID: "foreign-user", Role: types.TenantRoleOwner, Status: types.TenantMemberStatusActive},
+	}
+	for _, tm := range tenantMembers {
+		require.NoError(t, db.Create(tm).Error)
 	}
 
 	kbRepo := apprepo.NewKnowledgeBaseRepository(db)
 	spaceMemberRepo := apprepo.NewSpaceMemberRepository(db)
 	userRepo := apprepo.NewUserRepository(db)
-	spaceSvc := service.NewSpaceMemberService(spaceMemberRepo, kbRepo, userRepo)
+	tenantMemberRepo := apprepo.NewTenantMemberRepository(db)
+	spaceSvc := service.NewSpaceMemberService(spaceMemberRepo, kbRepo, userRepo, tenantMemberRepo)
 
 	// Minimal KB service backed by real SQLite kbRepo + real spaceSvc.
 	kgRepo := apprepo.NewKnowledgeRepository(db)
@@ -198,6 +218,12 @@ func newSpaceRBACEnv(t *testing.T) *spaceRBACEnv {
 			UserID:   uid,
 			Role:     role,
 		})
+		if u := users[uid]; u != nil {
+			ctx = context.WithValue(ctx, types.UserContextKey, u)
+			if u.IsSystemAdmin {
+				ctx = context.WithValue(ctx, types.SystemAdminContextKey, true)
+			}
+		}
 		ctx = types.WithExecutionTenant(ctx, 1)
 		ctx = context.WithValue(ctx, types.TenantInfoContextKey, &types.Tenant{ID: 1, Name: "Mivo Corp"})
 		c.Request = c.Request.WithContext(ctx)
@@ -329,7 +355,8 @@ func TestDefaultSpacesProvisioningAndPersonalVaultIsolation(t *testing.T) {
 	aliceSecretDocID := docResp.Data.ID
 	require.Equal(t, "alice", docResp.Data.CreatorID)
 
-	// Bob (even with TenantRoleOwner!) lists Spaces -> gets Public Plaza + Bob's own Vault, NEVER Alice's Vault
+	// Bob (as workspace Owner) lists Spaces -> gets SpaceRoleSpaceAdmin on default
+	// Public Plaza (never orphaned) + Bob's own Vault, NEVER Alice's Vault.
 	recBob := env.do("bob", types.TenantRoleOwner, http.MethodGet, "/api/v1/knowledge-bases", nil)
 	require.Equal(t, http.StatusOK, recBob.Code, recBob.Body.String())
 	var bobList struct {
@@ -345,6 +372,26 @@ func TestDefaultSpacesProvisioningAndPersonalVaultIsolation(t *testing.T) {
 		require.NotEqual(t, aliceVaultID, s.ID, "Bob must never see Alice's Personal Vault")
 		if s.SpaceType == types.SpaceTypePublicPlaza {
 			require.Equal(t, plazaID, s.ID, "Bob must share the same Public Plaza")
+			require.Equal(t, types.SpaceRoleSpaceAdmin, s.MyRole)
+		}
+	}
+
+	// Regular Member Eve lists Spaces -> gets Contributor on shared Public Plaza + Eve's own Vault, NEVER Alice's Vault.
+	recEve := env.do("eve", types.TenantRoleContributor, http.MethodGet, "/api/v1/knowledge-bases", nil)
+	require.Equal(t, http.StatusOK, recEve.Code, recEve.Body.String())
+	var eveList struct {
+		Data []struct {
+			ID        string          `json:"id"`
+			SpaceType types.SpaceType `json:"space_type"`
+			MyRole    types.SpaceRole `json:"my_role"`
+		} `json:"data"`
+	}
+	require.NoError(t, json.Unmarshal(recEve.Body.Bytes(), &eveList))
+	require.Len(t, eveList.Data, 2)
+	for _, s := range eveList.Data {
+		require.NotEqual(t, aliceVaultID, s.ID, "Eve must never see Alice's Personal Vault")
+		if s.SpaceType == types.SpaceTypePublicPlaza {
+			require.Equal(t, plazaID, s.ID, "Eve must share the same Public Plaza")
 			require.Equal(t, types.SpaceRoleContributor, s.MyRole)
 		}
 	}
@@ -524,6 +571,8 @@ func TestPublicPlazaAutomaticContributorOwnershipGuard(t *testing.T) {
 	// Trigger default Space provisioning for Alice and Bob via list.
 	rec := env.do("alice", types.TenantRoleViewer, http.MethodGet, "/api/v1/knowledge-bases", nil)
 	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	bobListRec := env.do("bob", types.TenantRoleViewer, http.MethodGet, "/api/v1/knowledge-bases", nil)
+	require.Equal(t, http.StatusOK, bobListRec.Code, bobListRec.Body.String())
 
 	var listResp struct {
 		Data []struct {
@@ -581,4 +630,199 @@ func TestPublicPlazaAutomaticContributorOwnershipGuard(t *testing.T) {
 	// Bob (Contributor in Public Plaza) cannot change Public Plaza settings or manage members -> 403.
 	require.Equal(t, http.StatusForbidden, env.do("bob", types.TenantRoleOwner, http.MethodPut, "/api/v1/knowledge-bases/"+plazaID, map[string]any{"name": "Renamed Plaza"}).Code)
 	require.Equal(t, http.StatusForbidden, env.do("bob", types.TenantRoleOwner, http.MethodPost, "/api/v1/knowledge-bases/"+plazaID+"/members", map[string]any{"user_id": "eve", "role": types.SpaceRoleSpaceAdmin}).Code)
+}
+
+func TestDefaultPublicPlazaWorkspaceOwnerAndSystemAdminNotOrphaned(t *testing.T) {
+	t.Setenv("TMPDIR", t.TempDir())
+	env := newSpaceRBACEnv(t)
+
+	// 1. Regular Member (bob) triggers initial default Public Plaza creation first (CreatorID == "").
+	//    Bob must be enrolled strictly as Contributor.
+	bobList := env.do("bob", types.TenantRoleContributor, http.MethodGet, "/api/v1/knowledge-bases", nil)
+	require.Equal(t, http.StatusOK, bobList.Code, bobList.Body.String())
+	var bobSpaces struct {
+		Data []struct {
+			ID        string          `json:"id"`
+			SpaceType types.SpaceType `json:"space_type"`
+			MyRole    types.SpaceRole `json:"my_role"`
+		} `json:"data"`
+	}
+	require.NoError(t, json.Unmarshal(bobList.Body.Bytes(), &bobSpaces))
+	var plazaID, bobVaultID string
+	for _, s := range bobSpaces.Data {
+		switch s.SpaceType {
+		case types.SpaceTypePublicPlaza:
+			plazaID = s.ID
+			require.Equal(t, types.SpaceRoleContributor, s.MyRole)
+		case types.SpaceTypePersonalVault:
+			bobVaultID = s.ID
+		}
+	}
+	require.NotEmpty(t, plazaID)
+	require.NotEmpty(t, bobVaultID)
+
+	// Bob also creates an unjoined Department/Project Space (owner is NOT a member).
+	createDept := env.do("bob", types.TenantRoleContributor, http.MethodPost, "/api/v1/knowledge-bases", map[string]any{
+		"name":       "Bob Secret Project",
+		"space_type": types.SpaceTypeDepartmentProject,
+	})
+	require.Equal(t, http.StatusCreated, createDept.Code, createDept.Body.String())
+	var deptResp struct {
+		Data struct {
+			ID string `json:"id"`
+		} `json:"data"`
+	}
+	require.NoError(t, json.Unmarshal(createDept.Body.Bytes(), &deptResp))
+	deptID := deptResp.Data.ID
+
+	// Regular Member (bob) gets 403 on Space Admin settings & member management on Public Plaza.
+	require.Equal(t, http.StatusForbidden, env.do("bob", types.TenantRoleContributor, http.MethodPatch, "/api/v1/knowledge-bases/"+plazaID, map[string]any{
+		"external_api_enabled": true,
+	}).Code)
+	require.Equal(t, http.StatusForbidden, env.do("bob", types.TenantRoleContributor, http.MethodPut, "/api/v1/knowledge-bases/"+plazaID, map[string]any{
+		"name":                "Public Plaza",
+		"auto_tag_enabled":    true,
+		"index_schedule_mode": "cron",
+		"index_cron_expr":     "0 2 * * *",
+	}).Code)
+	require.Equal(t, http.StatusForbidden, env.do("bob", types.TenantRoleContributor, http.MethodPost, "/api/v1/knowledge-bases/"+plazaID+"/members", map[string]any{
+		"user_id": "eve",
+		"role":    types.SpaceRoleEditor,
+	}).Code)
+
+	// 2. Workspace Owner ("owner") lists Spaces -> automatically enrolled as SpaceRoleSpaceAdmin on default Public Plaza!
+	ownerList := env.do("owner", types.TenantRoleOwner, http.MethodGet, "/api/v1/knowledge-bases", nil)
+	require.Equal(t, http.StatusOK, ownerList.Code, ownerList.Body.String())
+	var ownerSpaces struct {
+		Data []struct {
+			ID        string          `json:"id"`
+			SpaceType types.SpaceType `json:"space_type"`
+			MyRole    types.SpaceRole `json:"my_role"`
+		} `json:"data"`
+	}
+	require.NoError(t, json.Unmarshal(ownerList.Body.Bytes(), &ownerSpaces))
+	var ownerPlazaRole types.SpaceRole
+	for _, s := range ownerSpaces.Data {
+		if s.ID == plazaID {
+			ownerPlazaRole = s.MyRole
+		}
+		require.NotEqual(t, bobVaultID, s.ID, "workspace owner must never see Bob's Personal Vault")
+		require.NotEqual(t, deptID, s.ID, "workspace owner must never see unjoined Department/Project Space")
+	}
+	require.Equal(t, types.SpaceRoleSpaceAdmin, ownerPlazaRole, "workspace owner must hold space_admin on default Public Plaza")
+
+	// Workspace Owner can toggle External API Exposure, AI Auto-Tagging, Cron scheduling, and Space Member Roles on default Public Plaza!
+	recExt := env.do("owner", types.TenantRoleOwner, http.MethodPatch, "/api/v1/knowledge-bases/"+plazaID, map[string]any{
+		"external_api_enabled": true,
+	})
+	require.Equal(t, http.StatusOK, recExt.Code, recExt.Body.String())
+
+	recSettings := env.do("owner", types.TenantRoleOwner, http.MethodPut, "/api/v1/knowledge-bases/"+plazaID, map[string]any{
+		"name":                 "Public Plaza",
+		"description":          "Company-wide knowledge",
+		"external_api_enabled": true,
+		"auto_tag_enabled":     true,
+		"index_schedule_mode":  "cron",
+		"index_cron_expr":      "0 2 * * *",
+	})
+	require.Equal(t, http.StatusOK, recSettings.Code, recSettings.Body.String())
+
+	recMember := env.do("owner", types.TenantRoleOwner, http.MethodPost, "/api/v1/knowledge-bases/"+plazaID+"/members", map[string]any{
+		"user_id": "eve",
+		"role":    types.SpaceRoleEditor,
+	})
+	require.Equal(t, http.StatusOK, recMember.Code, recMember.Body.String())
+
+	// Workspace Owner STILL gets 403 on Bob's Personal Vault and unjoined Department/Project Space!
+	require.Equal(t, http.StatusForbidden, env.do("owner", types.TenantRoleOwner, http.MethodGet, "/api/v1/knowledge-bases/"+bobVaultID, nil).Code)
+	require.Equal(t, http.StatusForbidden, env.do("owner", types.TenantRoleOwner, http.MethodGet, "/api/v1/knowledge-bases/"+deptID, nil).Code)
+
+	// 3. System Admin ("sysadmin" with CanAccessAllTenants=true) also holds SpaceRoleSpaceAdmin on default Public Plaza
+	//    while remaining strictly blocked from Bob's Personal Vault and unjoined Department/Project Space.
+	sysList := env.do("sysadmin", types.TenantRoleViewer, http.MethodGet, "/api/v1/knowledge-bases", nil)
+	require.Equal(t, http.StatusOK, sysList.Code, sysList.Body.String())
+	var sysSpaces struct {
+		Data []struct {
+			ID     string          `json:"id"`
+			MyRole types.SpaceRole `json:"my_role"`
+		} `json:"data"`
+	}
+	require.NoError(t, json.Unmarshal(sysList.Body.Bytes(), &sysSpaces))
+	var sysPlazaRole types.SpaceRole
+	for _, s := range sysSpaces.Data {
+		if s.ID == plazaID {
+			sysPlazaRole = s.MyRole
+		}
+	}
+	require.Equal(t, types.SpaceRoleSpaceAdmin, sysPlazaRole, "System Admin must hold space_admin on default Public Plaza")
+	require.Equal(t, http.StatusOK, env.do("sysadmin", types.TenantRoleViewer, http.MethodPatch, "/api/v1/knowledge-bases/"+plazaID, map[string]any{
+		"external_api_enabled": false,
+	}).Code)
+	require.Equal(t, http.StatusForbidden, env.do("sysadmin", types.TenantRoleViewer, http.MethodGet, "/api/v1/knowledge-bases/"+bobVaultID, nil).Code)
+	require.Equal(t, http.StatusForbidden, env.do("sysadmin", types.TenantRoleViewer, http.MethodGet, "/api/v1/knowledge-bases/"+deptID, nil).Code)
+}
+
+func TestSpaceMemberUpsertRejectsForeignTenantUsersUniformly(t *testing.T) {
+	env := newSpaceRBACEnv(t)
+
+	// Alice creates a Department/Project Space in tenant 1.
+	createRec := env.do("alice", types.TenantRoleContributor, http.MethodPost, "/api/v1/knowledge-bases", map[string]any{
+		"name":       "Tenant 1 Engineering",
+		"space_type": types.SpaceTypeDepartmentProject,
+	})
+	require.Equal(t, http.StatusCreated, createRec.Code, createRec.Body.String())
+	var created struct {
+		Data struct {
+			ID string `json:"id"`
+		} `json:"data"`
+	}
+	require.NoError(t, json.Unmarshal(createRec.Body.Bytes(), &created))
+	deptID := created.Data.ID
+
+	// Attempting to add a foreign-tenant user by user_id or email must return 404
+	// with the EXACT same error payload as a nonexistent user (preventing enumeration)
+	// and must insert ZERO rows in space_members.
+	foreignByID := env.do("alice", types.TenantRoleContributor, http.MethodPost, "/api/v1/knowledge-bases/"+deptID+"/members", map[string]any{
+		"user_id": "foreign-user",
+		"role":    types.SpaceRoleViewer,
+	})
+	missingByID := env.do("alice", types.TenantRoleContributor, http.MethodPost, "/api/v1/knowledge-bases/"+deptID+"/members", map[string]any{
+		"user_id": "does-not-exist",
+		"role":    types.SpaceRoleViewer,
+	})
+	require.Equal(t, http.StatusNotFound, foreignByID.Code, foreignByID.Body.String())
+	require.Equal(t, http.StatusNotFound, missingByID.Code, missingByID.Body.String())
+	require.JSONEq(t, missingByID.Body.String(), foreignByID.Body.String(), "foreign user_id response must match missing user response")
+
+	foreignByEmail := env.do("alice", types.TenantRoleContributor, http.MethodPost, "/api/v1/knowledge-bases/"+deptID+"/members", map[string]any{
+		"email": "foreign@other-tenant.test",
+		"role":  types.SpaceRoleViewer,
+	})
+	missingByEmail := env.do("alice", types.TenantRoleContributor, http.MethodPost, "/api/v1/knowledge-bases/"+deptID+"/members", map[string]any{
+		"email": "ghost@mivo.test",
+		"role":  types.SpaceRoleViewer,
+	})
+	require.Equal(t, http.StatusNotFound, foreignByEmail.Code, foreignByEmail.Body.String())
+	require.Equal(t, http.StatusNotFound, missingByEmail.Code, missingByEmail.Body.String())
+	require.JSONEq(t, missingByEmail.Body.String(), foreignByEmail.Body.String(), "foreign email response must match missing email response")
+
+	// Inactive/removed workspace member in tenant 1 is also rejected uniformly with 404.
+	inactiveByEmail := env.do("alice", types.TenantRoleContributor, http.MethodPost, "/api/v1/knowledge-bases/"+deptID+"/members", map[string]any{
+		"email": "removed-member@mivo.test",
+		"role":  types.SpaceRoleViewer,
+	})
+	require.Equal(t, http.StatusNotFound, inactiveByEmail.Code, inactiveByEmail.Body.String())
+	require.JSONEq(t, missingByEmail.Body.String(), inactiveByEmail.Body.String())
+
+	// Confirm foreign-user was NOT inserted into space_members.
+	_, found, err := env.spaceSvc.GetMemberRole(context.Background(), deptID, "foreign-user")
+	require.NoError(t, err)
+	require.False(t, found, "foreign-tenant user must not exist in space_members")
+
+	// Positive control: active same-tenant member succeeds.
+	okRec := env.do("alice", types.TenantRoleContributor, http.MethodPost, "/api/v1/knowledge-bases/"+deptID+"/members", map[string]any{
+		"email": "bob@mivo.test",
+		"role":  types.SpaceRoleEditor,
+	})
+	require.Equal(t, http.StatusOK, okRec.Code, okRec.Body.String())
 }
