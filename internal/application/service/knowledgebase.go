@@ -162,6 +162,9 @@ func (s *knowledgeBaseService) CreateKnowledgeBase(ctx context.Context,
 	} else if !kb.SpaceType.IsValid() {
 		return nil, apperrors.NewBadRequestError("invalid space_type: must be public_plaza, department_project, or personal_vault")
 	}
+	if kb.SpaceType == types.SpaceTypePersonalVault && kb.ExternalAPIEnabled {
+		return nil, apperrors.NewBadRequestError("Personal Vault cannot enable External API Exposure")
+	}
 	kb.EnsureDefaults()
 	applyTenantDefaultStorageProvider(ctx, kb)
 	if err := s.applyAndValidateStorageBackend(ctx, kb); err != nil {
@@ -399,9 +402,10 @@ func (s *knowledgeBaseService) ListKnowledgeBases(ctx context.Context) ([]*types
 	tenantID := types.MustTenantIDFromContext(ctx)
 	userID, hasUser := types.UserIDFromContext(ctx)
 	_, isAPIKey := types.TenantAPIKeyScopeFromContext(ctx)
+	isMemberAPIKey := types.IsMemberAPIKeyContext(ctx)
 	isHumanCaller := hasUser && userID != "" && !types.IsSyntheticUserID(userID) && !isAPIKey
 
-	if isHumanCaller && s.spaceMemberService != nil {
+	if isHumanCaller && !isMemberAPIKey && s.spaceMemberService != nil {
 		if err := s.spaceMemberService.EnsureMemberDefaultSpaces(ctx, userID, tenantID); err != nil {
 			logger.Warnf(ctx, "Failed to ensure default spaces during list for user %s tenant %d: %v",
 				userID, tenantID, err)
@@ -484,6 +488,18 @@ func (s *knowledgeBaseService) ListKnowledgeBases(ctx context.Context) ([]*types
 			}
 		}
 		kbs = visible
+	}
+
+	if isMemberAPIKey {
+		// ADR-0005: Member API Keys strictly see
+		// Member readable Spaces ∩ external_api_enabled = true ∩ NOT personal_vault.
+		exposed := make([]*types.KnowledgeBase, 0, len(kbs))
+		for _, kb := range kbs {
+			if kb != nil && kb.ExternalAPIEnabled && kb.SpaceType != types.SpaceTypePersonalVault {
+				exposed = append(exposed, kb)
+			}
+		}
+		kbs = exposed
 	}
 
 	// Query knowledge count and chunk count for each knowledge base
@@ -814,6 +830,15 @@ func (s *knowledgeBaseService) UpdateKnowledgeBase(ctx context.Context,
 			}
 			kb.QuestionGenerationConfig = &next
 			changedFields = append(changedFields, "question_generation_config")
+		}
+		if config.ExternalAPIEnabled != nil {
+			if *config.ExternalAPIEnabled && kb.SpaceType == types.SpaceTypePersonalVault {
+				return nil, apperrors.NewBadRequestError("Personal Vault cannot enable External API Exposure")
+			}
+			if kb.ExternalAPIEnabled != *config.ExternalAPIEnabled {
+				changedFields = append(changedFields, "external_api_enabled")
+			}
+			kb.ExternalAPIEnabled = *config.ExternalAPIEnabled
 		}
 	}
 	// Apply multimodal (vision) config only when the caller provided it,
@@ -1660,6 +1685,7 @@ func (s *knowledgeBaseService) DuplicateKnowledgeBase(
 	targetKB.DeletedAt.Valid = false
 	targetKB.DeletedAt.Time = time.Time{}
 	targetKB.IsTemporary = false
+	targetKB.ExternalAPIEnabled = false
 	targetKB.IsPinned = false
 	targetKB.PinnedAt = nil
 	targetKB.KnowledgeCount = 0

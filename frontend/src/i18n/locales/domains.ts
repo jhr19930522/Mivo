@@ -117,6 +117,7 @@ export const DOMAIN_BY_NAMESPACE: Readonly<Record<string, LocaleDomain>> = {
   credentialVault: 'settings',
   credential: 'settings',
   envVarSettings: 'settings',
+  memberApiKeys: 'settings',
   defaultSettings: 'settings',
   memoryWorkspaceSettings: 'settings',
   chatHistorySettings: 'settings',

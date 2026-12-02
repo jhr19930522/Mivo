@@ -998,7 +998,7 @@ func (h *Handler) SearchKnowledge(c *gin.Context) {
 	tagScopes := mergeTagScopesFromRequestIDs(mentionScopes, requestTagIDs, secutils.SanitizeForLogArray(knowledgeBaseIDs))
 
 	knowledgeIDs := request.KnowledgeIDs
-	if h.spaceMemberService != nil && h.knowledgebaseService != nil {
+	if (h.spaceMemberService != nil || types.IsMemberAPIKeyContext(ctx)) && h.knowledgebaseService != nil {
 		if _, isAPIKey := types.TenantAPIKeyScopeFromContext(ctx); !isAPIKey {
 			readableIDs, readableSet, listErr := h.resolveReadableSpaceIDs(ctx)
 			if listErr != nil {
@@ -1007,7 +1007,8 @@ func (h *Handler) SearchKnowledge(c *gin.Context) {
 				return
 			}
 			// If caller passed no scope at all, default cross-Space hybrid search
-			// to all Spaces readable by the authenticated Member.
+			// to all Spaces readable by the authenticated Member (and exposed when
+			// authenticated via a Member API Key).
 			if len(knowledgeBaseIDs) == 0 && len(knowledgeIDs) == 0 && len(tagScopes) == 0 {
 				knowledgeBaseIDs = readableIDs
 			} else {
@@ -1029,14 +1030,18 @@ func (h *Handler) SearchKnowledge(c *gin.Context) {
 					}
 					tagScopes = filteredTags
 				}
-				if len(knowledgeIDs) > 0 && h.knowledgeService != nil {
-					filteredDocs := make([]string, 0, len(knowledgeIDs))
-					for _, docID := range knowledgeIDs {
-						if doc, docErr := h.knowledgeService.GetKnowledgeByIDOnly(ctx, docID); docErr == nil && doc != nil && readableSet[doc.KnowledgeBaseID] {
-							filteredDocs = append(filteredDocs, docID)
+				if len(knowledgeIDs) > 0 {
+					if h.knowledgeService != nil {
+						filteredDocs := make([]string, 0, len(knowledgeIDs))
+						for _, docID := range knowledgeIDs {
+							if doc, docErr := h.knowledgeService.GetKnowledgeByIDOnly(ctx, docID); docErr == nil && doc != nil && readableSet[doc.KnowledgeBaseID] {
+								filteredDocs = append(filteredDocs, docID)
+							}
 						}
+						knowledgeIDs = filteredDocs
+					} else if types.IsMemberAPIKeyContext(ctx) {
+						knowledgeIDs = nil
 					}
-					knowledgeIDs = filteredDocs
 				}
 			}
 			if len(knowledgeBaseIDs) == 0 && len(knowledgeIDs) == 0 && len(tagScopes) == 0 {
@@ -1133,6 +1138,9 @@ func (h *Handler) resolveReadableSpaceIDs(ctx context.Context) ([]string, map[st
 						continue
 					}
 					if info.KnowledgeBase.SpaceType == types.SpaceTypePersonalVault || set[info.KnowledgeBase.ID] {
+						continue
+					}
+					if types.IsMemberAPIKeyContext(ctx) && !info.KnowledgeBase.ExternalAPIEnabled {
 						continue
 					}
 					set[info.KnowledgeBase.ID] = true

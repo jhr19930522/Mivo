@@ -1364,5 +1364,48 @@ export default {
       title: '기본 실행 권한 승인',
       description: '에이전트가 파일을 삭제하거나 작업 영역 밖에 쓸 때, 매번 물어볼지 모델이 대신 승인할지를 정합니다. 새 대화는 여기서 시작하고, 현재 대화는 입력창 왼쪽에서 바꿀 수 있습니다.'
     }
+  },
+  memberApiKeys: {
+    navLabel: '내 API 키',
+    title: '개인 API 키',
+    description: '외부 REST 검색 및 MCP 에이전트용 읽기 전용 개인 API 키를 발급합니다. 접근 범위는 읽기 권한이 있고 외부 API 노출이 켜진 스페이스로 실시간 제한되며 개인 보관함은 항상 제외됩니다.',
+    create: 'API 키 생성',
+    loading: 'API 키를 불러오는 중…',
+    loadFailed: 'API 키를 불러오지 못했습니다',
+    empty: '생성된 개인 API 키가 아직 없습니다',
+    name: '이름',
+    namePlaceholder: '예: Antigravity 에이전트, Codex CLI',
+    nameRequired: 'API 키 이름을 입력해 주세요',
+    prefix: '키 접두사',
+    status: '상태',
+    statusLabels: {
+      active: '활성',
+      expired: '만료됨',
+      revoked: '폐기됨'
+    },
+    lastUsed: '최근 사용',
+    neverUsed: '사용 기록 없음',
+    expiresAt: '만료 일시',
+    expiration: '만료 기간',
+    neverExpires: '만료 없음',
+    expiryOptions: {
+      never: '만료 없음',
+      days30: '30일',
+      days90: '90일',
+      days365: '1년'
+    },
+    createdAt: '생성 일시',
+    actions: '작업',
+    revoke: '폐기',
+    revokeConfirm: '"{name}" 키를 폐기하시겠습니까? 이 키를 사용하는 외부 도구는 즉시 접근이 차단됩니다.',
+    revokeSuccess: 'API 키가 폐기되었습니다',
+    revokeFailed: 'API 키 폐기에 실패했습니다',
+    createSuccess: 'API 키가 생성되었습니다',
+    createFailed: 'API 키 생성에 실패했습니다',
+    tokenCreatedTitle: 'API 키가 생성되었습니다 — 지금 복사하세요',
+    tokenShownOnceWarning: '보안을 위해 전체 키는 단 한 번만 표시됩니다. 이 알림을 닫기 전에 안전한 곳에 보관하세요.',
+    copySuccess: 'API 키가 클립보드에 복사되었습니다',
+    copyFailed: 'API 키 복사에 실패했습니다',
+    scopeHint: '이 키는 실시간 스페이스 읽기 권한을 따르며 외부 API 노출이 켜진 스페이스에만 적용되고 개인 보관함은 영구적으로 제외됩니다.'
   }
 }

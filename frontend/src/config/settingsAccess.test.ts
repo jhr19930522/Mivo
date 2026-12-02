@@ -37,3 +37,8 @@ test('system administration settings stay explicitly system-admin-only', () => {
     ['system-global', 'model-catalog', 'runtime-queues', 'platform-api-keys', 'system-audit-log'],
   )
 })
+
+test('personal Member API Keys are accessible to every authenticated Member (viewer+)', () => {
+  assert.equal(SETTINGS_SECTION_MIN_ROLE['member-api-keys'], 'viewer')
+  assert.equal(SYSTEM_ADMIN_SETTINGS_SECTIONS.has('member-api-keys'), false)
+})

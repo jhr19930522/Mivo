@@ -126,11 +126,23 @@ func ResolveKB(ctx context.Context, request KBRequest, kb *types.KnowledgeBase, 
 	}
 
 	_, isAPIKey := types.TenantAPIKeyScopeFromContext(ctx)
+	isMemberAPIKey := types.IsMemberAPIKeyContext(ctx)
+
+	// Member API Keys (ADR-0005) are strictly read-only and restricted to
+	// non-Personal-Vault Spaces with External API Exposure explicitly enabled.
+	if isMemberAPIKey {
+		if required != types.OrgRoleViewer {
+			return nil, ErrForbidden
+		}
+		if kb.SpaceType == types.SpaceTypePersonalVault || !kb.ExternalAPIEnabled {
+			return nil, ErrForbidden
+		}
+	}
 
 	// Personal Vault is strictly owned by a single Member and unreadable by
 	// anyone else (even within the same tenant or via API keys/shares).
 	if kb.SpaceType == types.SpaceTypePersonalVault {
-		if isAPIKey {
+		if isAPIKey || isMemberAPIKey {
 			return nil, ErrForbidden
 		}
 		if kb.CreatorID != "" && request.Caller.UserID != "" && kb.CreatorID == request.Caller.UserID &&
@@ -138,6 +150,13 @@ func ResolveKB(ctx context.Context, request KBRequest, kb *types.KnowledgeBase, 
 			return grant(types.OrgRoleAdmin, types.SpaceRoleSpaceAdmin)
 		}
 		return nil, ErrForbidden
+	}
+
+	grantForCaller := func(permission types.OrgMemberRole, spaceRole types.SpaceRole) (*KBAccess, error) {
+		if isMemberAPIKey {
+			return grant(types.OrgRoleViewer, types.SpaceRoleViewer)
+		}
+		return grant(permission, spaceRole)
 	}
 
 	if kb.TenantID == request.Caller.TenantID {
@@ -166,7 +185,7 @@ func ResolveKB(ctx context.Context, request KBRequest, kb *types.KnowledgeBase, 
 			if !perm.HasPermission(required) {
 				return nil, ErrForbidden
 			}
-			return grant(perm, role)
+			return grantForCaller(perm, role)
 		}
 
 		// Department/Project Space (or legacy empty SpaceType): when SpaceRoles
@@ -187,16 +206,16 @@ func ResolveKB(ctx context.Context, request KBRequest, kb *types.KnowledgeBase, 
 			if !perm.HasPermission(required) {
 				return nil, ErrForbidden
 			}
-			return grant(perm, role)
+			return grantForCaller(perm, role)
 		}
 
-		return grant(types.OrgRoleAdmin, types.SpaceRoleSpaceAdmin)
+		return grantForCaller(types.OrgRoleAdmin, types.SpaceRoleSpaceAdmin)
 	}
 	if shares != nil {
 		permissions := NewKBSharePermissions(ctx, shares, request.Caller.TenantID, request.Caller.Role)
 		permission, shared, err := permissions.Permission(kb.ID)
 		if err == nil && shared && permission.HasPermission(required) {
-			return grant(permission, spaceRoleFromOrgRole(permission))
+			return grantForCaller(permission, spaceRoleFromOrgRole(permission))
 		}
 	}
 	if required != types.OrgRoleViewer || agents == nil {

@@ -226,6 +226,23 @@ func RegisterMyCredentialVaultRoutes(r *gin.RouterGroup, h *handler.CredentialVa
 	}
 }
 
+// RegisterMemberAPIKeyRoutes wires Mivo's personal Member API Key management
+// endpoints under /api/v1/me/api-keys (ADR-0005). Every authenticated Member
+// (Viewer+) may create, list metadata for, and revoke their own personal API
+// Keys. Routes stay unregistered on APIKeyRouteAuthorizer so API keys themselves
+// cannot mint or revoke keys (default-deny).
+func RegisterMemberAPIKeyRoutes(r *gin.RouterGroup, h *handler.MemberAPIKeyHandler, g *rbacGuards) {
+	if h == nil {
+		return
+	}
+	me := r.Group("/me/api-keys", g.Viewer())
+	{
+		me.GET("", h.ListMyAPIKeys)
+		me.POST("", h.CreateMyAPIKey)
+		me.DELETE("/:id", h.RevokeMyAPIKey)
+	}
+}
+
 // RegisterAuthRoutes registers authentication routes
 func RegisterAuthRoutes(r *gin.RouterGroup, handler *handler.AuthHandler, g *rbacGuards) {
 	r.POST("/auth/register", handler.Register)

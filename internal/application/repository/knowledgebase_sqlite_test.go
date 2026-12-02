@@ -25,6 +25,7 @@ CREATE TABLE IF NOT EXISTS knowledge_bases (
     tenant_id INTEGER NOT NULL,
     type VARCHAR(32) NOT NULL DEFAULT 'document',
     space_type VARCHAR(32) NOT NULL DEFAULT 'department_project',
+    external_api_enabled BOOLEAN NOT NULL DEFAULT 0,
     chunking_config TEXT NOT NULL DEFAULT '{}',
     image_processing_config TEXT NOT NULL DEFAULT '{}',
     embedding_model_id VARCHAR(64) NOT NULL,
@@ -222,6 +223,23 @@ func TestKnowledgeBase_VectorStoreID_Roundtrip_Value(t *testing.T) {
 	reloaded := reloadKB(t, db, original.ID)
 	require.NotNil(t, reloaded.VectorStoreID)
 	assert.Equal(t, "store-uuid-42", *reloaded.VectorStoreID)
+}
+
+func TestKnowledgeBase_ExternalAPIEnabled_DefaultFalseAndRoundtrip(t *testing.T) {
+	db := setupKBTestDB(t)
+
+	original := makeKB(nil)
+	original.SpaceType = types.SpaceTypeDepartmentProject
+	require.NoError(t, db.Create(original).Error)
+
+	reloaded := reloadKB(t, db, original.ID)
+	assert.False(t, reloaded.ExternalAPIEnabled, "ExternalAPIEnabled must default to false")
+
+	reloaded.ExternalAPIEnabled = true
+	require.NoError(t, db.Save(&reloaded).Error)
+
+	after := reloadKB(t, db, original.ID)
+	assert.True(t, after.ExternalAPIEnabled, "ExternalAPIEnabled must persist when toggled on")
 }
 
 // TestCountByVectorStoreID covers the binding-count helper used by the

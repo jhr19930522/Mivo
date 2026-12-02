@@ -2428,7 +2428,21 @@ func (h *KnowledgeHandler) GetKnowledgeBatch(c *gin.Context) {
 	if apiKeySet := tenantAPIKeyAllowedKBSet(ctx); apiKeySet != nil {
 		allowedKBSet = intersectKBAllowSet(allowedKBSet, apiKeySet)
 	}
-	if h.spaceMemberService != nil && scopeKBID == "" && agentScope == nil && h.kbService != nil {
+	if types.IsMemberAPIKeyContext(ctx) && h.kbService != nil {
+		readableKBs, listErr := h.kbService.ListKnowledgeBases(ctx)
+		if listErr != nil {
+			logger.ErrorWithFields(ctx, listErr, nil)
+			_ = c.Error(errors.NewInternalServerError("Failed to resolve authorized spaces").WithDetails(listErr.Error()))
+			return
+		}
+		readableSet := make(map[string]bool, len(readableKBs))
+		for _, kb := range readableKBs {
+			if kb != nil && kb.ExternalAPIEnabled && kb.SpaceType != types.SpaceTypePersonalVault {
+				readableSet[kb.ID] = true
+			}
+		}
+		allowedKBSet = intersectKBAllowSet(allowedKBSet, readableSet)
+	} else if h.spaceMemberService != nil && scopeKBID == "" && agentScope == nil && h.kbService != nil {
 		if _, isAPIKey := types.TenantAPIKeyScopeFromContext(ctx); !isAPIKey {
 			if readableKBs, listErr := h.kbService.ListKnowledgeBases(ctx); listErr == nil {
 				readableSet := make(map[string]bool, len(readableKBs))
@@ -3182,6 +3196,19 @@ func (h *KnowledgeHandler) SearchKnowledge(c *gin.Context) {
 			}
 		}
 		scopes = filterKnowledgeSearchScopesForAPIKey(ctx, scopes)
+		if types.IsMemberAPIKeyContext(ctx) {
+			exposedScopes, expErr := h.resolveReadableSearchScopes(ctx, nil)
+			if expErr != nil {
+				logger.ErrorWithFields(ctx, expErr, nil)
+				c.Error(errors.NewInternalServerError("Failed to resolve authorized spaces").WithDetails(expErr.Error()))
+				return
+			}
+			allowedIDs := make(map[string]bool, len(exposedScopes))
+			for _, sc := range exposedScopes {
+				allowedIDs[sc.KBID] = true
+			}
+			scopes = filterScopesByRequestedSet(scopes, allowedIDs)
+		}
 		if len(scopes) == 0 {
 			c.JSON(http.StatusOK, gin.H{
 				"success":  true,
@@ -3231,7 +3258,7 @@ func (h *KnowledgeHandler) SearchKnowledge(c *gin.Context) {
 		return
 	}
 
-	if h.spaceMemberService != nil && h.kbService != nil {
+	if (h.spaceMemberService != nil || types.IsMemberAPIKeyContext(ctx)) && h.kbService != nil {
 		if _, isAPIKey := types.TenantAPIKeyScopeFromContext(ctx); !isAPIKey {
 			readableKBs, listErr := h.kbService.ListKnowledgeBases(ctx)
 			if listErr != nil {
@@ -3429,6 +3456,9 @@ func (h *KnowledgeHandler) resolveReadableSearchScopes(
 						continue
 					}
 					if info.KnowledgeBase.SpaceType == types.SpaceTypePersonalVault {
+						continue
+					}
+					if types.IsMemberAPIKeyContext(ctx) && !info.KnowledgeBase.ExternalAPIEnabled {
 						continue
 					}
 					if requestedKBSet != nil && !requestedKBSet[info.KnowledgeBase.ID] {

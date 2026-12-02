@@ -182,6 +182,13 @@
               />
             </div>
 
+            <!-- Space External API Exposure switch (ADR-0005) -->
+            <SpaceExternalApiSettings
+              v-model="formData.externalApiEnabled"
+              :space-type="formData.spaceType"
+              :can-manage="editorMode === 'create' || canManageSpaceMembers"
+            />
+
             <!-- AI 生成的知识库描述（仅编辑模式、文档型知识库） -->
             <div v-if="editorMode === 'edit' && !isFAQ" class="form-item">
               <label class="form-label">{{ $t('knowledgeEditor.basic.profile.title') }}</label>
@@ -696,6 +703,7 @@ import ModelSelector from '@/components/ModelSelector.vue'
 import GraphSettings from './settings/GraphSettings.vue'
 import KBShareSettings from './settings/KBShareSettings.vue'
 import SpaceMembersSettings from './settings/SpaceMembersSettings.vue'
+import SpaceExternalApiSettings from './settings/SpaceExternalApiSettings.vue'
 import DataSourceSettings from './settings/DataSourceSettings.vue'
 import KnowledgeBaseActivitySettings from './settings/KnowledgeBaseActivitySettings.vue'
 import ImagePipelineSettings from './ImagePipelineSettings.vue'
@@ -991,6 +999,7 @@ const initFormData = (type: 'document' | 'faq' = 'document') => {
   return {
     type,
     spaceType: 'department_project' as SpaceType,
+    externalApiEnabled: false,
     name: '',
     description: '',
     faqConfig: {
@@ -1158,6 +1167,7 @@ const loadKBData = async (
     formData.value = {
       type: kbType,
       spaceType: normalizeSpaceType((kb as any).space_type),
+      externalApiEnabled: Boolean((kb as any).external_api_enabled),
       name: kb.name || '',
       description: kb.description || '',
       faqConfig: {
@@ -1593,6 +1603,7 @@ const buildSubmitData = () => {
     description: formData.value.description,
     type: formData.value.type,
     space_type: formData.value.spaceType || 'department_project',
+    external_api_enabled: formData.value.spaceType === 'personal_vault' ? false : Boolean(formData.value.externalApiEnabled),
     chunking_config: {
       chunk_size: formData.value.chunkingConfig.chunkSize,
       chunk_overlap: formData.value.chunkingConfig.chunkOverlap,
@@ -1850,9 +1861,13 @@ const doSubmit = async () => {
       if (data.image_processing_config) {
         updateConfig.image_processing_config = data.image_processing_config
       }
+      if (formData.value.spaceType !== 'personal_vault') {
+        updateConfig.external_api_enabled = Boolean(formData.value.externalApiEnabled)
+      }
       await updateKnowledgeBase(kbId, {
         name: data.name,
         description: data.description,
+        external_api_enabled: formData.value.spaceType !== 'personal_vault' ? Boolean(formData.value.externalApiEnabled) : undefined,
         config: updateConfig
       })
 

@@ -326,6 +326,7 @@ export function createKnowledgeBase(data: {
   description?: string;
   type?: 'document' | 'faq';
   space_type?: 'public_plaza' | 'department_project' | 'personal_vault';
+  external_api_enabled?: boolean;
   chunking_config?: any;
   image_processing_config?: ImageProcessingConfig;
   embedding_model_id?: string;
@@ -383,7 +384,9 @@ export function getKnowledgeBaseById(id: string, options?: { agent_id?: string; 
 export function updateKnowledgeBase(id: string, data: {
   name: string;
   description?: string;
+  external_api_enabled?: boolean;
   config?: {
+    external_api_enabled?: boolean;
     chunking_config?: any;
     image_processing_config?: ImageProcessingConfig;
     faq_config?: any;

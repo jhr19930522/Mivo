@@ -507,6 +507,10 @@ func (h *KnowledgeBaseHandler) CreateKnowledgeBase(c *gin.Context) {
 		_ = c.Error(apperrors.NewBadRequestError("space_type is required and must be one of public_plaza, department_project, personal_vault"))
 		return
 	}
+	if req.SpaceType == types.SpaceTypePersonalVault && req.ExternalAPIEnabled {
+		_ = c.Error(apperrors.NewBadRequestError("Personal Vault cannot enable External API Exposure"))
+		return
+	}
 	// A partial indexing_strategy must not turn the omitted pipelines off.
 	// Missing flags keep the defaults: vector and keyword on, wiki and graph off.
 	fillOmittedIndexingFlags(body, &req)
@@ -653,6 +657,15 @@ func (h *KnowledgeBaseHandler) ListKnowledgeBases(c *gin.Context) {
 		}
 		kbs = filterKnowledgeBasesForSharedAgent(kbs, agent)
 		kbs = filterKnowledgeBasesForAPIKeyScope(ctx, kbs)
+		if types.IsMemberAPIKeyContext(ctx) {
+			exposed := make([]*types.KnowledgeBase, 0, len(kbs))
+			for _, kb := range kbs {
+				if kb != nil && kb.ExternalAPIEnabled && kb.SpaceType != types.SpaceTypePersonalVault {
+					exposed = append(exposed, kb)
+				}
+			}
+			kbs = exposed
+		}
 
 		c.JSON(http.StatusOK, gin.H{
 			"success": true,
@@ -836,6 +849,9 @@ type UpdateKnowledgeBaseRequest struct {
 	Name        string                     `json:"name"        binding:"required"`
 	Description string                     `json:"description"`
 	Config      *types.KnowledgeBaseConfig `json:"config"`
+	// ExternalAPIEnabled toggles Mivo Space External API Exposure (ADR-0005).
+	// Optional: nil means "no change". Forbidden (400) when true on Personal Vaults.
+	ExternalAPIEnabled *bool `json:"external_api_enabled,omitempty"`
 	// VLMConfig updates the knowledge base's multimodal (vision) config.
 	// Optional: nil means "no change", mirroring how CreateKnowledgeBase
 	// accepts a top-level vlm_config.
@@ -909,6 +925,19 @@ func (h *KnowledgeBaseHandler) UpdateKnowledgeBase(c *gin.Context) {
 	if !req.questionModelProvided && req.Config != nil && req.Config.QuestionGenerationConfig != nil &&
 		currentKB.QuestionGenerationConfig != nil {
 		req.Config.QuestionGenerationConfig.ModelID = currentKB.QuestionGenerationConfig.ModelID
+	}
+	if req.ExternalAPIEnabled != nil {
+		if req.Config == nil {
+			req.Config = &types.KnowledgeBaseConfig{ChunkingConfig: currentKB.ChunkingConfig}
+		}
+		if req.Config.ExternalAPIEnabled == nil {
+			req.Config.ExternalAPIEnabled = req.ExternalAPIEnabled
+		}
+	}
+	if req.Config != nil && req.Config.ExternalAPIEnabled != nil && *req.Config.ExternalAPIEnabled &&
+		currentKB.SpaceType == types.SpaceTypePersonalVault {
+		_ = c.Error(apperrors.NewBadRequestError("Personal Vault cannot enable External API Exposure"))
+		return
 	}
 	if err := validateKnowledgeBaseSettingsUpdate(c, currentKB, req.Config, req.VLMConfig); err != nil {
 		_ = c.Error(err)
@@ -1031,6 +1060,8 @@ type PatchKnowledgeBaseRequest struct {
 	Extract *types.ExtractConfig `json:"extract_config"`
 	// Generated questions for each chunk.
 	Questions *types.QuestionGenerationConfig `json:"question_generation_config"`
+	// ExternalAPIEnabled toggles Mivo Space External API Exposure (ADR-0005).
+	ExternalAPIEnabled *bool `json:"external_api_enabled,omitempty" extensions:"x-agent"`
 }
 
 // knowledgeBaseUpdate is the merged result of a partial knowledge base edit.
@@ -1224,6 +1255,13 @@ func applyKnowledgeBasePatch(
 	}
 	if patch.StorageBackendID != nil {
 		cfg.StorageBackendID = patch.StorageBackendID
+		used = true
+	}
+	if patch.ExternalAPIEnabled != nil {
+		if *patch.ExternalAPIEnabled && kb.SpaceType == types.SpaceTypePersonalVault {
+			return out, apperrors.NewBadRequestError("Personal Vault cannot enable External API Exposure")
+		}
+		cfg.ExternalAPIEnabled = patch.ExternalAPIEnabled
 		used = true
 	}
 	if used {

@@ -1908,6 +1908,12 @@ export default {
       removeConfirm: '确定将 {name} 移出当前空间吗？',
       removeSuccess: '已将成员移出空间',
       removeFailed: '移除成员失败'
+    },
+    externalApi: {
+      title: '允许外部 API 检索',
+      description: '开启后，拥有本空间读取权限的成员可通过个人 API Key 经外部 REST 或 MCP 工具只读检索本空间内容（默认关闭）。',
+      personalVaultDisabledDesc: '个人空间始终严格私有，永久禁止通过外部 API 或 MCP 访问。',
+      adminOnlyHint: '仅空间管理员可修改本空间的外部 API 检索开关。'
     }
   }
 }
