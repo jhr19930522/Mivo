@@ -87,9 +87,11 @@
             :selected-path="selectedFolderPath"
             :loading="folderTreeLoading"
             :can-edit="canEdit"
+            :can-delete="canDeleteFolder"
             :root-label="rootLabel"
             @select="emit('select-folder', $event)"
             @rename="emit('rename-folder', $event)"
+            @delete="emit('delete-folder', $event)"
           />
         </div>
       </section>
@@ -185,6 +187,7 @@ const props = withDefaults(defineProps<{
   selectedFolderPath: string
   folderTreeLoading?: boolean
   canEdit?: boolean
+  canDeleteFolder?: boolean
   rootLabel?: string
   tags: WorkbenchTag[]
   selectedTagIds: string[]
@@ -198,6 +201,7 @@ const props = withDefaults(defineProps<{
   canCreateSpace: false,
   folderTreeLoading: false,
   canEdit: false,
+  canDeleteFolder: false,
   rootLabel: '',
   tagLoading: false,
   tagHasMore: false,
@@ -210,6 +214,7 @@ const emit = defineEmits<{
   'create-space': []
   'select-folder': [path: string]
   'rename-folder': [payload: { from: string; to: string }]
+  'delete-folder': [payload: { path: string; name: string; totalCount: number }]
   'update:selectedTagIds': [tagIds: string[]]
   'update:tagSearchQuery': [query: string]
   'load-more-tags': []

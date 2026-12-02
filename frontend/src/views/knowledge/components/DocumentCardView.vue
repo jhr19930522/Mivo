@@ -44,6 +44,7 @@ const props = defineProps<{
   selectedIds: Set<string>;
   batchMode: boolean;
   canEdit: boolean;
+  canDeleteFolder?: boolean;
   canDownload: boolean;
   canMutateKnowledge: boolean;
   canMutateDocument?: (item: KnowledgeCard) => boolean;
@@ -79,6 +80,7 @@ const emit = defineEmits<{
   (e: 'action', action: 'download' | 'edit' | 'view-trace' | 'reparse' | 'reindex-now' | 'cancel-parse' | 'move' | 'move-folder' | 'batch-manage' | 'delete', item: KnowledgeCard): void;
   (e: 'tags-changed', payload?: { deletedTagId?: string }): void;
   (e: 'open-folder', path: string): void;
+  (e: 'delete-folder', folder: FolderEntry): void;
   (e: 'move-to-folder', item: KnowledgeCard, folderPath: string): void;
   // Move sub-flow emits
   (e: 'move-select-target', kb: any): void;
@@ -352,14 +354,17 @@ const handleAction = (action: 'download' | 'edit' | 'view-trace' | 'reparse' | '
         <span class="doc-section-count">{{ subFolderCards.length }}</span>
       </h3>
       <nav class="doc-folder-strip" :aria-label="t('knowledgeBase.folderTree.folderSection')">
-        <button
+        <div
           v-for="folder in subFolderCards"
           :key="`folder:${folder.path}`"
-          type="button"
+          role="button"
+          tabindex="0"
           class="doc-folder-tile"
           :data-folder-path="folder.path"
           :title="folder.path"
           @click="onOpenFolder(folder.path)"
+          @keydown.enter.self="onOpenFolder(folder.path)"
+          @keydown.space.self.prevent="onOpenFolder(folder.path)"
         >
           <t-icon name="folder" class="doc-folder-tile__icon" size="20px" />
           <span class="doc-folder-tile__name">{{ folder.name }}</span>
@@ -367,7 +372,17 @@ const handleAction = (action: 'download' | 'edit' | 'view-trace' | 'reparse' | '
             :title="t('knowledgeBase.folderTree.countHint', { direct: folder.document_count, total: folder.total_count })">
             {{ t('knowledgeBase.folderTree.folderCardCount', { count: folder.total_count }) }}
           </span>
-        </button>
+          <button
+            v-if="canDeleteFolder"
+            type="button"
+            class="doc-folder-tile__delete"
+            :title="t('knowledgeBase.folderTree.delete')"
+            :aria-label="t('knowledgeBase.folderTree.delete')"
+            @click.stop="emit('delete-folder', folder)"
+          >
+            <t-icon name="delete" size="14px" />
+          </button>
+        </div>
       </nav>
     </section>
 
@@ -811,6 +826,34 @@ const handleAction = (action: 'download' | 'edit' | 'view-trace' | 'reparse' | '
   font-size: var(--app-text-xs);
   line-height: 16px;
   font-variant-numeric: tabular-nums;
+}
+
+.doc-folder-tile__delete {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  margin-left: 2px;
+  border: 0;
+  border-radius: var(--app-radius-sm);
+  background: transparent;
+  color: var(--td-text-color-secondary);
+  cursor: pointer;
+  opacity: 0;
+  flex-shrink: 0;
+  transition: opacity var(--app-motion-fast) ease, color var(--app-motion-fast) ease, background-color var(--app-motion-fast) ease;
+
+  &:hover {
+    color: var(--td-error-color);
+    background: var(--td-error-color-1);
+  }
+}
+
+.doc-folder-tile:hover .doc-folder-tile__delete,
+.doc-folder-tile:focus-within .doc-folder-tile__delete {
+  opacity: 1;
 }
 
 .doc-card-list {

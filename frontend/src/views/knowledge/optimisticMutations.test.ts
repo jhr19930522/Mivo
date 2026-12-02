@@ -137,6 +137,7 @@ async function setupWorkbench(t: TestContext) {
   let tagDeferred: ReturnType<typeof deferred<any>> | null = null
   let moveDeferred: ReturnType<typeof deferred<any>> | null = null
   let renameDeferred: ReturnType<typeof deferred<any>> | null = null
+  let deleteFolderDeferred: ReturnType<typeof deferred<any>> | null = null
 
   const updateKnowledgeTagBatch = t.mock.fn(() => {
     tagDeferred = deferred<any>()
@@ -149,6 +150,10 @@ async function setupWorkbench(t: TestContext) {
   const renameKnowledgeFolder = t.mock.fn(() => {
     renameDeferred = deferred<any>()
     return renameDeferred.promise
+  })
+  const deleteKnowledgeFolder = t.mock.fn(() => {
+    deleteFolderDeferred = deferred<any>()
+    return deleteFolderDeferred.promise
   })
   let currentServerTree = sampleTree()
   const listKnowledgeFolders = t.mock.fn(async () => ({ data: currentServerTree }))
@@ -208,6 +213,7 @@ async function setupWorkbench(t: TestContext) {
       updateKnowledgeTagBatch,
       moveKnowledgeToFolder,
       renameKnowledgeFolder,
+      deleteKnowledgeFolder,
       batchQueryKnowledge: async () => ({ success: true, data: [] }),
     },
   })
@@ -239,9 +245,11 @@ async function setupWorkbench(t: TestContext) {
     updateKnowledgeTagBatch,
     moveKnowledgeToFolder,
     renameKnowledgeFolder,
+    deleteKnowledgeFolder,
     tagDeferred: () => tagDeferred!,
     moveDeferred: () => moveDeferred!,
     renameDeferred: () => renameDeferred!,
+    deleteFolderDeferred: () => deleteFolderDeferred!,
     setServerTree: (tree: ReturnType<typeof sampleTree>) => { currentServerTree = tree },
   }
 }
@@ -406,4 +414,61 @@ test('optimistic tag updates preserve AI provenance alongside newly added manual
     { id: 't-ai', name: 'Architecture', color: '#722ed1', source: 'ai' },
     { id: 't-manual', name: 'Pinned', source: 'manual' },
   ])
+})
+
+test('optimistic Folder delete removes subtree, moves selection to parent, and reverts cleanly on 403 rejection', async (t) => {
+  const s = await setupWorkbench(t)
+  const beforeCards = plain(s.cards.value)
+  const beforeTree = plain(s.vm.folderTree)
+
+  const pending = s.vm.handleFolderDelete({ path: 'eng/specs', name: 'specs', totalCount: 2 })
+  await flush()
+
+  // Immediately reflected before server settles
+  assert.equal(s.vm.selectedFolderPath, 'eng')
+  assert.equal(s.cards.value.length, 0)
+  assert.equal(s.total.value, 0)
+  assert.equal(s.vm.folderTree.total_document_count, 2)
+  assert.equal(s.vm.folderTree.folders[0].total_count, 1)
+  assert.equal(s.vm.folderTree.folders[0].children.length, 0)
+  assert.equal(s.deleteKnowledgeFolder.mock.callCount(), 1)
+
+  // Server rejects (e.g. Contributor 403) -> exact rollback + error toast
+  s.deleteFolderDeferred().reject(new Error('Permission denied'))
+  await pending
+  await flush()
+
+  assert.equal(s.vm.selectedFolderPath, 'eng/specs')
+  assert.deepEqual(plain(s.cards.value), beforeCards)
+  assert.equal(s.total.value, 2)
+  assert.deepEqual(plain(s.vm.folderTree), beforeTree)
+  assert.deepEqual(s.toasts.at(-1), { kind: 'error', message: 'Permission denied' })
+})
+
+test('optimistic Folder delete commits cleanly and waits until folder disappears from server tree', async (t) => {
+  const s = await setupWorkbench(t)
+
+  const pending = s.vm.handleFolderDelete({ path: 'eng/specs', name: 'specs', totalCount: 2 })
+  await flush()
+  assert.equal(s.vm.selectedFolderPath, 'eng')
+
+  s.setServerTree({
+    root_document_count: 1,
+    total_document_count: 2,
+    folders: [
+      {
+        path: 'eng',
+        name: 'eng',
+        document_count: 1,
+        total_count: 1,
+        children: [],
+      },
+    ],
+  })
+  s.deleteFolderDeferred().resolve({ success: true, data: { deleted_count: 2, folder_path: 'eng/specs', task_ids: ['t1'] } })
+  await pending
+  await flush()
+
+  assert.equal(s.vm.selectedFolderPath, 'eng')
+  assert.deepEqual(s.toasts.at(-1), { kind: 'success', message: 'knowledgeBase.folderTree.deleteSuccess' })
 })

@@ -104,6 +104,9 @@ type KnowledgeService interface {
 	) (int64, error)
 	// RenameKnowledgeFolder moves a folder and everything below it to a new path.
 	RenameKnowledgeFolder(ctx context.Context, kbID string, from string, to string) (int64, error)
+	// ListKnowledgeByFolderPath returns all non-deleting knowledge entries in a
+	// folder and all of its descendant subfolders.
+	ListKnowledgeByFolderPath(ctx context.Context, kbID string, folderPath string) ([]*types.Knowledge, error)
 	// DeleteKnowledge deletes knowledge by ID.
 	DeleteKnowledge(ctx context.Context, id string) error
 	// DeleteKnowledgeList requires an explicit write grant for every affected KB.
@@ -322,6 +325,14 @@ type KnowledgeRepository interface {
 		from string,
 		to string,
 	) (int64, error)
+	// ListKnowledgeByFolderPath returns all non-deleting knowledge entries in a
+	// folder and all of its descendant subfolders.
+	ListKnowledgeByFolderPath(
+		ctx context.Context,
+		tenantID uint64,
+		kbID string,
+		folderPath string,
+	) ([]*types.Knowledge, error)
 	// AminusB returns the IDs of knowledge in A that have no counterpart in B,
 	// comparing file_hash as a multiset (so duplicate-count differences and
 	// NULL/empty hashes are handled correctly, letting a clone converge).

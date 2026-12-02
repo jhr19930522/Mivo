@@ -1456,7 +1456,16 @@ export default {
       renamePlaceholder: '폴더 이름',
       renameSuccess: '폴더 이름을 변경했습니다',
       renameFailed: '폴더 이름을 변경할 수 없습니다',
-      renameInvalid: '폴더를 자기 하위로 이동할 수 없습니다'
+      renameInvalid: '폴더를 자기 하위로 이동할 수 없습니다',
+      delete: '폴더 삭제',
+      deleteConfirmTitle: '폴더 전체 삭제',
+      deleteConfirmBody: '폴더 "{name}"과(와) 모든 하위 폴더 내 문서 {count}개를 삭제하시겠습니까? 관련 청크, 벡터 및 파일이 영구적으로 삭제되며 복구할 수 없습니다.',
+      deleteContributorHint: '기여자 역할은 해당 폴더와 하위 폴더의 모든 문서가 본인이 업로드한 경우에만 삭제할 수 있습니다.',
+      deleteConfirmAction: '삭제',
+      deleteSubmitted: '폴더 "{name}"({count}개 문서) 삭제를 요청했습니다',
+      deleteSuccess: '폴더 "{name}"({count}개 문서)을(를) 삭제했습니다',
+      deletePending: '폴더 "{name}"을(를) 백그라운드에서 정리 중입니다. 잠시 후 새로고침해 주세요',
+      deleteFailed: '폴더를 삭제할 수 없습니다'
     },
     moveToFolder: {
       action: '폴더로 이동',

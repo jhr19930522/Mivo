@@ -48,6 +48,7 @@ import {
   listKnowledgeFolders,
   moveKnowledgeToFolder,
   renameKnowledgeFolder,
+  deleteKnowledgeFolder,
   downKnowledgeDetails,
   knowledgeSemanticSearch,
   type KnowledgeFolderTree,
@@ -77,10 +78,12 @@ import type { SourceLocateRequest } from '../../utils/sourceLocator';
 import { highlightText } from '../../components/GlobalCommandPalette/useHighlight';
 import {
   applyOptimisticDocumentTags,
+  applyOptimisticFolderDelete,
   applyOptimisticFolderRename,
   applyOptimisticMoveToFolder,
   cloneDocumentCards,
   cloneFolderTree,
+  waitForFolderDeletion,
   type OptimisticTag,
 } from './optimisticMutations';
 import type { KnowledgeProcessOverrides } from '@/types/knowledgeProcess';
@@ -375,6 +378,11 @@ const canUpload = computed(() => {
   if (effectiveSpaceRole.value) return spaceRoleCanUpload(effectiveSpaceRole.value);
   return canEdit.value;
 });
+
+// Can request folder deletion: Space Admin & Editor may delete any Folder;
+// Contributor may delete a Folder when every Document in its subtree was
+// uploaded by themselves (enforced atomically by the backend). Viewer never.
+const canDeleteFolder = computed(() => canEdit.value || canUpload.value);
 
 // Can manage Space settings, Member Roles, and Space deletion (Space Admin in Mivo).
 const canManage = computed(() => {
@@ -1244,6 +1252,143 @@ const handleFolderRename = async ({ from, to }: { from: string; to: string }) =>
     }
     MessagePlugin.error(error?.message || t('knowledgeBase.folderTree.renameFailed'));
   }
+};
+
+interface DeleteFolderTarget {
+  path: string;
+  name: string;
+  totalCount: number;
+}
+
+const deleteFolderTarget = ref<DeleteFolderTarget | null>(null);
+const folderDeleting = ref(false);
+let folderDeleteGeneration = 0;
+const deleteFolderDialogVisible = computed({
+  get: () => Boolean(deleteFolderTarget.value),
+  set: (visible: boolean) => {
+    if (!visible && !folderDeleting.value) {
+      deleteFolderTarget.value = null;
+    }
+  },
+});
+
+const requestFolderDelete = (target: { path: string; name: string; totalCount?: number; total_count?: number }) => {
+  if (!canDeleteFolder.value || folderDeleting.value || !target?.path) return;
+  deleteFolderTarget.value = {
+    path: target.path,
+    name: target.name || target.path.split('/').pop() || target.path,
+    totalCount: target.totalCount ?? target.total_count ?? 0,
+  };
+};
+
+const handleFolderDelete = async (target: DeleteFolderTarget) => {
+  const targetKbId = kbId.value;
+  if (!targetKbId || !target?.path || folderDeleting.value) return;
+
+  const generation = ++folderDeleteGeneration;
+  const isActive = () => generation === folderDeleteGeneration && isCurrentKb(targetKbId);
+  const snapshotCards = cloneDocumentCards(cardList.value || []);
+  const snapshotTotal = total.value;
+  const snapshotTree = cloneFolderTree(folderTree.value);
+  const snapshotSelectedPath = selectedFolderPath.value;
+  const snapshotSelectedIds = new Set(selectedIds.value);
+
+  const optimistic = applyOptimisticFolderDelete({
+    cards: cardList.value || [],
+    total: total.value,
+    folderTree: folderTree.value,
+    selectedFolderPath: selectedFolderPath.value,
+    targetFolderPath: target.path,
+  });
+  folderTree.value = optimistic.folderTree;
+  cardList.value = optimistic.cards;
+  total.value = optimistic.total;
+  if (optimistic.selectedFolderPath !== selectedFolderPath.value) {
+    suppressNextFolderReload = true;
+    selectedFolderPath.value = optimistic.selectedFolderPath;
+  }
+  clearSelection();
+
+  folderDeleting.value = true;
+  let submitted = false;
+  try {
+    const res: any = await deleteKnowledgeFolder(targetKbId, target.path);
+    if (!isActive()) return;
+    if (res && res.success === false) {
+      throw new Error(res?.message || t('knowledgeBase.folderTree.deleteFailed'));
+    }
+    submitted = true;
+    deleteFolderTarget.value = null;
+
+    const deletedCount = res?.data?.deleted_count ?? target.totalCount;
+    const openDetailFolderPath = String((details as { folder_path?: string }).folder_path || '').trim();
+    const openDetailInDeletedFolder = Boolean(
+      details.id && snapshotCards.some((card) => (
+        card.id === details.id
+        && (card.folder_path === target.path || (card.folder_path || '').startsWith(`${target.path}/`))
+      )),
+    );
+    if (
+      isCardDetails.value
+      && (openDetailInDeletedFolder
+        || openDetailFolderPath === target.path
+        || openDetailFolderPath.startsWith(`${target.path}/`))
+    ) {
+      closeDoc();
+    }
+
+    if (deletedCount === 0) {
+      MessagePlugin.success(t('knowledgeBase.folderTree.deleteSuccess', { name: target.name, count: 0 }));
+    } else {
+      MessagePlugin.info(t('knowledgeBase.folderTree.deleteSubmitted', { name: target.name, count: deletedCount }));
+      const result = await waitForFolderDeletion(
+        target.path,
+        async () => {
+          const treeRes: any = await listKnowledgeFolders(targetKbId);
+          return (treeRes?.data as KnowledgeFolderTree | undefined) ?? null;
+        },
+        { isActive },
+      );
+      if (!isActive() || result === 'cancelled') return;
+      if (result === 'completed') {
+        MessagePlugin.success(t('knowledgeBase.folderTree.deleteSuccess', { name: target.name, count: deletedCount }));
+      } else {
+        MessagePlugin.info(t('knowledgeBase.folderTree.deletePending', { name: target.name }));
+      }
+    }
+
+    if (isActive()) {
+      resetPage();
+      await loadKnowledgeFiles(targetKbId);
+      if (isActive()) {
+        void loadTags(targetKbId, true);
+        void loadFolderTree(targetKbId);
+      }
+    }
+  } catch (error: any) {
+    if (isActive()) {
+      if (!submitted) {
+        folderTree.value = snapshotTree;
+        cardList.value = snapshotCards;
+        total.value = snapshotTotal;
+        selectedIds.value = snapshotSelectedIds;
+        if (selectedFolderPath.value !== snapshotSelectedPath) {
+          suppressNextFolderReload = true;
+          selectedFolderPath.value = snapshotSelectedPath;
+        }
+      }
+      MessagePlugin.error(error?.message || t('knowledgeBase.folderTree.deleteFailed'));
+    }
+  } finally {
+    if (isActive()) {
+      folderDeleting.value = false;
+    }
+  }
+};
+
+const confirmFolderDelete = () => {
+  if (!deleteFolderTarget.value) return;
+  void handleFolderDelete({ ...deleteFolderTarget.value });
 };
 
 const saveDocumentTagsOptimistic = async (
@@ -2720,11 +2865,17 @@ const openKnowledgeItem = (item: KnowledgeCard) => {
 let deleteGeneration = 0;
 watch(kbId, () => {
   deleteGeneration++;
+  folderDeleteGeneration++;
   batchDeleting.value = false;
+  folderDeleting.value = false;
+  deleteFolderTarget.value = null;
   clearInSpaceBodySearch();
   activeDrawerLocate.value = null;
 });
-onUnmounted(() => { deleteGeneration++; });
+onUnmounted(() => {
+  deleteGeneration++;
+  folderDeleteGeneration++;
+});
 
 const deleteKnowledgeDocuments = async (
   ids: string[],
@@ -3049,6 +3200,7 @@ const handleKBEditorSuccess = (kbIdValue: string, meta?: { autoTagBackfillTrigge
             :selected-folder-path="selectedFolderPath"
             :folder-tree-loading="folderTreeLoading"
             :can-edit="canEdit"
+            :can-delete-folder="canDeleteFolder"
             :root-label="kbInfo?.name"
             :tags="filterTagOptions"
             :selected-tag-ids="selectedTagIds"
@@ -3061,15 +3213,16 @@ const handleKBEditorSuccess = (kbIdValue: string, meta?: { autoTagBackfillTrigge
             @create-space="handleCreateSpaceFromWorkbench"
             @select-folder="handleFolderSelect"
             @rename-folder="handleFolderRename"
+            @delete-folder="requestFolderDelete"
             @update:selected-tag-ids="handleTagFilterChange"
             @update:tag-search-query="(val: string) => { tagSearchQuery = val }"
             @load-more-tags="kbId && loadTags(kbId)"
             @update:collapsed="handleFolderTreeCollapsedChange"
           />
           <KbFolderTree v-else-if="showFolderTree && !folderTreeCollapsed" :tree="folderTree" :selected-path="selectedFolderPath"
-            :loading="folderTreeLoading" :can-edit="canEdit" :root-label="kbInfo?.name"
+            :loading="folderTreeLoading" :can-edit="canEdit" :can-delete="canDeleteFolder" :root-label="kbInfo?.name"
             @select="handleFolderSelect" @update:collapsed="handleFolderTreeCollapsedChange"
-            @rename="handleFolderRename" />
+            @rename="handleFolderRename" @delete="requestFolderDelete" />
           <div class="tag-content">
             <div v-if="workbenchOnly && !kbId && !kbListLoading" class="workbench-no-space-state">
               <p class="workbench-no-space-state__hint">{{ $t('knowledgeBase.workbench.selectSpaceHint') }}</p>
@@ -3297,6 +3450,7 @@ const handleKBEditorSuccess = (kbIdValue: string, meta?: { autoTagBackfillTrigge
                     :selected-ids="selectedIds"
                     :batch-mode="batchMode"
                     :can-edit="canEdit"
+                    :can-delete-folder="canDeleteFolder"
                     :can-download="canDownloadKnowledge"
                     :can-mutate-knowledge="canMutateKnowledge"
                     :can-mutate-document="canMutateDocument"
@@ -3311,6 +3465,7 @@ const handleKBEditorSuccess = (kbIdValue: string, meta?: { autoTagBackfillTrigge
                     :show-folder-path="showDocumentFolderPath"
                     @open="(item: any) => openKnowledgeItem(item)"
                     @open-folder="handleFolderSelect"
+                    @delete-folder="requestFolderDelete"
                     @move-to-folder="(item: any, path: string) => moveKnowledgeIntoFolder([item.id], path)"
                     @toggle-checkbox="onCardGridCheckboxChange"
                     @menu-visible-change="(visible: boolean, item: any) => onCardMoreVisibleChange(visible, item)"
@@ -3327,7 +3482,7 @@ const handleKBEditorSuccess = (kbIdValue: string, meta?: { autoTagBackfillTrigge
                     :sub-folders="visibleSubFolders"
                     :selected-ids="selectedIds"
                     :active-document-id="isCardDetails ? details.id : ''"
-                    :can-edit="canEdit" :can-download="canDownloadKnowledge" :can-mutate-knowledge="canMutateKnowledge"
+                    :can-edit="canEdit" :can-delete-folder="canDeleteFolder" :can-download="canDownloadKnowledge" :can-mutate-knowledge="canMutateKnowledge"
                     :can-mutate-document="canMutateDocument"
                     :trace-visible-ids="traceAvailableById"
                     :save-tags="saveDocumentTagsOptimistic"
@@ -3339,6 +3494,7 @@ const handleKBEditorSuccess = (kbIdValue: string, meta?: { autoTagBackfillTrigge
                     :move-submitting="moveSubmitting"
                     :show-folder-path="showDocumentFolderPath"
                     @open-folder="handleFolderSelect"
+                    @delete-folder="requestFolderDelete"
                     @move-to-folder="(item: any, path: string) => moveKnowledgeIntoFolder([item.id], path)"
                     @open="(item: any) => openKnowledgeItem(item)" @toggle-row="toggleSelectRow"
                     @toggle-all="toggleSelectAll" @action="(action: any, item: any) => handleListAction(action, item)"
@@ -3420,6 +3576,28 @@ const handleKBEditorSuccess = (kbIdValue: string, meta?: { autoTagBackfillTrigge
     :confirm-loading="batchTagging"
     @update:visible="batchTagDialogVisible = $event" @confirm="onBatchTagConfirm" />
 
+  <!-- 删除整个文件夹二次确认弹窗 -->
+  <t-dialog
+    v-model:visible="deleteFolderDialogVisible"
+    theme="danger"
+    :header="$t('knowledgeBase.folderTree.deleteConfirmTitle')"
+    :confirm-btn="{ content: $t('knowledgeBase.folderTree.deleteConfirmAction'), theme: 'danger', loading: folderDeleting }"
+    :cancel-btn="{ content: $t('common.cancel'), disabled: folderDeleting }"
+    :close-on-overlay-click="!folderDeleting"
+    :close-on-esc-keydown="!folderDeleting"
+    @confirm="confirmFolderDelete"
+  >
+    <div v-if="deleteFolderTarget" class="delete-folder-confirm">
+      <p class="delete-folder-confirm__body">
+        {{ $t('knowledgeBase.folderTree.deleteConfirmBody', { name: deleteFolderTarget.name, count: deleteFolderTarget.totalCount }) }}
+      </p>
+      <p class="delete-folder-confirm__path">{{ deleteFolderTarget.path }}</p>
+      <p v-if="!canEdit && canUpload" class="delete-folder-confirm__hint">
+        {{ $t('knowledgeBase.folderTree.deleteContributorHint') }}
+      </p>
+    </div>
+  </t-dialog>
+
 </template>
 <style>
 /* 下拉菜单容器样式已统一至 @/assets/dropdown-menu.less */
@@ -3427,6 +3605,36 @@ const handleKBEditorSuccess = (kbIdValue: string, meta?: { autoTagBackfillTrigge
   border: 1px solid var(--td-component-stroke);
   border-radius: var(--app-radius-xl);
   box-shadow: 0 8px 32px rgb(0 0 0 / 10%);
+}
+
+.delete-folder-confirm {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.delete-folder-confirm__body {
+  margin: 0;
+  color: var(--td-text-color-primary);
+  line-height: 1.6;
+}
+
+.delete-folder-confirm__path {
+  margin: 0;
+  padding: 6px 10px;
+  border-radius: var(--app-radius-sm);
+  background: var(--td-bg-color-secondarycontainer);
+  color: var(--td-text-color-secondary);
+  font-family: monospace;
+  font-size: var(--app-text-xs);
+  word-break: break-all;
+}
+
+.delete-folder-confirm__hint {
+  margin: 0;
+  color: var(--td-warning-color);
+  font-size: var(--app-text-sm);
+  line-height: 1.5;
 }
 
 </style>

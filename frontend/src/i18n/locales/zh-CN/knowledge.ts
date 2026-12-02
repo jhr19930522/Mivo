@@ -1456,7 +1456,16 @@ export default {
       renamePlaceholder: '输入文件夹名称',
       renameSuccess: '文件夹已重命名',
       renameFailed: '文件夹重命名失败',
-      renameInvalid: '不能把文件夹移动到它自己的子目录下'
+      renameInvalid: '不能把文件夹移动到它自己的子目录下',
+      delete: '删除文件夹',
+      deleteConfirmTitle: '确认删除整个文件夹',
+      deleteConfirmBody: '确认删除文件夹「{name}」及其所有子文件夹内的 {count} 个文档吗？该操作会清理相关分块、向量与文件，且无法恢复。',
+      deleteContributorHint: '当前角色为贡献者：仅当该文件夹及子文件夹内全部文档均由您本人上传时才可删除。',
+      deleteConfirmAction: '确认删除',
+      deleteSubmitted: '已提交删除文件夹「{name}」（共 {count} 个文档）',
+      deleteSuccess: '已删除文件夹「{name}」（共 {count} 个文档）',
+      deletePending: '文件夹「{name}」仍在后台清理中，请稍后刷新查看',
+      deleteFailed: '删除文件夹失败'
     },
     moveToFolder: {
       action: '移动到目录',

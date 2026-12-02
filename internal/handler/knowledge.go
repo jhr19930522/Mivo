@@ -1812,6 +1812,173 @@ func (h *KnowledgeHandler) RenameKnowledgeFolder(c *gin.Context) {
 	})
 }
 
+// DeleteKnowledgeFolderRequest is the body schema for
+// DELETE /knowledge-bases/:id/knowledge/folders.
+type DeleteKnowledgeFolderRequest struct {
+	// Folder path to delete together with all descendant subfolders and documents.
+	FolderPath string `json:"folder_path" extensions:"x-agent=folder_path"`
+}
+
+// DeleteKnowledgeFolder godoc
+// @Summary      删除文件夹及其中所有文档
+// @Description  删除指定文件夹及其所有子文件夹下的文档（异步清理分块、向量与文件）。Space Admin / Editor 可删除空间内任意文件夹；Contributor 仅当该文件夹及子文件夹内全部文档均由本人上传时才可删除。
+// @Tags         知识管理
+// @Accept       json
+// @Produce      json
+// @Param        id           path      string                        true   "知识库ID"  extensions(x-agent=knowledge_base_id)
+// @Param        folder_path  query     string                        false  "文件夹路径（未传 JSON body 时可作为查询参数传入）"
+// @Param        request      body      DeleteKnowledgeFolderRequest  false  "删除文件夹请求"
+// @Success      200          {object}  handler.SubmittedTaskResponse "删除任务已提交"
+// @Failure      400          {object}  errors.AppError               "请求参数错误"
+// @Failure      403          {object}  errors.AppError               "权限不足"
+// @Failure      409          {object}  errors.AppError               "文档迁移中不可删除"
+// @Security     Bearer
+// @Security     ApiKeyAuth
+// @x-agent      {"id":"knowledge.delete_folder","risk":"destructive","target":"knowledge_base.get","label":"name"}
+// @x-agent-hint "Deletes a folder and every document inside its subtree (chunks, embeddings, files). Cannot be undone; empty/root path is rejected."
+// @Router       /knowledge-bases/{id}/knowledge/folders [delete]
+func (h *KnowledgeHandler) DeleteKnowledgeFolder(c *gin.Context) {
+	ctx := c.Request.Context()
+
+	var req DeleteKnowledgeFolderRequest
+	if c.Request.Body != nil && c.Request.ContentLength != 0 {
+		if err := c.ShouldBindJSON(&req); err != nil && !goerrors.Is(err, io.EOF) {
+			c.Error(errors.NewBadRequestError("Invalid request parameters: " + err.Error()))
+			return
+		}
+	}
+	rawPath := strings.TrimSpace(req.FolderPath)
+	if rawPath == "" {
+		rawPath = strings.TrimSpace(c.Query("folder_path"))
+	}
+	folderPath := types.NormalizeKnowledgeFolderPath(rawPath)
+	if folderPath == "" {
+		c.Error(errors.NewBadRequestError("folder_path is required"))
+		return
+	}
+
+	_, kbID, effectiveTenantID, permission, err := h.validateKnowledgeBaseWriteAccessWithKBID(c, c.Param("id"))
+	if err != nil {
+		c.Error(err)
+		return
+	}
+	if permission != types.OrgRoleAdmin && permission != types.OrgRoleEditor {
+		c.Error(errors.NewForbiddenError("No permission to delete folder"))
+		return
+	}
+	if h.spaceMemberService == nil {
+		if err := h.requireKBOwnershipOrAdmin(c, kbID); err != nil {
+			c.Error(err)
+			return
+		}
+	}
+	ctx = types.WithExecutionTenant(c.Request.Context(), effectiveTenantID)
+
+	knowledgeList, err := h.kgService.ListKnowledgeByFolderPath(ctx, kbID, folderPath)
+	if err != nil {
+		if appErr, ok := errors.IsAppError(err); ok {
+			c.Error(appErr)
+			return
+		}
+		logger.ErrorWithFields(ctx, err, nil)
+		c.Error(errors.NewInternalServerError("Failed to list folder documents").WithDetails(err.Error()))
+		return
+	}
+
+	// Enforce Space RBAC (ADR-0002) atomically before mutating anything:
+	// - Space Admin / Editor may delete any folder in the Space.
+	// - Contributor may delete a folder only if EVERY document in the folder and
+	//   all its descendant subfolders was uploaded by the caller.
+	// - Viewer / non-member is rejected even when the folder is empty.
+	if h.spaceMemberService != nil {
+		if err := h.authorizeSpaceDocumentMutation(c, kbID, knowledgeList); err != nil {
+			c.Error(err)
+			return
+		}
+	}
+
+	if len(knowledgeList) == 0 {
+		c.JSON(http.StatusOK, gin.H{
+			"success": true,
+			"message": "Folder is already empty",
+			"data": gin.H{
+				"task_id":       "",
+				"task_ids":      []string{},
+				"deleted_count": 0,
+				"folder_path":   folderPath,
+			},
+		})
+		return
+	}
+
+	ids := make([]string, 0, len(knowledgeList))
+	for _, k := range knowledgeList {
+		if k == nil {
+			continue
+		}
+		if err := access.RejectMovingKnowledge(k); err != nil {
+			_ = c.Error(err)
+			return
+		}
+		if k.KnowledgeBaseID != kbID {
+			c.Error(errors.NewBadRequestError(
+				fmt.Sprintf("Knowledge %s does not belong to knowledge base %s",
+					secutils.SanitizeForLog(k.ID), secutils.SanitizeForLog(kbID))))
+			return
+		}
+		ids = append(ids, k.ID)
+	}
+	ids = dedupeKnowledgeIDs(ids)
+	if len(ids) == 0 {
+		c.JSON(http.StatusOK, gin.H{
+			"success": true,
+			"message": "Folder is already empty",
+			"data": gin.H{
+				"task_id":       "",
+				"task_ids":      []string{},
+				"deleted_count": 0,
+				"folder_path":   folderPath,
+			},
+		})
+		return
+	}
+
+	const folderDeleteBatchSize = 200
+	taskIDs := make([]string, 0, (len(ids)+folderDeleteBatchSize-1)/folderDeleteBatchSize)
+	for start := 0; start < len(ids); start += folderDeleteBatchSize {
+		end := start + folderDeleteBatchSize
+		if end > len(ids) {
+			end = len(ids)
+		}
+		taskID, enqueueErr := h.enqueueKnowledgeListDelete(ctx, effectiveTenantID, kbID, ids[start:end])
+		if enqueueErr != nil {
+			logger.Errorf(ctx, "Failed to enqueue folder delete batch task (kb_id=%s, folder=%s): %v",
+				secutils.SanitizeForLog(kbID), secutils.SanitizeForLog(folderPath), enqueueErr)
+			c.Error(errors.NewInternalServerError("Failed to enqueue folder delete task"))
+			return
+		}
+		taskIDs = append(taskIDs, taskID)
+	}
+
+	firstTaskID := ""
+	if len(taskIDs) > 0 {
+		firstTaskID = taskIDs[0]
+	}
+	logger.Infof(ctx, "Folder delete tasks enqueued: tasks=%d, kb_id=%s, folder=%s, count=%d",
+		len(taskIDs), secutils.SanitizeForLog(kbID), secutils.SanitizeForLog(folderPath), len(ids))
+
+	c.JSON(http.StatusOK, gin.H{
+		"success": true,
+		"message": "Folder delete task submitted",
+		"data": gin.H{
+			"task_id":       firstTaskID,
+			"task_ids":      taskIDs,
+			"deleted_count": len(ids),
+			"folder_path":   folderPath,
+		},
+	})
+}
+
 // dedupeKnowledgeIDs trims, drops empty and de-duplicates a batch of IDs while
 // preserving the caller's order.
 func dedupeKnowledgeIDs(raw []string) []string {

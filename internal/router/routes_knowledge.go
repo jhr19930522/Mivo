@@ -83,6 +83,11 @@ func RegisterKnowledgeRoutes(r *gin.RouterGroup, handler *handler.KnowledgeHandl
 		kbRead.POST("/batch-download", g.Viewer(), g.KBAccessRead("id"), handler.BatchDownloadKnowledge)
 		kbRead.GET("/folders", g.Viewer(), g.KBAccessRead("id"), handler.ListKnowledgeFolders)
 		kb.PUT("/folders", g.withSpaceRole("id", types.SpaceRoleEditor, handler.RenameKnowledgeFolder, g.OwnedKBOrAdmin(), g.KBAccessWrite("id"))...)
+		// Deleting a folder subtree requires Contributor+ at the route gate; the
+		// handler enforces ADR-0002 per-document ownership so Contributors can
+		// only delete folders where every document was uploaded by themselves,
+		// while Editors and Space Admins can delete any folder in the Space.
+		kb.DELETE("/folders", g.withSpaceRole("id", types.SpaceRoleContributor, handler.DeleteKnowledgeFolder, g.OwnedKBOrAdmin(), g.KBAccessWrite("id"))...)
 		// Clearing all contents under a Space is destructive; require Space Admin.
 		kb.With(apiKeyFullAccess()).DELETE("", g.withSpaceRole("id", types.SpaceRoleSpaceAdmin, handler.ClearKnowledgeBaseContents, g.Admin(), g.KBAccessWrite("id"))...)
 	}

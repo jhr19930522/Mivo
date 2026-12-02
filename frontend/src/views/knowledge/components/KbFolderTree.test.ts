@@ -151,3 +151,14 @@ test('the root row shows the knowledge base total, not the root-level count', as
   assert.match(row, /kb-folder-row__count[^>]*>17</)
   assert.doesNotMatch(row, /kb-folder-row__count[^>]*>3</)
 })
+
+test('folder action trigger respects Space RBAC canEdit and canDelete and never renders on root', async () => {
+  const viewerHtml = await renderTree({ tree: folderTree, selectedPath: '', canEdit: false, canDelete: false })
+  assert.doesNotMatch(rowHtml(viewerHtml, 'title="天诛渗透攻防"'), /kb-folder-row__more/)
+
+  const contributorHtml = await renderTree({ tree: folderTree, selectedPath: '', canEdit: false, canDelete: true })
+  assert.doesNotMatch(rowHtml(contributorHtml, 'is-root'), /kb-folder-row__more/)
+  assert.match(rowHtml(contributorHtml, 'title="天诛渗透攻防"'), /kb-folder-row__more/)
+  assert.match(tree, /v-if="canDelete && row\.kind === 'folder'"/)
+  assert.match(tree, /onFolderMenuDelete/)
+})

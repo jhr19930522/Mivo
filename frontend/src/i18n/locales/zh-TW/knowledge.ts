@@ -1456,7 +1456,16 @@ export default {
       renamePlaceholder: '輸入資料夾名稱',
       renameSuccess: '資料夾已重新命名',
       renameFailed: '資料夾重新命名失敗',
-      renameInvalid: '不能把資料夾移動到它自己的子目錄下'
+      renameInvalid: '不能把資料夾移動到它自己的子目錄下',
+      delete: '刪除資料夾',
+      deleteConfirmTitle: '確認刪除整個資料夾',
+      deleteConfirmBody: '確認刪除資料夾「{name}」及其所有子資料夾內的 {count} 個文件嗎？該操作會清理相關分塊、向量與檔案，且無法復原。',
+      deleteContributorHint: '目前角色為貢獻者：僅當該資料夾及子資料夾內全部文件皆由您本人上傳時才可刪除。',
+      deleteConfirmAction: '確認刪除',
+      deleteSubmitted: '已提交刪除資料夾「{name}」（共 {count} 個文件）',
+      deleteSuccess: '已刪除資料夾「{name}」（共 {count} 個文件）',
+      deletePending: '資料夾「{name}」仍在背景清理中，請稍後重新整理查看',
+      deleteFailed: '刪除資料夾失敗'
     },
     moveToFolder: {
       action: '移動到目錄',

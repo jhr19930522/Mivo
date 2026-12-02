@@ -391,6 +391,28 @@ func (r *knowledgeRepository) RenameKnowledgeFolderPath(
 	return affected, nil
 }
 
+// ListKnowledgeByFolderPath returns all non-deleting knowledge entries stored
+// in folderPath or any of its descendant subfolders.
+func (r *knowledgeRepository) ListKnowledgeByFolderPath(
+	ctx context.Context,
+	tenantID uint64,
+	kbID string,
+	folderPath string,
+) ([]*types.Knowledge, error) {
+	if folderPath == "" {
+		return nil, errors.New("folder path is required")
+	}
+	var rows []*types.Knowledge
+	if err := r.db.WithContext(ctx).
+		Where("tenant_id = ? AND knowledge_base_id = ? AND parse_status <> ? AND (folder_path = ? OR folder_path LIKE ? ESCAPE ?)",
+			tenantID, kbID, types.ParseStatusDeleting, folderPath, escapeLikeKeyword(folderPath)+"/%", likeEscapeChar).
+		Order("id ASC").
+		Find(&rows).Error; err != nil {
+		return nil, err
+	}
+	return rows, nil
+}
+
 // UpdateKnowledge updates knowledge
 func (r *knowledgeRepository) UpdateKnowledge(ctx context.Context, knowledge *types.Knowledge) error {
 	knowledge.ErrorMessage = common.CleanInvalidUTF8(knowledge.ErrorMessage)

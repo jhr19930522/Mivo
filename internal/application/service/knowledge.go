@@ -801,6 +801,27 @@ func (s *knowledgeService) RenameKnowledgeFolder(ctx context.Context,
 	return affected, nil
 }
 
+// ListKnowledgeByFolderPath returns all non-deleting knowledge entries in a
+// folder and its descendant subfolders.
+func (s *knowledgeService) ListKnowledgeByFolderPath(
+	ctx context.Context,
+	kbID string,
+	folderPath string,
+) ([]*types.Knowledge, error) {
+	normalized := types.NormalizeKnowledgeFolderPath(folderPath)
+	if normalized == "" {
+		return nil, werrors.NewBadRequestError("文件夹路径不能为空")
+	}
+	kb, err := s.kbService.GetKnowledgeBaseByID(ctx, kbID)
+	if err != nil {
+		return nil, err
+	}
+	if kb == nil || kb.ID != kbID {
+		return nil, werrors.NewNotFoundError("knowledge base not found")
+	}
+	return s.repo.ListKnowledgeByFolderPath(ctx, kb.TenantID, kbID, normalized)
+}
+
 // normalizeTargetFolderPath canonicalizes a caller-supplied destination folder
 // and applies the same input validation as the upload path, since the value ends
 // up rendered as sidebar tree labels.

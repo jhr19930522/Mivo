@@ -237,3 +237,122 @@ export function applyOptimisticFolderRename<T extends OptimisticDocumentCard>(pa
     selectedFolderPath: nextSelectedPath,
   }
 }
+
+export function parentFolderPath(path: string): string {
+  const normalized = normalizeFolderPath(path)
+  if (!normalized) return ''
+  const idx = normalized.lastIndexOf('/')
+  return idx >= 0 ? normalized.slice(0, idx) : ''
+}
+
+function removeFolderNode(
+  nodes: KnowledgeFolderNode[],
+  target: string,
+): { nodes: KnowledgeFolderNode[]; removedTotal: number } {
+  const next: KnowledgeFolderNode[] = []
+  let removedTotal = 0
+  for (const node of nodes) {
+    if (node.path === target) {
+      removedTotal += node.total_count ?? 0
+      continue
+    }
+    const childResult = removeFolderNode(node.children || [], target)
+    if (childResult.removedTotal > 0) {
+      removedTotal += childResult.removedTotal
+      const nextTotal = Math.max(0, (node.total_count ?? 0) - childResult.removedTotal)
+      const nextDirect = node.document_count ?? 0
+      // Drop ancestors that only existed to hold the deleted subfolder.
+      if (nextDirect === 0 && childResult.nodes.length === 0) {
+        continue
+      }
+      next.push({
+        ...node,
+        total_count: nextTotal,
+        children: childResult.nodes,
+      })
+    } else {
+      next.push(node)
+    }
+  }
+  return { nodes: next, removedTotal }
+}
+
+export function applyOptimisticFolderDelete<T extends OptimisticDocumentCard>(params: {
+  cards: T[]
+  total: number
+  folderTree: KnowledgeFolderTree | null
+  selectedFolderPath: string
+  targetFolderPath: string
+}): {
+  cards: T[]
+  total: number
+  folderTree: KnowledgeFolderTree | null
+  selectedFolderPath: string
+} {
+  const target = normalizeFolderPath(params.targetFolderPath)
+  if (!target) {
+    return {
+      cards: params.cards,
+      total: params.total,
+      folderTree: params.folderTree,
+      selectedFolderPath: params.selectedFolderPath,
+    }
+  }
+
+  const nextTree = cloneFolderTree(params.folderTree)
+  if (nextTree) {
+    const removed = removeFolderNode(nextTree.folders || [], target)
+    nextTree.folders = removed.nodes
+    nextTree.total_document_count = Math.max(0, (nextTree.total_document_count ?? 0) - removed.removedTotal)
+  }
+
+  let removedCards = 0
+  const nextCards: T[] = []
+  for (const card of params.cards) {
+    const cardPath = normalizeFolderPath(card.folder_path || '')
+    if (isWithinFolder(cardPath, target)) {
+      removedCards += 1
+      continue
+    }
+    nextCards.push(card)
+  }
+
+  const currentSelected = normalizeFolderPath(params.selectedFolderPath)
+  const nextSelectedPath = isWithinFolder(currentSelected, target)
+    ? parentFolderPath(target)
+    : currentSelected
+
+  return {
+    cards: nextCards,
+    total: Math.max(0, params.total - removedCards),
+    folderTree: nextTree,
+    selectedFolderPath: nextSelectedPath,
+  }
+}
+
+export async function waitForFolderDeletion(
+  targetFolderPath: string,
+  fetchTree: () => Promise<KnowledgeFolderTree | null>,
+  options: {
+    isActive?: () => boolean
+    attempts?: number
+    delay?: () => Promise<void>
+  } = {},
+): Promise<'completed' | 'pending' | 'cancelled'> {
+  const target = normalizeFolderPath(targetFolderPath)
+  if (!target) return 'completed'
+  const isActive = options.isActive ?? (() => true)
+  const delay = options.delay ?? (() => new Promise<void>((resolve) => setTimeout(resolve, 1000)))
+  const attempts = options.attempts ?? 30
+  const hasPath = (nodes: KnowledgeFolderNode[] | undefined): boolean =>
+    (nodes || []).some((node) => node.path === target || hasPath(node.children))
+
+  for (let i = 0; i < attempts; i += 1) {
+    if (!isActive()) return 'cancelled'
+    const tree = await fetchTree()
+    if (!isActive()) return 'cancelled'
+    if (!tree || !hasPath(tree.folders)) return 'completed'
+    if (i + 1 < attempts) await delay()
+  }
+  return isActive() ? 'pending' : 'cancelled'
+}

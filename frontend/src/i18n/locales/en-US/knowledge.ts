@@ -151,7 +151,16 @@ export default {
       renamePlaceholder: 'Folder name',
       renameSuccess: 'Folder renamed',
       renameFailed: 'Could not rename the folder',
-      renameInvalid: 'A folder cannot be moved inside itself'
+      renameInvalid: 'A folder cannot be moved inside itself',
+      delete: 'Delete folder',
+      deleteConfirmTitle: 'Delete entire folder',
+      deleteConfirmBody: 'Delete folder "{name}" and all {count} documents inside it and its subfolders? Associated chunks, embeddings, and files will be permanently removed.',
+      deleteContributorHint: 'As a Contributor, you can delete this folder only if every document inside it and its subfolders was uploaded by you.',
+      deleteConfirmAction: 'Delete folder',
+      deleteSubmitted: 'Deleting folder "{name}" ({count} documents)…',
+      deleteSuccess: 'Deleted folder "{name}" ({count} documents)',
+      deletePending: 'Folder "{name}" is still being cleaned up in the background. Please refresh shortly.',
+      deleteFailed: 'Could not delete the folder'
     },
     moveToFolder: {
       action: 'Move to folder',

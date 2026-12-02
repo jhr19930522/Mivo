@@ -113,3 +113,39 @@ func TestRenameKnowledgeFolderPathUnderscoreInPath(t *testing.T) {
 	assert.Equal(t, "handbook", folderPathOf(t, db, parent))
 	assert.Equal(t, "handbook/spec", folderPathOf(t, db, child))
 }
+
+func TestListKnowledgeByFolderPath(t *testing.T) {
+	db := setupKnowledgeTestDB(t)
+	repo := NewKnowledgeRepository(db).(*knowledgeRepository)
+	ctx := context.Background()
+
+	const tenantID = uint64(1)
+	kbID := uuid.New().String()
+	otherKBID := uuid.New().String()
+
+	_ = insertKnowledgeInFolder(t, db, tenantID, kbID, "", "root.md")
+	direct := insertKnowledgeInFolder(t, db, tenantID, kbID, "my_docs", "direct.md")
+	nested := insertKnowledgeInFolder(t, db, tenantID, kbID, "my_docs/sub/v1", "nested.md")
+	deleting := insertKnowledgeInFolder(t, db, tenantID, kbID, "my_docs/sub", "deleting.md")
+	_ = insertKnowledgeInFolder(t, db, tenantID, kbID, "myXdocs", "wildcard-trap.md")
+	_ = insertKnowledgeInFolder(t, db, tenantID, kbID, "my_docs_other", "prefix-trap.md")
+	_ = insertKnowledgeInFolder(t, db, tenantID, otherKBID, "my_docs", "other-kb.md")
+
+	require.NoError(t, db.Exec(`UPDATE knowledges SET parse_status = 'deleting' WHERE id = ?`, deleting).Error)
+
+	rows, err := repo.ListKnowledgeByFolderPath(ctx, tenantID, kbID, "my_docs")
+	require.NoError(t, err)
+	gotIDs := make([]string, 0, len(rows))
+	for _, r := range rows {
+		gotIDs = append(gotIDs, r.ID)
+	}
+	assert.ElementsMatch(t, []string{direct, nested}, gotIDs,
+		"must return only exact folder and descendant subfolders, escaping SQL wildcards and excluding deleting rows")
+
+	emptyRows, err := repo.ListKnowledgeByFolderPath(ctx, tenantID, kbID, "missing")
+	require.NoError(t, err)
+	assert.Empty(t, emptyRows)
+
+	_, err = repo.ListKnowledgeByFolderPath(ctx, tenantID, kbID, "")
+	assert.Error(t, err, "empty folder path must be rejected")
+}

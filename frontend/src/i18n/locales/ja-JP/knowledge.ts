@@ -151,7 +151,16 @@ export default {
       renamePlaceholder: 'フォルダ名',
       renameSuccess: 'フォルダ名を変更しました',
       renameFailed: 'フォルダ名を変更できませんでした',
-      renameInvalid: 'フォルダを自身の配下に移動することはできません'
+      renameInvalid: 'フォルダを自身の配下に移動することはできません',
+      delete: 'フォルダを削除',
+      deleteConfirmTitle: 'フォルダ全体を削除',
+      deleteConfirmBody: 'フォルダ「{name}」とその配下のサブフォルダに含まれる {count} 件のドキュメントをすべて削除しますか？関連するチャンク、ベクトル、ファイルも完全に削除され、元に戻せません。',
+      deleteContributorHint: 'コントリビューター権限では、このフォルダおよびサブフォルダ内のすべてのドキュメントがご自身でアップロードしたものである場合のみ削除できます。',
+      deleteConfirmAction: '削除する',
+      deleteSubmitted: 'フォルダ「{name}」（{count} 件）の削除を受け付けました',
+      deleteSuccess: 'フォルダ「{name}」（{count} 件）を削除しました',
+      deletePending: 'フォルダ「{name}」はバックグラウンドで削除処理中です。しばらくしてから再読み込みしてください',
+      deleteFailed: 'フォルダを削除できませんでした'
     },
     moveToFolder: {
       action: 'フォルダに移動',
