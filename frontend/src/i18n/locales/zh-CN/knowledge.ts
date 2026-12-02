@@ -208,6 +208,23 @@ export default {
         description: '为 CSV/Excel 摘要补充业务背景和字段语义，帮助后续检索理解表格内容',
         placeholder: '例如：这是销售订单表，金额单位为元，status 字段使用公司内部状态码…'
       },
+      indexSchedule: {
+        label: '文档索引调度策略',
+        description: '选择新上传文档是立即进入解析与索引队列，还是保持「待索引」状态并在设定的 Cron 窗口批量触发索引。',
+        modeRealtime: '实时索引（上传后立即触发）',
+        modeCron: '定时索引（Cron 窗口批量触发）',
+        cronLabel: 'Cron 表达式',
+        cronDescription: '标准 5 段式 Cron 表达式（分 时 日 月 周），决定该空间待索引文档的定时触发窗口。',
+        cronPlaceholder: '例如：0 2 * * *（每日 02:00）',
+        cronRequired: '定时索引模式下必须填写 Cron 表达式',
+        cronInvalid: 'Cron 表达式格式无效（例如：0 2 * * *）',
+        presets: {
+          daily02: '每日 02:00',
+          nightly23: '每晚 23:00',
+          every2h: '每 2 小时',
+          weekday01: '工作日 01:00'
+        }
+      },
       questionGeneration: {
         modelLabel: '问题生成模型',
         modelDescription: '留空时使用知识库摘要模型。',
@@ -1670,7 +1687,12 @@ export default {
     stalledHint: '已 {minutes} 分钟没有进展，可能已卡住。可打开 Trace 查看停在哪一步，或停止解析后重建知识。',
     statusQueued: '排队中',
     queuedHint: '已 {minutes} 分钟没有进展，但仍有任务在队列中等待处理，通常是任务积压，稍后会自动继续。',
+    statusPendingIndex: '待索引',
+    pendingIndexHint: '文件已落盘，支持零秒浏览、文件名检索、预览与下载；全文与语义索引已排队等待处理。',
     statusFailed: '失败',
+    statusFailedIndex: '索引失败',
+    failedIndexHint: '后台索引失败，但不影响文档浏览、文件名搜索、预览和下载；可点击重新索引。',
+    reindexNow: '重新索引',
     statusCancelled: '已取消',
     statusDraft: '草稿',
     noDescription: '暂无描述',

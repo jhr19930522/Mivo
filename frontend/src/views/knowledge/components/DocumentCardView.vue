@@ -76,7 +76,7 @@ const emit = defineEmits<{
   (e: 'open', item: KnowledgeCard): void;
   (e: 'toggle-checkbox', id: string, checked: boolean, ctx?: { e?: Event }): void;
   (e: 'menu-visible-change', visible: boolean, item: KnowledgeCard): void;
-  (e: 'action', action: 'download' | 'edit' | 'view-trace' | 'reparse' | 'cancel-parse' | 'move' | 'move-folder' | 'batch-manage' | 'delete', item: KnowledgeCard): void;
+  (e: 'action', action: 'download' | 'edit' | 'view-trace' | 'reparse' | 'reindex-now' | 'cancel-parse' | 'move' | 'move-folder' | 'batch-manage' | 'delete', item: KnowledgeCard): void;
   (e: 'tags-changed', payload?: { deletedTagId?: string }): void;
   (e: 'open-folder', path: string): void;
   (e: 'move-to-folder', item: KnowledgeCard, folderPath: string): void;
@@ -118,9 +118,11 @@ const onMenuVisibleChange = (visible: boolean, item: KnowledgeCard, index: numbe
 };
 
 // --- Parse status helpers ---
-const CANCELABLE_PARSE_STATUSES = new Set(['pending', 'processing', 'finalizing']);
+const CANCELABLE_PARSE_STATUSES = new Set(['pending', 'pending_index', 'processing', 'finalizing']);
 const isParseInFlight = (status?: string): boolean =>
   CANCELABLE_PARSE_STATUSES.has(String(status ?? ''));
+const isFailedStatus = (status?: string): boolean =>
+  status === 'failed' || status === 'failed_index';
 
 const isTraceMenuVisible = (item: KnowledgeCard): boolean => {
   if (!item?.id) return false;
@@ -131,6 +133,9 @@ const isTraceMenuVisible = (item: KnowledgeCard): boolean => {
 const inFlightCardStatusText = (item: KnowledgeCard): string => {
   const stall = shownStall(item.stall_state, item.stalled_minutes);
   if (stall) return t(stall === 'queued' ? 'knowledgeBase.statusQueued' : 'knowledgeBase.statusStalled');
+  if (item.parse_status === 'pending_index') {
+    return t('knowledgeBase.statusPendingIndex');
+  }
   if (item.parse_status === 'finalizing') {
     if (item.summary_status === 'pending' || item.summary_status === 'processing') {
       return t('knowledgeBase.generatingSummary');
@@ -554,17 +559,27 @@ const handleAction = (action: 'download' | 'edit' | 'view-trace' | 'reparse' | '
             <t-icon name="chart-line" />
           </button>
         </div>
-        <div v-else-if="item.parse_status === 'failed'" class="card-analyze failure card-analyze-trace">
+        <div v-else-if="isFailedStatus(item.parse_status)" class="card-analyze failure card-analyze-trace">
           <t-icon name="close-circle" class="card-analyze-loading failure"></t-icon>
           <span
             class="card-analyze-txt failure card-analyze-trace-link"
             role="button"
             tabindex="0"
-            :title="$t('knowledgeStages.viewTrace')"
+            :title="(item as any).error_message || $t('knowledgeStages.viewTrace')"
             @click.stop="handleAction('view-trace', item)"
             @keydown.enter.stop="handleAction('view-trace', item)"
             @keydown.space.prevent.stop="handleAction('view-trace', item)"
-          >{{ $t('knowledgeBase.parsingFailed') }}</span>
+          >{{ $t('knowledgeBase.statusFailedIndex') }}</span>
+          <button
+            v-if="canMutateCard(item)"
+            type="button"
+            class="card-analyze-trace-btn"
+            :title="$t('knowledgeBase.reindexNow')"
+            :aria-label="$t('knowledgeBase.reindexNow')"
+            @click.stop="emit('action', 'reindex-now', item)"
+          >
+            <t-icon name="refresh" />
+          </button>
           <button
             type="button"
             class="card-analyze-trace-btn"
@@ -645,7 +660,7 @@ const handleAction = (action: 'download' | 'edit' | 'view-trace' | 'reparse' | '
             :compact="true"
           />
         </div>
-        <div v-else-if="hoveredCardItem.parse_status === 'failed'" class="card-popover-status failure">
+        <div v-else-if="isFailedStatus(hoveredCardItem.parse_status)" class="card-popover-status failure">
           <KnowledgeProcessingTimeline
             :knowledge-id="hoveredCardItem.id"
             :parse-status="hoveredCardItem.parse_status"

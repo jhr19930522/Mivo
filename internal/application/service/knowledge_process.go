@@ -19,6 +19,7 @@ import (
 	"github.com/Tencent/WeKnora/internal/application/access"
 	"github.com/Tencent/WeKnora/internal/application/repository"
 	chatpipeline "github.com/Tencent/WeKnora/internal/application/service/chat_pipeline"
+	"github.com/Tencent/WeKnora/internal/application/service/indexscheduler"
 	"github.com/Tencent/WeKnora/internal/application/service/retriever"
 	"github.com/Tencent/WeKnora/internal/common"
 	werrors "github.com/Tencent/WeKnora/internal/errors"
@@ -208,7 +209,7 @@ func (s *knowledgeService) processDocumentFromPassage(ctx context.Context,
 	}
 	// Terminal pipeline failures are acknowledged for asynchronous tasks after
 	// their failed state is saved. A synchronous caller still needs that error.
-	if knowledge.ParseStatus == types.ParseStatusFailed {
+	if types.IsFailedParseStatus(knowledge.ParseStatus) {
 		if knowledge.ErrorMessage != "" {
 			return errors.New(knowledge.ErrorMessage)
 		}
@@ -353,7 +354,7 @@ func (s *knowledgeService) failKnowledgeAtEmbedding(
 		return abortRetryErr(ctx, knowledge.ID, status)
 	}
 
-	knowledge.ParseStatus = types.ParseStatusFailed
+	knowledge.ParseStatus = types.FailedParseStatusFor(knowledge)
 	knowledge.ErrorMessage = fmt.Sprintf("%s: %v", what, cause)
 	knowledge.UpdatedAt = time.Now()
 	if err := s.updateKnowledgeUnlessSourceReplaced(ctx, knowledge); err != nil {
@@ -500,7 +501,7 @@ func (s *knowledgeService) failKnowledgeAfterSwapCleanup(
 	previousStorageSize int64,
 	errMsg string,
 ) {
-	knowledge.ParseStatus = types.ParseStatusFailed
+	knowledge.ParseStatus = types.FailedParseStatusFor(knowledge)
 	knowledge.ErrorMessage = errMsg
 	if hadPreviousContent {
 		if knowledge.EnableStatus == "enabled" {
@@ -3293,9 +3294,10 @@ func (s *knowledgeService) reparseKnowledge(
 	// reparse (#5002); otherwise Graph Search, Agent QA document listings and
 	// vector-store cleanup lose sight of it before processChunks swaps it out.
 	if !tasksDequeued && hasPreviousIndexedContent(existing) {
-		existing.ParseStatus = types.ParseStatusPending
+		existing.ParseStatus = types.PendingParseStatusFor(existing)
 		existing.ErrorMessage = ""
 		existing.PendingSubtasksCount = 0
+		indexscheduler.ResetAutoRetryMetadata(existing)
 	} else {
 		resetKnowledgeForReparse(existing, kb)
 	}
@@ -3482,7 +3484,7 @@ func (s *knowledgeService) reparseKnowledge(
 // new processing attempt rather than retaining terminal state from the
 // previous one.
 func resetKnowledgeForReparse(knowledge *types.Knowledge, kb *types.KnowledgeBase) {
-	knowledge.ParseStatus = types.ParseStatusPending
+	knowledge.ParseStatus = types.PendingParseStatusFor(knowledge)
 	knowledge.EnableStatus = "disabled"
 	knowledge.Description = ""
 	knowledge.ProcessedAt = nil
@@ -3491,6 +3493,7 @@ func resetKnowledgeForReparse(knowledge *types.Knowledge, kb *types.KnowledgeBas
 	// UpdateKnowledge deliberately omits pending_subtasks_count, so callers
 	// must still persist this reset through an explicit column update.
 	knowledge.PendingSubtasksCount = 0
+	indexscheduler.ResetAutoRetryMetadata(knowledge)
 }
 
 // CancelKnowledgeParse marks an in-progress parse as cancelled by the user.
@@ -3530,7 +3533,7 @@ func (s *knowledgeService) CancelKnowledgeParse(
 		// raced an enqueue, but skip the row update / span close path.
 		s.dequeueKnowledgeTasks(ctx, knowledgeID)
 		return existing, nil
-	case types.ParseStatusCompleted, types.ParseStatusFailed:
+	case types.ParseStatusCompleted, types.ParseStatusFailed, types.ParseStatusFailedIndex:
 		return nil, werrors.NewBadRequestError("解析已结束，无法取消")
 	case types.ParseStatusDeleting:
 		return nil, werrors.NewBadRequestError("知识正在删除中，无法取消解析")
@@ -3910,7 +3913,7 @@ func (s *knowledgeService) settleKnowledgeBaseReadFailure(
 	}
 	logger.Warnf(ctx, "%s: knowledge base %s no longer exists, settling knowledge %s as failed",
 		logPrefix, knowledge.KnowledgeBaseID, knowledge.ID)
-	knowledge.ParseStatus = types.ParseStatusFailed
+	knowledge.ParseStatus = types.FailedParseStatusFor(knowledge)
 	knowledge.ErrorMessage = fmt.Sprintf("failed to get knowledge base: %v", readErr)
 	knowledge.UpdatedAt = time.Now()
 	if err := s.repo.UpdateKnowledge(ctx, knowledge); err != nil {
@@ -4115,7 +4118,7 @@ func (s *knowledgeService) ProcessDocument(ctx context.Context, t *asynq.Task) e
 		return nil // 幂等：已完成的任务直接返回
 	}
 
-	if knowledge.ParseStatus == types.ParseStatusFailed {
+	if types.IsFailedParseStatus(knowledge.ParseStatus) {
 		// 检查是否可恢复（例如：超时、临时错误等）
 		// 对于不可恢复的错误，直接返回
 		logger.Warnf(
@@ -4128,8 +4131,9 @@ func (s *knowledgeService) ProcessDocument(ctx context.Context, t *asynq.Task) e
 	}
 
 	// 检查是否有部分处理（有chunks但状态不是completed）
-	if knowledge.ParseStatus != "completed" && knowledge.ParseStatus != "pending" &&
-		knowledge.ParseStatus != "processing" {
+	if knowledge.ParseStatus != types.ParseStatusCompleted &&
+		!types.IsPendingParseStatus(knowledge.ParseStatus) &&
+		knowledge.ParseStatus != types.ParseStatusProcessing {
 		// 状态异常，记录日志但继续处理
 		logger.Warnf(ctx, "Unexpected parse status: %s for knowledge: %s", knowledge.ParseStatus, payload.KnowledgeID)
 	}
@@ -4194,7 +4198,7 @@ func (s *knowledgeService) ProcessDocument(ctx context.Context, t *asynq.Task) e
 	if payload.FilePath != "" && !payload.EnableMultimodel && IsImageType(payload.FileType) {
 		logger.GetLogger(ctx).WithField("knowledge_id", knowledge.ID).
 			WithField("error", ErrImageNotParse).Errorf("processDocument image without enable multimodel")
-		knowledge.ParseStatus = "failed"
+		knowledge.ParseStatus = types.FailedParseStatusFor(knowledge)
 		knowledge.ErrorMessage = ErrImageNotParse.Error()
 		knowledge.UpdatedAt = time.Now()
 		s.repo.UpdateKnowledge(ctx, knowledge)
@@ -4205,7 +4209,7 @@ func (s *knowledgeService) ProcessDocument(ctx context.Context, t *asynq.Task) e
 	if payload.FilePath != "" && IsAudioType(payload.FileType) && !eff.ASRConfig.IsASREnabled() {
 		logger.GetLogger(ctx).WithField("knowledge_id", knowledge.ID).
 			Errorf("processDocument audio without ASR model configured")
-		knowledge.ParseStatus = "failed"
+		knowledge.ParseStatus = types.FailedParseStatusFor(knowledge)
 		knowledge.ErrorMessage = "上传音频文件需要设置ASR语音识别模型"
 		knowledge.UpdatedAt = time.Now()
 		s.repo.UpdateKnowledge(ctx, knowledge)
@@ -4216,7 +4220,7 @@ func (s *knowledgeService) ProcessDocument(ctx context.Context, t *asynq.Task) e
 	if payload.FilePath != "" && IsVideoType(payload.FileType) {
 		logger.GetLogger(ctx).WithField("knowledge_id", knowledge.ID).
 			Errorf("processDocument video not supported")
-		knowledge.ParseStatus = "failed"
+		knowledge.ParseStatus = types.FailedParseStatusFor(knowledge)
 		knowledge.ErrorMessage = "暂不支持视频文件"
 		knowledge.UpdatedAt = time.Now()
 		s.repo.UpdateKnowledge(ctx, knowledge)
@@ -4468,7 +4472,7 @@ func (s *knowledgeService) ProcessDocument(ctx context.Context, t *asynq.Task) e
 		}
 		logger.Errorf(ctx, "Knowledge %s: %s", knowledge.ID, message)
 		cleanupUnboundInlineImages(ctx, imageFileSvc, storedImages)
-		knowledge.ParseStatus = types.ParseStatusFailed
+		knowledge.ParseStatus = types.FailedParseStatusFor(knowledge)
 		knowledge.ErrorMessage = message
 		knowledge.UpdatedAt = time.Now()
 		s.beginStage(ctx, knowledge.ID, types.StageChunking, nil)
@@ -4887,7 +4891,7 @@ func (s *knowledgeService) failKnowledge(
 		return nil, nil
 	}
 	if isLastRetry {
-		knowledge.ParseStatus = "failed"
+		knowledge.ParseStatus = types.FailedParseStatusFor(knowledge)
 		knowledge.ErrorMessage = errMsg
 		knowledge.UpdatedAt = time.Now()
 		if err := s.updateKnowledgeUnlessSourceReplaced(ctx, knowledge); err != nil {

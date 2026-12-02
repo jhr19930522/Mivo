@@ -142,7 +142,7 @@ func (s *KnowledgeAutoTagService) Handle(ctx context.Context, task *asynq.Task) 
 	}
 	if knowledge.ParseStatus == types.ParseStatusCancelled ||
 		knowledge.ParseStatus == types.ParseStatusDeleting ||
-		knowledge.ParseStatus == types.ParseStatusFailed {
+		types.IsFailedParseStatus(knowledge.ParseStatus) {
 		return skip("knowledge_not_active", types.JSONMap{"parse_status": knowledge.ParseStatus})
 	}
 

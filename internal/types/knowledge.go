@@ -45,6 +45,10 @@ const (
 const (
 	// ParseStatusPending indicates the knowledge is waiting to be processed
 	ParseStatusPending = "pending"
+	// ParseStatusPendingIndex indicates the Document file and metadata have been
+	// persisted atomically (visible, filename-searchable, previewable, and
+	// downloadable at 0s) and are waiting for realtime or Cron-scheduled indexing.
+	ParseStatusPendingIndex = "pending_index"
 	// ParseStatusProcessing indicates the knowledge is being processed
 	// (DocReader / chunking / embedding stage).
 	ParseStatusProcessing = "processing"
@@ -63,6 +67,9 @@ const (
 	ParseStatusCompleted = "completed"
 	// ParseStatusFailed indicates the knowledge processing failed
 	ParseStatusFailed = "failed"
+	// ParseStatusFailedIndex indicates Document parsing, OCR, or embedding failed
+	// without blocking browsing, filename search, preview, or download.
+	ParseStatusFailedIndex = "failed_index"
 	// ParseStatusDeleting indicates the knowledge is being deleted (used to prevent async task conflicts)
 	ParseStatusDeleting = "deleting"
 	// ParseStatusCancelled indicates parsing was cancelled by the user.
@@ -71,6 +78,46 @@ const (
 	// chunks/index are kept so the user can re-trigger parsing via reparse.
 	ParseStatusCancelled = "cancelled"
 )
+
+// IsPendingParseStatus reports whether status represents a queued/unindexed waiting state.
+func IsPendingParseStatus(status string) bool {
+	return status == ParseStatusPending || status == ParseStatusPendingIndex
+}
+
+// IsFailedParseStatus reports whether status represents an indexing/processing failure state.
+func IsFailedParseStatus(status string) bool {
+	return status == ParseStatusFailed || status == ParseStatusFailedIndex
+}
+
+// IsInFlightParseStatus reports whether status represents a pre-terminal indexing state.
+func IsInFlightParseStatus(status string) bool {
+	switch status {
+	case ParseStatusPending, ParseStatusPendingIndex, ParseStatusProcessing, ParseStatusFinalizing:
+		return true
+	default:
+		return false
+	}
+}
+
+// PendingParseStatusFor returns ParseStatusPendingIndex for file Documents and
+// rows participating in Mivo's decoupled indexing lifecycle, while preserving
+// ParseStatusPending for legacy/non-file entries.
+func PendingParseStatusFor(k *Knowledge) string {
+	if k != nil && (k.Type == "file" || k.ParseStatus == ParseStatusPendingIndex || k.ParseStatus == ParseStatusFailedIndex) {
+		return ParseStatusPendingIndex
+	}
+	return ParseStatusPending
+}
+
+// FailedParseStatusFor returns ParseStatusFailedIndex for file Documents and
+// rows participating in Mivo's decoupled indexing lifecycle, while preserving
+// ParseStatusFailed for legacy/non-file entries.
+func FailedParseStatusFor(k *Knowledge) string {
+	if k != nil && (k.Type == "file" || k.ParseStatus == ParseStatusPendingIndex || k.ParseStatus == ParseStatusFailedIndex) {
+		return ParseStatusFailedIndex
+	}
+	return ParseStatusFailed
+}
 
 // Summary status constants for async summary generation
 const (

@@ -229,11 +229,7 @@ func summaryStatusClosedExpr(closed string) clause.Expr {
 // isInFlightParseStatus reports whether a parse run may still own queued or
 // running tasks for a knowledge in this status.
 func isInFlightParseStatus(status string) bool {
-	switch status {
-	case types.ParseStatusPending, types.ParseStatusProcessing, types.ParseStatusFinalizing:
-		return true
-	}
-	return false
+	return types.IsInFlightParseStatus(status)
 }
 
 // finalizeSubtaskDetachedTimeout bounds the detached decrement so a wedged DB

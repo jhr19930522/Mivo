@@ -166,7 +166,14 @@ func applyKnowledgeListFilter(query *gorm.DB, filter types.KnowledgeListFilter) 
 		}
 	}
 	if filter.ParseStatus != "" {
-		query = query.Where("parse_status = ?", filter.ParseStatus)
+		switch {
+		case types.IsPendingParseStatus(filter.ParseStatus):
+			query = query.Where("parse_status IN ?", []string{types.ParseStatusPending, types.ParseStatusPendingIndex})
+		case types.IsFailedParseStatus(filter.ParseStatus):
+			query = query.Where("parse_status IN ?", []string{types.ParseStatusFailed, types.ParseStatusFailedIndex})
+		default:
+			query = query.Where("parse_status = ?", filter.ParseStatus)
+		}
 	} else {
 		// Hide rows that are mid-deletion so an async delete never lingers in the
 		// document list as if it were a normal entry (issue #2192). The delete
@@ -432,7 +439,7 @@ func (r *knowledgeRepository) CheckKnowledgeExists(
 	// "document already exists" that only manual SQL could clear (issue #3338).
 	query := r.db.WithContext(ctx).Model(&types.Knowledge{}).
 		Where("tenant_id = ? AND knowledge_base_id = ? AND parse_status NOT IN ?",
-			tenantID, kbID, []string{"failed", "deleting"})
+			tenantID, kbID, []string{"failed", types.ParseStatusFailedIndex, "deleting"})
 
 	if params.ExcludeKnowledgeID != "" {
 		query = query.Where("id <> ?", params.ExcludeKnowledgeID)

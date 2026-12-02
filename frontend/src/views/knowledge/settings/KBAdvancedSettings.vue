@@ -6,6 +6,66 @@
     </div>
 
     <div class="settings-group">
+      <!-- Space Indexing Schedule Mode (realtime vs cron batch window, ADR-0006) -->
+      <div class="setting-row">
+        <div class="setting-info">
+          <label>{{ $t('knowledgeEditor.advanced.indexSchedule.label') }}</label>
+          <p class="desc">{{ $t('knowledgeEditor.advanced.indexSchedule.description') }}</p>
+        </div>
+        <div class="setting-control">
+          <t-radio-group
+            v-model="localIndexSchedule.mode"
+            variant="default-filled"
+            size="small"
+            @change="emitIndexSchedule"
+          >
+            <t-radio-button value="realtime">
+              {{ $t('knowledgeEditor.advanced.indexSchedule.modeRealtime') }}
+            </t-radio-button>
+            <t-radio-button value="cron">
+              {{ $t('knowledgeEditor.advanced.indexSchedule.modeCron') }}
+            </t-radio-button>
+          </t-radio-group>
+        </div>
+      </div>
+
+      <div v-if="localIndexSchedule.mode === 'cron'" class="subsection">
+        <div class="setting-row setting-row-vertical">
+          <div class="setting-info">
+            <label>{{ $t('knowledgeEditor.advanced.indexSchedule.cronLabel') }} <span class="required">*</span></label>
+            <p class="desc">{{ $t('knowledgeEditor.advanced.indexSchedule.cronDescription') }}</p>
+          </div>
+          <div class="setting-control index-schedule-cron-control">
+            <t-input
+              v-model="localIndexSchedule.cronExpr"
+              :placeholder="$t('knowledgeEditor.advanced.indexSchedule.cronPlaceholder')"
+              :status="cronValidation.valid ? undefined : 'error'"
+              :maxlength="64"
+              @change="emitIndexSchedule"
+            />
+            <div class="index-schedule-presets">
+              <button
+                v-for="preset in INDEX_CRON_PRESETS"
+                :key="preset.key"
+                type="button"
+                class="index-schedule-preset-btn"
+                :class="{ active: localIndexSchedule.cronExpr.trim() === preset.expr }"
+                @click="applyCronPreset(preset.expr)"
+              >
+                {{ $t(`knowledgeEditor.advanced.indexSchedule.presets.${preset.key}`) }}
+              </button>
+            </div>
+            <p v-if="!cronValidation.valid" class="index-schedule-error">
+              {{
+                cronValidation.reason === 'required'
+                  ? $t('knowledgeEditor.advanced.indexSchedule.cronRequired')
+                  : $t('knowledgeEditor.advanced.indexSchedule.cronInvalid')
+              }}
+            </p>
+          </div>
+        </div>
+      </div>
+
       <!-- Question Generation feature (only useful for RAG indexing) -->
       <template v-if="ragEnabled !== false">
       <div class="setting-row">
@@ -195,8 +255,14 @@
 </template>
 
 <script setup lang="ts">
-import { ref, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import ModelSelector from '@/components/ModelSelector.vue'
+import {
+  INDEX_CRON_PRESETS,
+  normalizeIndexScheduleMode,
+  validateIndexCronExpr,
+  type IndexScheduleConfig,
+} from './indexSchedule'
 
 interface QuestionGenerationConfig {
   modelId?: string
@@ -219,6 +285,7 @@ interface ProfileConfig {
 }
 
 interface Props {
+  indexSchedule?: IndexScheduleConfig
   questionGeneration?: QuestionGenerationConfig
   autoTag?: AutoTagConfig
   profileConfig?: ProfileConfig
@@ -233,11 +300,43 @@ const props = withDefaults(defineProps<Props>(), {
 })
 
 const emit = defineEmits<{
+  'update:indexSchedule': [value: IndexScheduleConfig]
   'update:questionGeneration': [value: QuestionGenerationConfig]
   'update:autoTag': [value: AutoTagConfig]
   'update:profileConfig': [value: ProfileConfig]
   'update:tableMetadataInstructions': [value: string]
 }>()
+
+const localIndexSchedule = ref<IndexScheduleConfig>({
+  mode: normalizeIndexScheduleMode(props.indexSchedule?.mode),
+  cronExpr: props.indexSchedule?.cronExpr || '',
+})
+
+watch(() => props.indexSchedule, (newVal) => {
+  if (newVal) {
+    localIndexSchedule.value = {
+      mode: normalizeIndexScheduleMode(newVal.mode),
+      cronExpr: newVal.cronExpr || '',
+    }
+  }
+}, { deep: true })
+
+const cronValidation = computed(() =>
+  validateIndexCronExpr(localIndexSchedule.value.mode, localIndexSchedule.value.cronExpr)
+)
+
+const emitIndexSchedule = () => {
+  emit('update:indexSchedule', {
+    mode: normalizeIndexScheduleMode(localIndexSchedule.value.mode),
+    cronExpr: localIndexSchedule.value.cronExpr.trim(),
+  })
+}
+
+const applyCronPreset = (expr: string) => {
+  localIndexSchedule.value.mode = 'cron'
+  localIndexSchedule.value.cronExpr = expr
+  emitIndexSchedule()
+}
 
 const localProfile = ref<ProfileConfig>(
   props.profileConfig
@@ -294,6 +393,48 @@ const handleQuestionGenerationChange = () => {
 <style lang="less" scoped>
 .kb-advanced-settings {
   width: 100%;
+}
+
+.index-schedule-cron-control {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 100%;
+}
+
+.index-schedule-presets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.index-schedule-preset-btn {
+  padding: 3px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--td-component-border);
+  background: var(--td-bg-color-container);
+  color: var(--td-text-color-secondary);
+  font-size: var(--app-text-sm);
+  cursor: pointer;
+  transition: all 0.15s ease;
+
+  &:hover {
+    border-color: var(--td-brand-color);
+    color: var(--td-brand-color);
+  }
+
+  &.active {
+    border-color: var(--td-brand-color);
+    background: var(--td-brand-color-light);
+    color: var(--td-brand-color);
+    font-weight: 500;
+  }
+}
+
+.index-schedule-error {
+  margin: 0;
+  font-size: var(--app-text-sm);
+  color: var(--td-error-color);
 }
 
 .section-header {

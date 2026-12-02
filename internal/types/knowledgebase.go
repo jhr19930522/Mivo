@@ -66,6 +66,12 @@ type KnowledgeBase struct {
 	// SpaceType classifies this Space into one of Mivo's three tiers:
 	// public_plaza, department_project, or personal_vault.
 	SpaceType SpaceType `yaml:"space_type"              json:"space_type"              gorm:"type:varchar(32);not null;default:'department_project'" enums:"public_plaza,department_project,personal_vault" extensions:"x-agent"`
+	// IndexScheduleMode controls whether newly uploaded Documents in this Space
+	// dispatch indexing immediately ("realtime", default) or wait for the Space's
+	// scheduled Cron batch window ("cron") (ADR-0006, Issue #5).
+	IndexScheduleMode IndexScheduleMode `yaml:"index_schedule_mode"     json:"index_schedule_mode"     gorm:"type:varchar(16);not null;default:'realtime'" enums:"realtime,cron" extensions:"x-agent"`
+	// IndexCronExpr stores the Cron expression evaluated when IndexScheduleMode is "cron".
+	IndexCronExpr string `yaml:"index_cron_expr"         json:"index_cron_expr"         gorm:"type:varchar(64);not null;default:''" extensions:"x-agent"`
 	// Whether this knowledge base is temporary (ephemeral) and should be hidden from UI
 	IsTemporary bool `yaml:"is_temporary"            json:"is_temporary"            gorm:"default:false"`
 	// Description of the knowledge base
@@ -200,6 +206,10 @@ type KnowledgeBaseConfig struct {
 	ExtractConfig *ExtractConfig `json:"extract_config,omitempty"`
 	// QuestionGenerationConfig replaces generated-question settings when set. nil means no change.
 	QuestionGenerationConfig *QuestionGenerationConfig `json:"question_generation_config,omitempty"`
+	// IndexScheduleMode changes the Space's indexing schedule mode ("realtime" or "cron"). nil means no change.
+	IndexScheduleMode *IndexScheduleMode `json:"index_schedule_mode,omitempty"`
+	// IndexCronExpr changes the Space's Cron expression for batch indexing. nil means no change.
+	IndexCronExpr *string `json:"index_cron_expr,omitempty"`
 }
 
 const (
@@ -892,6 +902,8 @@ func (kb *KnowledgeBase) EnsureDefaults() {
 	if kb.Type == "" {
 		kb.Type = KnowledgeBaseTypeDocument
 	}
+	kb.IndexScheduleMode = NormalizeIndexScheduleMode(kb.IndexScheduleMode)
+	kb.IndexCronExpr = strings.TrimSpace(kb.IndexCronExpr)
 	// Clear type-specific configs that don't belong
 	if kb.Type != KnowledgeBaseTypeFAQ {
 		kb.FAQConfig = nil
@@ -979,6 +991,7 @@ func (kb *KnowledgeBase) Capabilities() KBCapabilities {
 func (kb *KnowledgeBase) MarshalJSON() ([]byte, error) {
 	type alias KnowledgeBase
 	redacted := *kb
+	redacted.IndexScheduleMode = NormalizeIndexScheduleMode(redacted.IndexScheduleMode)
 	redacted.StorageConfig.SecretID = ""
 	redacted.StorageConfig.SecretKey = ""
 	redacted.VLMConfig.APIKey = ""
@@ -1028,6 +1041,12 @@ func (kb *KnowledgeBase) IsGraphEnabled() bool {
 // Currently only vector and keyword search need embeddings.
 func (kb *KnowledgeBase) NeedsEmbeddingModel() bool {
 	return kb != nil && kb.IndexingStrategy.NeedsEmbedding()
+}
+
+// IsCronIndexScheduled reports whether this Space defers automatic Document indexing
+// to its configured Cron batch window instead of dispatching immediately on upload.
+func (kb *KnowledgeBase) IsCronIndexScheduled() bool {
+	return kb != nil && NormalizeIndexScheduleMode(kb.IndexScheduleMode) == IndexScheduleModeCron
 }
 
 // IsMultimodalEnabled 判断多模态是否启用，由 VLMConfig.IsEnabled() 决定。
