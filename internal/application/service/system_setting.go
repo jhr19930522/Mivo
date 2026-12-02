@@ -63,6 +63,13 @@ type changeMessage struct {
 //
 // Update rejects any key not in this registry — so the UI cannot inject
 // arbitrary keys into the DB, even with an attacker-controlled body.
+// Global AI Auto-Tagging external LLM setting keys (Issue #8).
+const (
+	SettingKeyAutoTagLLMBaseURL   = "mivo.auto_tag.llm_base_url"
+	SettingKeyAutoTagLLMModelName = "mivo.auto_tag.llm_model_name"
+	SettingKeyAutoTagLLMAPIKey    = "mivo.auto_tag.llm_api_key"
+)
+
 type settingSpec struct {
 	// Type is one of "int" | "string" | "bool" | "string_list". Update
 	// validates the payload's Go type against this; reads decode accordingly.
@@ -89,6 +96,10 @@ type settingSpec struct {
 	// Description is shown in the UI under the key. Stored on the row
 	// at first write (mirrors Category).
 	Description string
+	// IsSecret marks keys whose values are encrypted at rest via AES-GCM
+	// (when SYSTEM_AES_KEY is set), redacted in audit logs, and masked on
+	// management List/Get/Update responses.
+	IsSecret bool
 	// RequiresRestart marks keys whose value is bound at process startup
 	// (e.g. asynq worker pool size). The UI shows a restart badge; the
 	// service persists the flag on first write.
@@ -323,6 +334,28 @@ var registry = map[string]settingSpec{
 		Description: "后台任务（文档入库/富化）对单个模型的默认并发上限，按模型 ID 全副本共享。" +
 			"每次调用实时读取，修改后立即生效、无需重启。0 或负数表示关闭默认限制" +
 			"（各模型仍会尊重自身在模型管理里配置的上限）。仅影响后台任务，不影响交互式对话。",
+	},
+	SettingKeyAutoTagLLMBaseURL: {
+		Type:        "string",
+		EnvName:     "MIVO_AUTO_TAG_LLM_BASE_URL",
+		Default:     "",
+		Category:    "auto_tag",
+		Description: "全局 AI 自动打标外部 OpenAI 兼容 LLM 接口地址（如 https://api.openai.com/v1）。仅系统管理员可配置。",
+	},
+	SettingKeyAutoTagLLMModelName: {
+		Type:        "string",
+		EnvName:     "MIVO_AUTO_TAG_LLM_MODEL_NAME",
+		Default:     "",
+		Category:    "auto_tag",
+		Description: "全局 AI 自动打标使用的外部模型名称（如 gpt-4o-mini / deepseek-chat）。仅系统管理员可配置。",
+	},
+	SettingKeyAutoTagLLMAPIKey: {
+		Type:        "string",
+		EnvName:     "MIVO_AUTO_TAG_LLM_API_KEY",
+		Default:     "",
+		Category:    "auto_tag",
+		IsSecret:    true,
+		Description: "全局 AI 自动打标外部 LLM 的 API Key（加密落库，读取时自动脱敏）。仅系统管理员可配置。",
 	},
 }
 
@@ -683,10 +716,21 @@ func (s *systemSettingService) GetInt(ctx context.Context, key string, envName s
 }
 
 // GetString resolves a string setting. Same priority + degradation as GetInt.
+// For secret settings stored with AES-GCM encryption (enc:v1:), GetString
+// transparently decrypts the value for internal backend callers.
 func (s *systemSettingService) GetString(ctx context.Context, key string, envName string, def string) string {
+	spec, known := registry[key]
 	if raw, ok := s.resolveRaw(ctx, key); ok {
 		var v string
 		if err := json.Unmarshal(raw, &v); err == nil {
+			if known && spec.IsSecret {
+				plain, decErr := utils.DecryptStoredSecret(v)
+				if decErr != nil {
+					logger.Warnf(ctx, "[system_settings] %q: failed to decrypt stored secret: %v", key, decErr)
+					return ""
+				}
+				return plain
+			}
 			return v
 		}
 		logger.Warnf(ctx, "[system_settings] %q: cannot parse %s as string, falling back", key, string(raw))
@@ -830,15 +874,17 @@ func (s *systemSettingService) List(ctx context.Context) ([]*types.SystemSetting
 	for _, key := range keys {
 		spec := registry[key]
 		if row := byKey[key]; row != nil {
-			row.Enum = spec.Enum
-			if isBootstrapDefaultRow(row, spec) {
-				row.Value = s.fallbackJSONForSpec(key, spec)
+			copied := *row
+			copied.Enum = spec.Enum
+			copied.IsSecret = copied.IsSecret || spec.IsSecret
+			if isBootstrapDefaultRow(&copied, spec) {
+				copied.Value = s.fallbackJSONForSpec(key, spec)
 			}
-			out = append(out, row)
+			out = append(out, maskSystemSettingForDisplay(&copied))
 			delete(byKey, key)
 			continue
 		}
-		out = append(out, s.virtualSetting(key, spec))
+		out = append(out, maskSystemSettingForDisplay(s.virtualSetting(key, spec)))
 	}
 
 	// Preserve out-of-band rows so operators can still see unexpected
@@ -849,7 +895,8 @@ func (s *systemSettingService) List(ctx context.Context) ([]*types.SystemSetting
 	}
 	sort.Strings(extraKeys)
 	for _, key := range extraKeys {
-		out = append(out, byKey[key])
+		copied := *byKey[key]
+		out = append(out, maskSystemSettingForDisplay(&copied))
 	}
 	return out, nil
 }
@@ -870,13 +917,15 @@ func (s *systemSettingService) Get(ctx context.Context, key string) (*types.Syst
 		return nil, err
 	}
 	if row != nil {
-		row.Enum = spec.Enum
-		if isBootstrapDefaultRow(row, spec) {
-			row.Value = s.fallbackJSONForSpec(key, spec)
+		copied := *row
+		copied.Enum = spec.Enum
+		copied.IsSecret = copied.IsSecret || spec.IsSecret
+		if isBootstrapDefaultRow(&copied, spec) {
+			copied.Value = s.fallbackJSONForSpec(key, spec)
 		}
-		return row, nil
+		return maskSystemSettingForDisplay(&copied), nil
 	}
-	return s.virtualSetting(key, spec), nil
+	return maskSystemSettingForDisplay(s.virtualSetting(key, spec)), nil
 }
 
 func (s *systemSettingService) virtualSetting(key string, spec settingSpec) *types.SystemSetting {
@@ -890,11 +939,50 @@ func (s *systemSettingService) virtualSetting(key string, spec settingSpec) *typ
 		ValueType:       spec.Type,
 		Category:        category,
 		Description:     spec.Description,
-		IsSecret:        false,
+		IsSecret:        spec.IsSecret,
 		RequiresRestart: spec.RequiresRestart,
 		LastModifiedBy:  "",
 		Enum:            spec.Enum,
 	}
+}
+
+// MaskSecretValue returns a redacted representation suitable for management API responses.
+func MaskSecretValue(raw string) string {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return ""
+	}
+	if len(trimmed) <= 8 {
+		return "****"
+	}
+	return trimmed[:4] + "****" + trimmed[len(trimmed)-4:]
+}
+
+func maskSystemSettingForDisplay(row *types.SystemSetting) *types.SystemSetting {
+	if row == nil || !row.IsSecret {
+		return row
+	}
+	copied := *row
+	var stored string
+	if err := json.Unmarshal(copied.Value, &stored); err == nil {
+		if stored == "" {
+			copied.Value = types.JSON(`""`)
+			return &copied
+		}
+		plain, ok := utils.DecryptStoredSecretLenient(stored)
+		masked := "****"
+		if ok && plain != "" {
+			masked = MaskSecretValue(plain)
+		}
+		if b, mErr := json.Marshal(masked); mErr == nil {
+			copied.Value = types.JSON(b)
+		} else {
+			copied.Value = types.JSON(`"****"`)
+		}
+	} else {
+		copied.Value = types.JSON(`"****"`)
+	}
+	return &copied
 }
 
 func (s *systemSettingService) fallbackJSONForSpec(key string, spec settingSpec) types.JSON {
@@ -1031,6 +1119,30 @@ func (s *systemSettingService) Update(ctx context.Context, key string, rawValue 
 		return nil, fmt.Errorf("invalid value for %q: %w", key, err)
 	}
 
+	// Encrypt secret string values at rest before encoding to JSON.
+	if spec.IsSecret && spec.Type == "string" {
+		if strVal, ok := rawValue.(string); ok {
+			trimmed := strings.TrimSpace(strVal)
+			if trimmed != "" {
+				if keyBytes := utils.GetAESKey(); keyBytes != nil {
+					enc, encErr := utils.EncryptAESGCM(trimmed, keyBytes)
+					if encErr != nil {
+						return nil, fmt.Errorf("encrypt secret for %q: %w", key, encErr)
+					}
+					rawValue = enc
+				} else {
+					rawValue = trimmed
+				}
+			} else {
+				rawValue = ""
+			}
+			encoded, err = encodeForType(spec.Type, rawValue)
+			if err != nil {
+				return nil, fmt.Errorf("encode secret for %q: %w", key, err)
+			}
+		}
+	}
+
 	// Capture pre-image for the audit log — pulled fresh, not from
 	// any cache, so concurrent admin edits race-fairly (last writer
 	// wins, audit reflects what was actually replaced).
@@ -1042,7 +1154,7 @@ func (s *systemSettingService) Update(ctx context.Context, key string, rawValue 
 		oldValue = prev.Value
 		category = prev.Category
 		description = prev.Description
-		isSecret = prev.IsSecret
+		isSecret = prev.IsSecret || spec.IsSecret
 		requiresRestart = prev.RequiresRestart
 	} else {
 		// First-write path: derive category/description from registry
@@ -1053,6 +1165,7 @@ func (s *systemSettingService) Update(ctx context.Context, key string, rawValue 
 			category = "general"
 		}
 		description = spec.Description
+		isSecret = spec.IsSecret
 		requiresRestart = spec.RequiresRestart
 	}
 
@@ -1077,15 +1190,8 @@ func (s *systemSettingService) Update(ctx context.Context, key string, rawValue 
 		// the upsert already succeeded. Return the optimistic value.
 		persisted = row
 	}
-	// Mirror the registry-derived enrichment that List/Get apply.
-	// Without this, the persisted row hands back an empty Enum field
-	// to the API client, which causes the management UI to swap a
-	// t-select for a plain text input on the post-save patch and
-	// display the raw enum value (e.g. "self_serve") until the next
-	// full reload. Other registry-only fields (Type via ValueType is
-	// already on the row; Description/Category are persisted) don't
-	// need the same fix-up because they're stored on the row itself.
 	persisted.Enum = spec.Enum
+	persisted.IsSecret = persisted.IsSecret || spec.IsSecret
 
 	// Update local cache inline so this replica's next read sees the
 	// new value without waiting for the pubsub roundtrip. Other replicas
@@ -1098,8 +1204,15 @@ func (s *systemSettingService) Update(ctx context.Context, key string, rawValue 
 	s.dispatchSideEffects(ctx, key)
 
 	s.publishChange(ctx, key)
-	s.emitChangeAudit(ctx, key, spec.Type, oldValue, encoded)
-	return persisted, nil
+	auditOld, auditNew := oldValue, encoded
+	if isSecret {
+		if len(auditOld) > 0 {
+			auditOld = types.JSON(`"[REDACTED]"`)
+		}
+		auditNew = types.JSON(`"[REDACTED]"`)
+	}
+	s.emitChangeAudit(ctx, key, spec.Type, auditOld, auditNew)
+	return maskSystemSettingForDisplay(persisted), nil
 }
 
 // Reset deletes the DB override for `key` so the resolver falls back

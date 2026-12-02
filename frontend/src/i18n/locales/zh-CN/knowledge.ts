@@ -208,6 +208,23 @@ export default {
         description: '为 CSV/Excel 摘要补充业务背景和字段语义，帮助后续检索理解表格内容',
         placeholder: '例如：这是销售订单表，金额单位为元，status 字段使用公司内部状态码…'
       },
+      indexSchedule: {
+        label: '文档索引调度策略',
+        description: '选择新上传文档是立即进入解析与索引队列，还是保持「待索引」状态并在设定的 Cron 窗口批量触发索引。',
+        modeRealtime: '实时索引（上传后立即触发）',
+        modeCron: '定时索引（Cron 窗口批量触发）',
+        cronLabel: 'Cron 表达式',
+        cronDescription: '标准 5 段式 Cron 表达式（分 时 日 月 周），决定该空间待索引文档的定时触发窗口。',
+        cronPlaceholder: '例如：0 2 * * *（每日 02:00）',
+        cronRequired: '定时索引模式下必须填写 Cron 表达式',
+        cronInvalid: 'Cron 表达式格式无效（例如：0 2 * * *）',
+        presets: {
+          daily02: '每日 02:00',
+          nightly23: '每晚 23:00',
+          every2h: '每 2 小时',
+          weekday01: '工作日 01:00'
+        }
+      },
       questionGeneration: {
         modelLabel: '问题生成模型',
         modelDescription: '留空时使用知识库摘要模型。',
@@ -239,7 +256,15 @@ export default {
         maxTagsLabel: '单篇文档最多标签数',
         maxTagsDescription: '每篇文档最多自动关联 1-10 个已有标签。',
         skipIfTaggedLabel: '跳过已有标签的文档',
-        skipIfTaggedDescription: '开启后，上传时已手动设置标签的文档不再自动打标签，避免覆盖人工分类意图。'
+        skipIfTaggedDescription: '开启后，上传时已手动设置标签的文档不再自动打标签，避免覆盖人工分类意图。',
+        mivoPolicyHint: 'AI 自动打标仅发送文档大纲与前约 2,000 字至全局外部 LLM，从全局标签字典中匹配并增量合并 AI 标签，绝不覆盖或删除人工标签。',
+        complianceDialogTitle: '确认为当前空间开启 AI 自动打标？',
+        complianceNoticeSummary: '开启前请知悉以下数据出域与全量回填说明：',
+        complianceBulletPayload: '仅会将文档目录大纲与前约 2,000 字（及全局标签字典）发送至系统管理员配置的外部 OpenAI 兼容 LLM。',
+        complianceBulletBackfill: '开启后将异步触发一次全空间回填任务，为当前空间内所有已解析文档补全 AI 标签，后续新上传解析的文档也会自动打标。',
+        complianceBulletUnionMerge: 'AI 标签将与人工标签去重取并集，永远不会删除或覆盖已有的人工标签。',
+        complianceConfirm: '确认开启',
+        backfillQueuedToast: '已开启 AI 自动打标，全空间历史文档回填任务已入队。'
       }
     },
     asr: {
@@ -1475,6 +1500,7 @@ export default {
     tagDeleteAction: '删除',
     tagEmptyResult: '未找到匹配的标签',
     tagLabel: '标签',
+    tagSourceAiTooltip: 'AI 自动打标',
     tagPlaceholder: '请选择标签',
     noTags: '暂无标签',
     videosFilteredNoVLM: '已跳过 {count} 个视频文件（暂不支持视频上传）',
@@ -1670,7 +1696,12 @@ export default {
     stalledHint: '已 {minutes} 分钟没有进展，可能已卡住。可打开 Trace 查看停在哪一步，或停止解析后重建知识。',
     statusQueued: '排队中',
     queuedHint: '已 {minutes} 分钟没有进展，但仍有任务在队列中等待处理，通常是任务积压，稍后会自动继续。',
+    statusPendingIndex: '待索引',
+    pendingIndexHint: '文件已落盘，支持零秒浏览、文件名检索、预览与下载；全文与语义索引已排队等待处理。',
     statusFailed: '失败',
+    statusFailedIndex: '索引失败',
+    failedIndexHint: '后台索引失败，但不影响文档浏览、文件名搜索、预览和下载；可点击重新索引。',
+    reindexNow: '重新索引',
     statusCancelled: '已取消',
     statusDraft: '草稿',
     noDescription: '暂无描述',

@@ -36,6 +36,7 @@ CREATE TABLE IF NOT EXISTS knowledge_tags (
 CREATE TABLE IF NOT EXISTS knowledge_tag_relations (
     knowledge_id VARCHAR(36) NOT NULL,
     tag_id VARCHAR(36) NOT NULL,
+    source VARCHAR(16) NOT NULL DEFAULT 'manual',
     created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
     PRIMARY KEY (knowledge_id, tag_id)
 );

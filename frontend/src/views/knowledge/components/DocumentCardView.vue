@@ -29,7 +29,7 @@ interface KnowledgeCard {
   isMore?: boolean;
   metadata?: any;
   error_message?: string;
-  tags?: Array<{ id: string; name: string; color?: string }>;
+  tags?: Array<{ id: string; name: string; color?: string; source?: 'manual' | 'ai' }>;
   stalled_minutes?: number;
   stall_state?: string;
   source?: string;
@@ -49,7 +49,7 @@ const props = defineProps<{
   canMutateDocument?: (item: KnowledgeCard) => boolean;
   traceAvailableById: Record<string, boolean>;
   /** Optional optimistic tag save handler delegated from parent workbench. */
-  saveTags?: (knowledgeId: string, tagIds: string[], tags: Array<{ id: string; name: string; color?: string }>) => Promise<void> | void;
+  saveTags?: (knowledgeId: string, tagIds: string[], tags: Array<{ id: string; name: string; color?: string; source?: 'manual' | 'ai' }>) => Promise<void> | void;
   /** Every folder of the knowledge base, for the "move to folder" picker. */
   folderOptions?: FolderOption[];
   /**
@@ -76,7 +76,7 @@ const emit = defineEmits<{
   (e: 'open', item: KnowledgeCard): void;
   (e: 'toggle-checkbox', id: string, checked: boolean, ctx?: { e?: Event }): void;
   (e: 'menu-visible-change', visible: boolean, item: KnowledgeCard): void;
-  (e: 'action', action: 'download' | 'edit' | 'view-trace' | 'reparse' | 'cancel-parse' | 'move' | 'move-folder' | 'batch-manage' | 'delete', item: KnowledgeCard): void;
+  (e: 'action', action: 'download' | 'edit' | 'view-trace' | 'reparse' | 'reindex-now' | 'cancel-parse' | 'move' | 'move-folder' | 'batch-manage' | 'delete', item: KnowledgeCard): void;
   (e: 'tags-changed', payload?: { deletedTagId?: string }): void;
   (e: 'open-folder', path: string): void;
   (e: 'move-to-folder', item: KnowledgeCard, folderPath: string): void;
@@ -118,9 +118,11 @@ const onMenuVisibleChange = (visible: boolean, item: KnowledgeCard, index: numbe
 };
 
 // --- Parse status helpers ---
-const CANCELABLE_PARSE_STATUSES = new Set(['pending', 'processing', 'finalizing']);
+const CANCELABLE_PARSE_STATUSES = new Set(['pending', 'pending_index', 'processing', 'finalizing']);
 const isParseInFlight = (status?: string): boolean =>
   CANCELABLE_PARSE_STATUSES.has(String(status ?? ''));
+const isFailedStatus = (status?: string): boolean =>
+  status === 'failed' || status === 'failed_index';
 
 const isTraceMenuVisible = (item: KnowledgeCard): boolean => {
   if (!item?.id) return false;
@@ -131,6 +133,9 @@ const isTraceMenuVisible = (item: KnowledgeCard): boolean => {
 const inFlightCardStatusText = (item: KnowledgeCard): string => {
   const stall = shownStall(item.stall_state, item.stalled_minutes);
   if (stall) return t(stall === 'queued' ? 'knowledgeBase.statusQueued' : 'knowledgeBase.statusStalled');
+  if (item.parse_status === 'pending_index') {
+    return t('knowledgeBase.statusPendingIndex');
+  }
   if (item.parse_status === 'finalizing') {
     if (item.summary_status === 'pending' || item.summary_status === 'processing') {
       return t('knowledgeBase.generatingSummary');
@@ -554,17 +559,27 @@ const handleAction = (action: 'download' | 'edit' | 'view-trace' | 'reparse' | '
             <t-icon name="chart-line" />
           </button>
         </div>
-        <div v-else-if="item.parse_status === 'failed'" class="card-analyze failure card-analyze-trace">
+        <div v-else-if="isFailedStatus(item.parse_status)" class="card-analyze failure card-analyze-trace">
           <t-icon name="close-circle" class="card-analyze-loading failure"></t-icon>
           <span
             class="card-analyze-txt failure card-analyze-trace-link"
             role="button"
             tabindex="0"
-            :title="$t('knowledgeStages.viewTrace')"
+            :title="(item as any).error_message || $t('knowledgeStages.viewTrace')"
             @click.stop="handleAction('view-trace', item)"
             @keydown.enter.stop="handleAction('view-trace', item)"
             @keydown.space.prevent.stop="handleAction('view-trace', item)"
-          >{{ $t('knowledgeBase.parsingFailed') }}</span>
+          >{{ $t('knowledgeBase.statusFailedIndex') }}</span>
+          <button
+            v-if="canMutateCard(item)"
+            type="button"
+            class="card-analyze-trace-btn"
+            :title="$t('knowledgeBase.reindexNow')"
+            :aria-label="$t('knowledgeBase.reindexNow')"
+            @click.stop="emit('action', 'reindex-now', item)"
+          >
+            <t-icon name="refresh" />
+          </button>
           <button
             type="button"
             class="card-analyze-trace-btn"
@@ -606,7 +621,13 @@ const handleAction = (action: 'download' | 'edit' | 'view-trace' | 'reparse' | '
           <div class="card-tags">
             <template v-if="item.tags?.length">
               <button v-for="tag in item.tags.slice(0, 1)" :key="tag.id" type="button" class="card-tag-chip"
-                :disabled="!canEdit" :title="tag.name">{{ tag.name }}</button>
+                :class="{ 'card-tag-chip--ai': tag.source === 'ai' }"
+                :disabled="!canEdit"
+                :title="tag.source === 'ai' ? `${tag.name} (${t('knowledgeBase.tagSourceAiTooltip')})` : tag.name">
+                <span v-if="tag.color" class="card-tag-dot" :style="{ backgroundColor: tag.color }" aria-hidden="true" />
+                <span class="card-tag-name">{{ tag.name }}</span>
+                <span v-if="tag.source === 'ai'" class="card-tag-ai-badge">AI</span>
+              </button>
               <button v-if="item.tags.length > 1" type="button" class="card-tag-overflow" :disabled="!canEdit"
                 :title="item.tags.slice(1).map(tag => tag.name).join('、')">+{{ item.tags.length - 1 }}</button>
             </template>
@@ -645,7 +666,7 @@ const handleAction = (action: 'download' | 'edit' | 'view-trace' | 'reparse' | '
             :compact="true"
           />
         </div>
-        <div v-else-if="hoveredCardItem.parse_status === 'failed'" class="card-popover-status failure">
+        <div v-else-if="isFailedStatus(hoveredCardItem.parse_status)" class="card-popover-status failure">
           <KnowledgeProcessingTimeline
             :knowledge-id="hoveredCardItem.id"
             :parse-status="hoveredCardItem.parse_status"
@@ -684,7 +705,9 @@ const handleAction = (action: 'download' | 'edit' | 'view-trace' | 'reparse' | '
               variant="light-outline"
               class="card-popover-tag-chip"
             >
+              <span v-if="tag.color" class="card-tag-dot" :style="{ backgroundColor: tag.color }" aria-hidden="true" />
               <span class="tag-text">{{ tag.name }}</span>
+              <span v-if="tag.source === 'ai'" class="card-tag-ai-badge">AI</span>
             </t-tag>
           </div>
           <span class="card-popover-type">{{ getKnowledgeType(hoveredCardItem) }}</span>
@@ -955,7 +978,8 @@ const handleAction = (action: 'download' | 'edit' | 'view-trace' | 'reparse' | '
     &:disabled { cursor: default; }
     &:not(:disabled):hover { color: var(--td-text-color-primary); border-color: var(--td-component-stroke); background: var(--td-bg-color-container-hover); }
   }
-  .card-tag-chip { display: block; min-width: 0; }
+  .card-tag-chip { display: inline-flex; align-items: center; min-width: 0; }
+  .card-tag-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .card-tag-add {
     width: auto;
     max-width: 100%;
@@ -970,6 +994,23 @@ const handleAction = (action: 'download' | 'edit' | 'view-trace' | 'reparse' | '
     }
   }
   .card-tag-overflow { flex-shrink: 0; }
+}
+.card-tag-dot {
+  flex: 0 0 auto;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+}
+.card-tag-ai-badge {
+  flex: 0 0 auto;
+  padding: 0 4px;
+  border-radius: 3px;
+  background: var(--app-selection-bg);
+  color: var(--td-brand-color);
+  font-size: 9px;
+  font-weight: 600;
+  line-height: 13px;
+  letter-spacing: 0.02em;
 }
 .card-tag-menu-action { width: 100%; border: 0; background: transparent; font-family: inherit; text-align: left; }
 

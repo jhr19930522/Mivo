@@ -387,3 +387,23 @@ test('optimistic batch tag update reverts cleanly with error toast on server rej
   assert.deepEqual([...s.vm.selectedIds], ['doc-1', 'doc-2'])
   assert.deepEqual(s.toasts.at(-1), { kind: 'error', message: 'batch tag rejected' })
 })
+
+test('optimistic tag updates preserve AI provenance alongside newly added manual tags', () => {
+  const original = [
+    {
+      id: 'd1',
+      file_name: 'Spec.pdf',
+      tags: [
+        { id: 't-ai', name: 'Architecture', color: '#722ed1', source: 'ai' as const },
+      ],
+    },
+  ]
+  const updated = applyOptimisticDocumentTags(original, ['d1'], [
+    { id: 't-ai', name: 'Architecture', color: '#722ed1', source: 'ai' },
+    { id: 't-manual', name: 'Pinned', source: 'manual' },
+  ])
+  assert.deepEqual(updated[0].tags, [
+    { id: 't-ai', name: 'Architecture', color: '#722ed1', source: 'ai' },
+    { id: 't-manual', name: 'Pinned', source: 'manual' },
+  ])
+})

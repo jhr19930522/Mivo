@@ -11,7 +11,7 @@ const handlers = ts.transpile(source.slice(
   source.indexOf('// 组件挂载时添加全局事件监听器'),
 ))
 
-function fixture(name, { kbId, settingsOpen = false } = {}) {
+function fixture(name, { kbId, settingsOpen = false, kbData } = {}) {
   const route = { name, params: { kbId } }
   const uiStore = { showSettingsModal: settingsOpen }
   const ismask = ref(false)
@@ -31,7 +31,7 @@ function fixture(name, { kbId, settingsOpen = false } = {}) {
     collectDroppedFiles: async event => { collected++; return event.dataTransfer.files },
     getKnowledgeBaseById: async id => {
       requests.push(id)
-      return { data: { summary_model_id: 'chat-model', embedding_model_id: 'embedding-model' } }
+      return { data: kbData ?? { summary_model_id: 'chat-model', embedding_model_id: 'embedding-model' } }
     },
     CustomEvent: class {
       constructor(type, options) { this.type = type; this.detail = options.detail }
@@ -104,6 +104,19 @@ test('knowledge file drops still validate initialization and reach the knowledge
   assert.equal(f.dispatched[0].type, 'weknora:knowledge-file-drop')
   assert.equal(f.dispatched[0].detail.kbId, 'kb-1')
   assert.equal(f.dispatched[0].detail.files, event.dataTransfer.files)
+})
+
+test('knowledge file drops succeed without summary_model_id in Mivo Phase 1 workbench', async () => {
+  const f = fixture('knowledgeBaseDetail', {
+    kbId: 'space-1',
+    kbData: { summary_model_id: '', embedding_model_id: 'mivo-bge-m3-1024' },
+  })
+  const event = fileDrag()
+  await f.handleGlobalDrop(event)
+  assert.deepEqual(f.messages, [])
+  assert.equal(f.dispatched.length, 1)
+  assert.equal(f.dispatched[0].type, 'weknora:knowledge-file-drop')
+  assert.equal(f.dispatched[0].detail.kbId, 'space-1')
 })
 
 test('chat file drops still dispatch attachments without knowledge initialization', async () => {

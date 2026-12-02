@@ -167,7 +167,14 @@ func applyKnowledgeListFilter(query *gorm.DB, filter types.KnowledgeListFilter) 
 		}
 	}
 	if filter.ParseStatus != "" {
-		query = query.Where("parse_status = ?", filter.ParseStatus)
+		switch {
+		case types.IsPendingParseStatus(filter.ParseStatus):
+			query = query.Where("parse_status IN ?", []string{types.ParseStatusPending, types.ParseStatusPendingIndex})
+		case types.IsFailedParseStatus(filter.ParseStatus):
+			query = query.Where("parse_status IN ?", []string{types.ParseStatusFailed, types.ParseStatusFailedIndex})
+		default:
+			query = query.Where("parse_status = ?", filter.ParseStatus)
+		}
 	} else {
 		// Hide rows that are mid-deletion so an async delete never lingers in the
 		// document list as if it were a normal entry (issue #2192). The delete
@@ -465,7 +472,7 @@ func (r *knowledgeRepository) CheckKnowledgeExists(
 	// "document already exists" that only manual SQL could clear (issue #3338).
 	query := r.db.WithContext(ctx).Model(&types.Knowledge{}).
 		Where("tenant_id = ? AND knowledge_base_id = ? AND parse_status NOT IN ?",
-			tenantID, kbID, []string{"failed", "deleting"})
+			tenantID, kbID, []string{"failed", types.ParseStatusFailedIndex, "deleting"})
 
 	if params.ExcludeKnowledgeID != "" {
 		query = query.Where("id <> ?", params.ExcludeKnowledgeID)
@@ -1027,12 +1034,13 @@ func (r *knowledgeRepository) SearchKnowledge(
 		Where("knowledge_bases.type = ?", types.KnowledgeBaseTypeDocument).
 		Where("knowledges.deleted_at IS NULL")
 
-	// If keyword is provided, filter by file_name or title (case-insensitive).
+	// If keyword is provided, filter by file_name, title, or attached Tag names (case-insensitive).
 	if keyword != "" {
 		escaped := strings.ToLower(escapeLikeKeyword(keyword))
+		pattern := "%" + escaped + "%"
 		query = query.Where(
-			"(LOWER(knowledges.file_name) LIKE ? ESCAPE ? OR LOWER(knowledges.title) LIKE ? ESCAPE ?)",
-			"%"+escaped+"%", likeEscapeChar, "%"+escaped+"%", likeEscapeChar,
+			"(LOWER(knowledges.file_name) LIKE ? ESCAPE ? OR LOWER(knowledges.title) LIKE ? ESCAPE ? OR EXISTS (SELECT 1 FROM knowledge_tag_relations ktr JOIN knowledge_tags kt ON kt.id = ktr.tag_id WHERE ktr.knowledge_id = knowledges.id AND LOWER(kt.name) LIKE ? ESCAPE ?))",
+			pattern, likeEscapeChar, pattern, likeEscapeChar, pattern, likeEscapeChar,
 		)
 	}
 

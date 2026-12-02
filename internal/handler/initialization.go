@@ -97,7 +97,7 @@ func NewInitializationHandler(
 
 // KBModelConfigRequest 知识库模型配置请求（简化版，只传模型ID）
 type KBModelConfigRequest struct {
-	LLMModelID       string `json:"llmModelId"       binding:"required"`
+	LLMModelID       string `json:"llmModelId"`       // optional in Mivo Phase 1 workbench mode (no local generative LLM required)
 	EmbeddingModelID string `json:"embeddingModelId"` // optional when RAG indexing is disabled
 	VLMConfig        *struct {
 		Enabled             *bool   `json:"enabled"`
@@ -283,30 +283,37 @@ func (h *InitializationHandler) UpdateKBConfig(c *gin.Context) {
 		return
 	}
 
-	// 检查Embedding模型是否可以修改
+	// 检查Embedding模型是否可以修改（fail-closed：查询失败或已有文档时均禁止更换，保护 1024 维向量兼容性）
 	if kb.EmbeddingModelID != "" && req.EmbeddingModelID != "" && kb.EmbeddingModelID != req.EmbeddingModelID {
-		// 检查是否已有文件
-		knowledgeList, err := h.knowledgeService.ListPagedKnowledgeByKnowledgeBaseID(ctx,
+		knowledgeList, listErr := h.knowledgeService.ListPagedKnowledgeByKnowledgeBaseID(ctx,
 			kbIdStr, &types.Pagination{
 				Page:     1,
 				PageSize: 1,
 			}, types.KnowledgeListFilter{})
-		if err == nil && knowledgeList != nil && knowledgeList.Total > 0 {
+		if listErr != nil {
+			logger.Errorf(ctx, "Failed to verify Space document count before changing embedding model: %v", listErr)
+			c.Error(errors.NewInternalServerError("无法校验空间文档状态，请稍后重试"))
+			return
+		}
+		if knowledgeList != nil && knowledgeList.Total > 0 {
 			logger.Error(ctx, "Cannot change embedding model when files exist")
 			c.Error(errors.NewBadRequestError("知识库中已有文件，无法修改Embedding模型"))
 			return
 		}
 	}
 
-	// 从数据库获取模型详情并验证
-	llmModel, err := h.modelService.GetModelByID(ctx, req.LLMModelID)
-	if err != nil || llmModel == nil {
-		logger.Error(ctx, "LLM model not found")
-		c.Error(errors.NewBadRequestError("LLM模型不存在"))
-		return
+	// LLM 模型在 Mivo Phase 1 无本地生成模型场景下允许留空；仅在显式指定时校验存在性。
+	trimmedLLMModelID := strings.TrimSpace(req.LLMModelID)
+	if trimmedLLMModelID != "" {
+		llmModel, err := h.modelService.GetModelByID(ctx, trimmedLLMModelID)
+		if err != nil || llmModel == nil {
+			logger.Error(ctx, "LLM model not found")
+			c.Error(errors.NewBadRequestError("LLM模型不存在"))
+			return
+		}
 	}
 
-	// Embedding模型仅在需要时验证（RAG检索启用时）
+	// Embedding模型仅在需要时验证（RAG检索启用时），并校验 1024 维向量兼容性 (ADR-0006)
 	if req.EmbeddingModelID != "" {
 		embeddingModel, err := h.modelService.GetModelByID(ctx, req.EmbeddingModelID)
 		if err != nil || embeddingModel == nil {
@@ -314,10 +321,18 @@ func (h *InitializationHandler) UpdateKBConfig(c *gin.Context) {
 			c.Error(errors.NewBadRequestError("Embedding模型不存在"))
 			return
 		}
+		if embeddingModel.Type != "" && embeddingModel.Type != types.ModelTypeEmbedding {
+			c.Error(errors.NewBadRequestError("所选模型不是 Embedding 模型"))
+			return
+		}
+		if dimErr := types.ValidateEmbeddingDimension(embeddingModel.Parameters.EmbeddingParameters.Dimension); dimErr != nil {
+			c.Error(errors.NewBadRequestError(dimErr.Error()))
+			return
+		}
 	}
 
 	// 更新知识库的模型ID
-	kb.SummaryModelID = req.LLMModelID
+	kb.SummaryModelID = trimmedLLMModelID
 	if req.EmbeddingModelID != "" {
 		kb.EmbeddingModelID = req.EmbeddingModelID
 	}

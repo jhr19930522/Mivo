@@ -94,6 +94,7 @@ import {
   knowledgeNeedsStatusPolling,
   shouldRefreshWikiStatusAfterKnowledgePoll,
 } from './wikiStatusRefresh';
+import { documentTagsChanged } from './settings/autoTagSettings';
 import { stalledMinutes, STALLED_POLL_INTERVAL_MS } from '@/utils/knowledgeProcessingStall';
 import { listMoveTargets, moveKnowledge, getKnowledgeMoveProgress } from '@/api/knowledge-base';
 import { resolveKnowledgeDownloadFileName } from './knowledgeDownloadFileName';
@@ -771,6 +772,14 @@ const cancelDocSearchDebounce = () => {
     docSearchDebounce = null;
   }
 };
+const AUTO_TAG_REFRESH_PROBE_DELAYS_MS = [1500, 4500, 10000];
+let autoTagRefreshTimers: ReturnType<typeof setTimeout>[] = [];
+const clearAutoTagRefreshProbes = () => {
+  for (const timer of autoTagRefreshTimers) {
+    clearTimeout(timer);
+  }
+  autoTagRefreshTimers = [];
+};
 const docSearchKeyword = ref('');
 const inSpaceBodyHits = ref<SearchHitLike[]>([]);
 const inSpaceBodySearching = ref(false);
@@ -1255,6 +1264,7 @@ const saveDocumentTagsOptimistic = async (
     id: tag.id,
     name: tag.name || tagMap.value[tag.id]?.name || tag.id,
     color: tag.color || tagMap.value[tag.id]?.color,
+    ...(tag.source ? { source: tag.source } : {}),
   }));
 
   cardList.value = applyOptimisticDocumentTags(cardList.value || [], [knowledgeId], resolvedTags);
@@ -1505,6 +1515,7 @@ watch(() => kbId.value, (newKbId, oldKbId) => {
     tagRequestSeq++;
     cancelTagSearchDebounce();
     cancelDocSearchDebounce();
+    clearAutoTagRefreshProbes();
     tagLoading.value = false;
     tagLoadingMore.value = false;
     kbInfo.value = null;
@@ -1518,6 +1529,7 @@ watch(() => kbId.value, (newKbId, oldKbId) => {
     tagRequestSeq++;
     cancelTagSearchDebounce();
     cancelDocSearchDebounce();
+    clearAutoTagRefreshProbes();
     tagLoading.value = false;
     tagLoadingMore.value = false;
     clearTraceAvailabilityCache();
@@ -1749,6 +1761,7 @@ onUnmounted(() => {
   tagRequestSeq++;
   cancelTagSearchDebounce();
   cancelDocSearchDebounce();
+  clearAutoTagRefreshProbes();
 });
 watch(() => cardList.value, (newValue) => {
   if (isFAQ.value) return;
@@ -1797,7 +1810,7 @@ type KnowledgeCard = {
   isMore?: boolean;
   metadata?: any;
   error_message?: string;
-  tags?: Array<{ id: string; name: string; color?: string }>;
+  tags?: Array<{ id: string; name: string; color?: string; source?: 'manual' | 'ai' }>;
   last_activity_at?: string;
   // Minutes without progress while in flight; 0 unless it looks stuck.
   stalled_minutes?: number;
@@ -1821,6 +1834,51 @@ const pollDelayFor = (items: KnowledgeCard[]) =>
     ? STALLED_POLL_INTERVAL_MS
     : STATUS_POLL_INTERVAL_MS;
 
+const refreshVisibleDocumentTags = async (targetKbId: string) => {
+  if (statusPollingDisposed || !targetKbId || !isCurrentKb(targetKbId) || isFAQ.value) return;
+  void loadTags(targetKbId, true);
+  const visibleIds = (cardList.value || []).map(item => item.id).filter(Boolean);
+  if (!visibleIds.length) return;
+  let anyTagChanged = false;
+  for (let offset = 0; offset < visibleIds.length; offset += STATUS_QUERY_BATCH_SIZE) {
+    if (statusPollingDisposed || !isCurrentKb(targetKbId)) return;
+    const batchIds = visibleIds.slice(offset, offset + STATUS_QUERY_BATCH_SIZE);
+    const query = batchIds.map(id => `ids=${encodeURIComponent(id)}`).join('&');
+    try {
+      const result: any = await batchQueryKnowledge(query, targetKbId);
+      if (statusPollingDisposed || !isCurrentKb(targetKbId)) return;
+      if (!result?.success || !Array.isArray(result.data)) continue;
+      (result.data as KnowledgeCard[]).forEach((item: KnowledgeCard) => {
+        const index = cardList.value.findIndex(card => card.id == item.id);
+        if (index === -1 || !Array.isArray(item.tags)) return;
+        const card = cardList.value[index];
+        if (documentTagsChanged(card.tags, item.tags)) {
+          card.tags = item.tags;
+          anyTagChanged = true;
+          if (details.id === item.id) {
+            details.tags = item.tags.map(tag => ({ ...tag }));
+          }
+        }
+      });
+    } catch {
+      // ignore transient poll errors; next probe will retry
+    }
+  }
+  if (anyTagChanged && isCurrentKb(targetKbId)) {
+    void loadTags(targetKbId, true);
+  }
+};
+
+const scheduleAutoTagRefreshProbes = (targetKbId: string) => {
+  clearAutoTagRefreshProbes();
+  if (!targetKbId) return;
+  autoTagRefreshTimers = AUTO_TAG_REFRESH_PROBE_DELAYS_MS.map((delayMs) =>
+    setTimeout(() => {
+      void refreshVisibleDocumentTags(targetKbId);
+    }, delayMs),
+  );
+};
+
 const updateStatus = (analyzeList: KnowledgeCard[], delay = STATUS_POLL_INTERVAL_MS) => {
   if (timeout !== null) {
     clearTimeout(timeout);
@@ -1843,6 +1901,8 @@ const updateStatus = (analyzeList: KnowledgeCard[], delay = STATUS_POLL_INTERVAL
 
     try {
       let shouldRefreshWikiStatus = false;
+      let shouldRefreshTags = false;
+      let shouldScheduleAutoTagProbes = false;
       // 整轮串行查询共用一个请求锁，避免监听器或确认定时器插入重叠轮询。
       for (let offset = 0; offset < requestedIds.length; offset += STATUS_QUERY_BATCH_SIZE) {
         if (!isCurrentRequest()) return;
@@ -1877,6 +1937,7 @@ const updateStatus = (analyzeList: KnowledgeCard[], delay = STATUS_POLL_INTERVAL
           }
 
           const card = cardList.value[index];
+          const prevParseStatus = card.parse_status;
           card.last_activity_at = item.last_activity_at;
           card.stall_state = item.stall_state;
           card.stalled_minutes = stalledMinutes({ parse_status: parseStatus, last_activity_at: item.last_activity_at });
@@ -1893,6 +1954,22 @@ const updateStatus = (analyzeList: KnowledgeCard[], delay = STATUS_POLL_INTERVAL
             card.description = item.description;
             delete traceAvailableById[item.id];
           }
+
+          if (Array.isArray(item.tags) && documentTagsChanged(card.tags, item.tags)) {
+            card.tags = item.tags;
+            shouldRefreshTags = true;
+            if (details.id === item.id) {
+              details.tags = item.tags.map(tag => ({ ...tag }));
+            }
+          }
+
+          if (
+            kbInfo.value?.auto_tag_config?.enabled &&
+            prevParseStatus !== parseStatus &&
+            (parseStatus === 'completed' || parseStatus === 'finalizing')
+          ) {
+            shouldScheduleAutoTagProbes = true;
+          }
         });
         // 只有成功子批次能判定缺失，未查询、查询失败或重新提交的文档都要保留。
         const returnedIds = new Set((result.data as KnowledgeCard[]).map(item => item.id));
@@ -1905,6 +1982,8 @@ const updateStatus = (analyzeList: KnowledgeCard[], delay = STATUS_POLL_INTERVAL
         }
       }
       if (shouldRefreshWikiStatus) void fetchWikiStatusOnce();
+      if (shouldRefreshTags && isCurrentKb(targetKbId)) void loadTags(targetKbId, true);
+      if (shouldScheduleAutoTagProbes && isCurrentKb(targetKbId)) scheduleAutoTagRefreshProbes(targetKbId);
     } finally {
       if (isCurrentRequest()) {
         statusPollRequest = null;
@@ -2210,7 +2289,7 @@ const ensureDocumentKbReady = () => {
     MessagePlugin.warning(t('knowledgeEditor.messages.missingId'));
     return false;
   }
-  if (!kbInfo.value || !kbInfo.value.summary_model_id) {
+  if (!kbInfo.value) {
     MessagePlugin.warning(t('knowledgeBase.notInitialized'));
     return false;
   }
@@ -2800,12 +2879,13 @@ const downloadKnowledge = async (item: KnowledgeCard) => {
 
 // Bridge card-view actions back to existing per-card handlers.
 const handleCardAction = (
-  action: 'download' | 'edit' | 'reparse' | 'cancel-parse' | 'move' | 'move-folder' | 'delete' | 'view-trace' | 'batch-manage',
+  action: 'download' | 'edit' | 'reparse' | 'reindex-now' | 'cancel-parse' | 'move' | 'move-folder' | 'delete' | 'view-trace' | 'batch-manage',
   item: KnowledgeCard,
 ) => {
   const idx = (cardList.value || []).findIndex((i: KnowledgeCard) => i.id === item.id);
   if (action === 'download') return downloadKnowledge(item);
   if (action === 'edit') return handleManualEdit(idx, item);
+  if (action === 'reindex-now') return submitReparse(item.id);
   if (action === 'reparse') {
     if (isParseInFlight(item.parse_status)) return onReparseMenuClick(idx, item);
     return confirmRebuildKnowledge(idx, item);
@@ -2819,12 +2899,13 @@ const handleCardAction = (
 
 // Bridge list-view actions back to existing per-card handlers.
 const handleListAction = (
-  action: 'download' | 'edit' | 'reparse' | 'cancel-parse' | 'move' | 'move-folder' | 'delete' | 'view-trace' | 'batch-manage',
+  action: 'download' | 'edit' | 'reparse' | 'reindex-now' | 'cancel-parse' | 'move' | 'move-folder' | 'delete' | 'view-trace' | 'batch-manage',
   item: KnowledgeCard,
 ) => {
   const idx = (cardList.value || []).findIndex((i: KnowledgeCard) => i.id === item.id);
   if (action === 'download') return downloadKnowledge(item);
   if (action === 'edit') return handleManualEdit(idx, item);
+  if (action === 'reindex-now') return submitReparse(item.id);
   if (action === 'reparse') return confirmRebuildKnowledge(idx, item);
   if (action === 'cancel-parse') return confirmCancelParseKnowledge(item);
   if (action === 'move') return handleMoveKnowledge(item);
@@ -2859,12 +2940,15 @@ watch(cardList, () => {
 }, { deep: false });
 
 // 处理知识库编辑成功后的回调
-const handleKBEditorSuccess = (kbIdValue: string) => {
+const handleKBEditorSuccess = (kbIdValue: string, meta?: { autoTagBackfillTriggered?: boolean }) => {
   chatResources.invalidateKnowledgeBaseDetail(kbIdValue);
   chatResources.invalidate('knowledgeBases');
   loadKnowledgeList();
   if (kbIdValue === kbId.value) {
     loadKnowledgeBaseInfo(kbIdValue, true);
+    if (meta?.autoTagBackfillTriggered) {
+      scheduleAutoTagRefreshProbes(kbIdValue);
+    }
   }
 };
 </script>

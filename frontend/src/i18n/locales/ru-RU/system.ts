@@ -504,6 +504,8 @@ export default {
             manualProcess: 'Ручная повторная обработка',
             temporaryDocumentProcess: 'Обработка вложения чата',
             postProcess: 'Постобработка документа',
+            autoTag: 'AI-автотегирование',
+            spaceAutoTagBackfill: 'Массовое AI-автотегирование пространства',
             summary: 'Создание сводки',
             tableSummary: 'Создание сводки таблицы',
             question: 'Генерация вопросов',
@@ -628,6 +630,54 @@ export default {
     messages: {
       fetchFailed: 'Не удалось получить информацию о системе',
       networkError: 'Ошибка сети, попробуйте позже'
+    }
+  },
+  tagDictionary: {
+    title: 'Словарь тегов и AI-автотегирование',
+    description: 'Управление глобальным словарём тегов и внешними учётными данными OpenAI-совместимой LLM для пространств с включённым AI-автотегированием.',
+    llm: {
+      title: 'Глобальная LLM для AI-автотегирования',
+      description: 'Единая внешняя OpenAI-совместимая LLM, используемая пространствами с явным согласием на AI-автотегирование. API-ключ шифруется при хранении и не возвращается полностью.',
+      statusConfigured: 'Настроено',
+      statusNotConfigured: 'Не настроено',
+      baseUrlLabel: 'API Base URL',
+      baseUrlPlaceholder: 'https://api.openai.com/v1',
+      modelNameLabel: 'Имя модели',
+      modelNamePlaceholder: 'gpt-4o-mini',
+      apiKeyLabel: 'API-ключ',
+      currentKeyLabel: 'Сохранён: {masked}',
+      apiKeyKeepPlaceholder: 'Оставьте пустым, чтобы сохранить текущий зашифрованный ключ',
+      apiKeyPlaceholder: 'sk-...',
+      clearApiKey: 'Удалить сохранённый API-ключ',
+      complianceHint: 'Для включённых пространств на внешний эндпоинт отправляются только структура/заголовки и первые ~2 000 символов документа.',
+      saveSuccess: 'Настройки LLM для AI-автотегирования сохранены'
+    },
+    dictionary: {
+      title: 'Глобальный словарь тегов',
+      description: 'Единый набор стандартных тегов Mivo. AI-автотегирование выбирает только подходящие записи из этого словаря.',
+      create: 'Добавить тег',
+      editTitle: 'Редактировать тег словаря',
+      drawerDesc: 'Укажите название, категорию, цвет и описание стандартного тега.',
+      searchPlaceholder: 'Поиск по названию, категории или описанию…',
+      allCategories: 'Все категории',
+      empty: 'Записей в словаре тегов пока нет.',
+      colName: 'Тег',
+      colCategory: 'Категория',
+      colColor: 'Цвет',
+      colDescription: 'Описание',
+      colActions: 'Действия',
+      namePlaceholder: 'Например: Архитектура, Политика безопасности',
+      categoryPlaceholder: 'Например: Разработка, Комплаенс',
+      descriptionPlaceholder: 'Опишите, к каким документам следует применять этот тег…',
+      deleteConfirm: 'Удалить запись словаря тегов «{name}»?',
+      createSuccess: 'Тег словаря создан',
+      updateSuccess: 'Тег словаря обновлён',
+      deleteSuccess: 'Тег словаря удалён'
+    },
+    errors: {
+      nameRequired: 'Введите название тега',
+      nameTooLong: 'Название тега не должно превышать 128 символов',
+      invalidBaseUrl: 'Введите корректный http(s) Base URL'
     }
   }
 }
