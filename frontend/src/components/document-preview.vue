@@ -2,7 +2,7 @@
 <script setup lang="ts">
 import { indexEmbeddedSourceImages } from '@/utils/sourceImage';
 import { ref, shallowRef, watch, onMounted, onUnmounted, onErrorCaptured, nextTick, defineAsyncComponent } from 'vue';
-import { getKnowledgeDetails, listKnowledgeFiles, previewKnowledgeFile } from '@/api/knowledge-base/index';
+import { fetchKnowledgePreviewPdf, getKnowledgeDetails, listKnowledgeFiles, previewKnowledgeFile } from '@/api/knowledge-base/index';
 import { previewTemporaryAttachment } from '@/api/chat/temporary-attachments';
 import { downloadArtifact } from '@/api/chat';
 import hljs from 'highlight.js';
@@ -25,6 +25,7 @@ import {
   FILE_PREVIEW_SNIFF_BYTES,
   getHighlightLang as resolveHighlightLang,
   getPreviewMimeType,
+  isOfficePdfPreviewExt,
   prettyPrintJson,
   resolveFilePreviewExt,
   resolvePreviewKind,
@@ -44,6 +45,7 @@ import {
   findTextRange,
   highlightElements,
   highlightRanges,
+  rangeForLines,
   rangeForOffsets,
   scrollRectIntoContainer,
 } from '@/utils/sourceLocatorDom';
@@ -76,12 +78,17 @@ const props = defineProps<{
   sourceMode?: boolean;
   /** Where to scroll and what to highlight once the file is rendered. */
   locate?: SourceLocateRequest | null;
+  /** Backend Office-to-PDF conversion status (pending | ready | failed | not_applicable). */
+  previewStatus?: string;
+  /** Whether the caller is allowed to download the original Document (Viewer+). */
+  canDownload?: boolean;
 }>();
 
 export type SourceLocateResult = { found: boolean; precise: boolean; granularity?: string; reason?: string };
 
 const emit = defineEmits<{
   located: [result: SourceLocateResult];
+  download: [];
 }>();
 
 const loading = ref(false);
@@ -95,11 +102,15 @@ onErrorCaptured((err) => {
   return false;
 });
 const previewType = ref<FilePreviewKind>('unsupported');
+const officePdfStatus = ref<'' | 'pending' | 'failed'>('');
+const officePdfMessage = ref('');
 const blobUrl = ref('');
 const textContent = ref('');
 const highlightedCode = ref('');
 const markdownHtml = ref('');
 const excelHtml = ref('');
+const excelSheetList = ref<string[]>([]);
+const activeExcelSheet = ref(0);
 const mermaidSource = ref<string | null>(null);
 let loadedMermaidBlob: Blob | undefined;
 const htmlViewMode = ref<'render' | 'source'>('render');
@@ -110,6 +121,10 @@ let epubObjectUrls: string[] = [];
 let excelSheetNames: string[] = [];
 let previewExt = '';
 let pptxSlideCount = 0;
+let previewPollTimer: ReturnType<typeof setTimeout> | null = null;
+let previewPollCount = 0;
+const MAX_OFFICE_PDF_POLLS = 20;
+const OFFICE_PDF_POLL_INTERVAL_MS = 3000;
 function onPptxRendered(result: unknown) {
   if (!isCompletePptxRender(result, pptxSlideCount)) {
     error.value = t('preview.loadFailed');
@@ -318,6 +333,8 @@ async function renderExcel(blob: Blob, fileType?: string) {
   }
 
   excelSheetNames = [...workbook.SheetNames];
+  excelSheetList.value = [...workbook.SheetNames];
+  activeExcelSheet.value = 0;
   let html = '';
   workbook.SheetNames.forEach((name, sheetIdx) => {
     const sheet = workbook.Sheets[name];
@@ -330,6 +347,18 @@ async function renderExcel(blob: Blob, fileType?: string) {
     html += `</div>`;
   });
   excelHtml.value = sanitizeHTML(html);
+}
+
+function selectExcelSheet(sheetIdx: number) {
+  activeExcelSheet.value = sheetIdx;
+  const container = previewContent.value;
+  if (!container || typeof container.querySelector !== 'function') return;
+  const target =
+    container.querySelector(`#user-content-sheet-${sheetIdx}`) ||
+    container.querySelector(`#sheet-${sheetIdx}`);
+  if (target && typeof target.scrollIntoView === 'function') {
+    target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
 }
 
 async function renderText(blob: Blob, fileType: string) {
@@ -507,6 +536,29 @@ function mermaidFallback(source: string) {
   renderTextContent(source, 'mmd');
 }
 
+function stopPreviewPolling() {
+  if (previewPollTimer !== null) {
+    clearTimeout(previewPollTimer);
+    previewPollTimer = null;
+  }
+}
+
+function scheduleOfficePdfPoll(sourceKey: string) {
+  stopPreviewPolling();
+  if (!props.active || officePdfStatus.value !== 'pending' || previewPollCount >= MAX_OFFICE_PDF_POLLS) {
+    return;
+  }
+  previewPollCount += 1;
+  previewPollTimer = setTimeout(() => {
+    previewPollTimer = null;
+    if (!props.active || getPreviewSourceKey() !== sourceKey || officePdfStatus.value !== 'pending') {
+      return;
+    }
+    loadedForId = '';
+    void loadPreview();
+  }, OFFICE_PDF_POLL_INTERVAL_MS);
+}
+
 async function loadPreview() {
   const sourceKey = getPreviewSourceKey();
   if (!sourceKey) return;
@@ -522,6 +574,55 @@ async function loadPreview() {
   previewType.value = resolvePreviewKind(ft);
 
   try {
+    // Mivo Phase 1 (ADR-0004): Word (.doc, .docx) and PowerPoint (.ppt, .pptx)
+    // Documents stream their backend-converted cached PDF via /preview-pdf and
+    // render through the same unified PDF.js viewer (PdfSourceViewer) as native PDFs.
+    if (props.knowledgeId && !props.sourceBlob && isOfficePdfPreviewExt(ft)) {
+      const pdfRes = await fetchKnowledgePreviewPdf(props.knowledgeId);
+      if (getPreviewSourceKey() !== sourceKey) return;
+
+      if (pdfRes.status === 'ready') {
+        officePdfStatus.value = '';
+        officePdfMessage.value = '';
+        previewPollCount = 0;
+        previewType.value = 'pdf';
+        loadedForId = sourceKey;
+        loading.value = false;
+        await nextTick();
+        previewExt = 'pdf';
+        pdfData.value = await ensureBlobType(pdfRes.blob, 'pdf').arrayBuffer();
+        return;
+      }
+
+      if (pdfRes.status === 'pending' || pdfRes.status === 'failed') {
+        officePdfStatus.value = pdfRes.status;
+        officePdfMessage.value = pdfRes.message || '';
+        previewType.value = 'office-pdf';
+        loadedForId = sourceKey;
+        loading.value = false;
+        if (pdfRes.status === 'pending') {
+          scheduleOfficePdfPoll(sourceKey);
+        }
+        return;
+      }
+
+      if (resolvePreviewKind(ft) === 'office-pdf') {
+        previewType.value = 'unsupported';
+        loadedForId = sourceKey;
+        loading.value = false;
+        return;
+      }
+    }
+
+    // Legacy OLE2 (.doc / .ppt) without a backend knowledgeId cannot be parsed
+    // by client-side OOXML renderers; degrade cleanly to unsupported.
+    if (previewType.value === 'office-pdf') {
+      previewType.value = 'unsupported';
+      loadedForId = sourceKey;
+      loading.value = false;
+      return;
+    }
+
     const rawBlob = await fetchPreviewBlob();
     let kind = resolvePreviewKind(ft);
     if (kind === 'unsupported') {
@@ -529,6 +630,9 @@ async function loadPreview() {
       const sniffed = sniffPreview(sample);
       kind = sniffed.kind;
       if (sniffed.ext) ft = sniffed.ext;
+    }
+    if (kind === 'office-pdf') {
+      kind = 'unsupported';
     }
     previewType.value = kind;
 
@@ -620,8 +724,11 @@ async function loadPreview() {
 }
 
 function cleanup() {
+  stopPreviewPolling();
   markdownImageGeneration += 1;
   revokeMarkdownImageUrls();
+  officePdfStatus.value = '';
+  officePdfMessage.value = '';
   if (blobUrl.value) {
     URL.revokeObjectURL(blobUrl.value);
     blobUrl.value = '';
@@ -630,6 +737,8 @@ function cleanup() {
   highlightedCode.value = '';
   markdownHtml.value = '';
   excelHtml.value = '';
+  excelSheetList.value = [];
+  activeExcelSheet.value = 0;
   mermaidSource.value = null;
   loadedMermaidBlob = undefined;
   htmlViewMode.value = 'render';
@@ -833,6 +942,7 @@ function locateExcel(request: SourceLocateRequest): SourceLocateResult {
   const singleCsv = previewExt === 'csv' && excelSheetNames.length === 1;
   const targets: Element[] = [];
   const verified: SourceLocator[] = [];
+  let firstMatchedSheetIdx = -1;
   let missed = false;
   for (const loc of locators) {
     // CSV locators omit the sheet name. Only its single rendered sheet can
@@ -867,6 +977,7 @@ function locateExcel(request: SourceLocateRequest): SourceLocateResult {
       missed = true;
       continue;
     }
+    if (firstMatchedSheetIdx < 0) firstMatchedSheetIdx = sheetIdx;
     verified.push(loc);
     // Bound the number of marks, counting only rows covered by the quote.
     if (matched.length > 201) missed = true;
@@ -876,6 +987,9 @@ function locateExcel(request: SourceLocateRequest): SourceLocateResult {
     }
   }
   if (targets.length) {
+    if (firstMatchedSheetIdx >= 0 && typeof activeExcelSheet !== 'undefined') {
+      activeExcelSheet.value = firstMatchedSheetIdx;
+    }
     commitMarks([], targets);
     reveal(box, targets[0]);
     const complete = !missed && spreadsheetScopeCovered(request, verified);
@@ -923,6 +1037,24 @@ function locateText(request: SourceLocateRequest): SourceLocateResult {
       return { found: true, precise: true };
     }
   }
+  // Support 1-based line_start..line_end anchors (Markdown/TXT/Code chunks).
+  const lineLocators = request.locators.filter(
+    (l) => l.type === 'text' && !l.partial && typeof l.line_start === 'number' && l.line_start >= 1,
+  );
+  if (lineLocators.length && previewType.value === 'text' && !shouldPrettyPrintJson(previewExt)) {
+    const lineRanges = lineLocators.map((l) => rangeForLines(code, l.line_start!, l.line_end ?? l.line_start!));
+    if (
+      lineRanges.every(
+        (r, i) =>
+          r &&
+          (!lineLocators[i].quote || Boolean(findInText(r.toString(), lineLocators[i].quote!))),
+      )
+    ) {
+      commitMarks(lineRanges as Range[], []);
+      reveal(box, lineRanges[0]);
+      return { found: true, precise: true };
+    }
+  }
   return locateQuote(code, box, evidenceQuotes(request));
 }
 
@@ -931,7 +1063,13 @@ function locateMarkdown(request: SourceLocateRequest): SourceLocateResult {
   if (!box) return NOT_FOUND;
   const markdown = request.sourceMarkdown ?? request.scope ?? request.quotes[0] ?? '';
   const match = findMarkdownSourceRange(box, markdown, request.sentence);
-  if (!match) return NOT_FOUND;
+  if (!match) {
+    const fallbackQuotes = [
+      ...request.locators.map((l) => l.quote || '').filter(Boolean),
+      ...request.quotes,
+    ];
+    return fallbackQuotes.length ? locateQuote(box, box, fallbackQuotes) : NOT_FOUND;
+  }
   commitMarks(match.ranges || [match.range], []);
   reveal(box, match.range);
   return { found: true, precise: match.exact, ...(!match.exact ? { granularity: 'block' } : {}) };
@@ -1004,11 +1142,31 @@ function applyLocate() {
 watch(
   () => [props.active, props.knowledgeId, props.sessionId, props.attachmentId, props.messageId, props.artifactIndex, props.sourceBlob, props.fileName, props.fileType],
   ([active]) => {
+    previewPollCount = 0;
     if (active && getPreviewSourceKey()) {
       loadPreview();
+    } else if (!active) {
+      stopPreviewPolling();
     }
   },
   { immediate: true }
+);
+
+watch(
+  () => props.previewStatus,
+  (nextStatus, prevStatus) => {
+    if (
+      props.active &&
+      props.knowledgeId &&
+      nextStatus &&
+      nextStatus !== prevStatus &&
+      nextStatus === 'ready' &&
+      officePdfStatus.value
+    ) {
+      loadedForId = '';
+      void loadPreview();
+    }
+  }
 );
 
 onUnmounted(() => {
@@ -1020,7 +1178,7 @@ onUnmounted(() => {
   <div ref="previewRoot" tabindex="-1" :aria-label="fileName" class="document-preview" :class="{ 'is-fullscreen': isFullscreen, 'fill-height': fillHeight }">
     <!-- Toolbar -->
     <Teleport :to="toolbarTarget || 'body'" :disabled="isFullscreen || !toolbarTarget">
-      <div class="preview-toolbar" :class="{ 'is-inline': toolbarTarget && !isFullscreen }" v-if="isFullscreen || (!loading && !error && previewType !== 'unsupported')">
+      <div class="preview-toolbar" :class="{ 'is-inline': toolbarTarget && !isFullscreen }" v-if="isFullscreen || (!loading && !error && !officePdfStatus && previewType !== 'unsupported')">
         <span v-if="isFullscreen" class="preview-toolbar-title" :title="fileName">{{ fileName }}</span>
         <div class="preview-toolbar-actions">
           <t-button
@@ -1055,6 +1213,27 @@ onUnmounted(() => {
       <t-button theme="primary" size="small" @click="loadedForId = ''; loadPreview()">
         {{ $t('preview.retry') }}
       </t-button>
+    </div>
+
+    <!-- Office-to-PDF conversion status banner (pending / failed) with immediate original download -->
+    <div v-else-if="officePdfStatus" class="preview-office-status" :class="`preview-office-status--${officePdfStatus}`">
+      <t-loading v-if="officePdfStatus === 'pending'" size="medium" />
+      <t-icon v-else name="error-circle" size="44px" />
+      <p class="preview-office-status__title">
+        {{ officePdfStatus === 'pending' ? $t('preview.officePdfPending') : $t('preview.officePdfFailed') }}
+      </p>
+      <p class="preview-office-status__hint">
+        {{ officePdfStatus === 'pending' ? $t('preview.officePdfPendingHint') : $t('preview.officePdfFailedHint') }}
+      </p>
+      <div class="preview-office-status__actions">
+        <t-button v-if="canDownload" theme="primary" size="small" @click="emit('download')">
+          <template #icon><t-icon name="download" /></template>
+          {{ $t('preview.downloadOriginal') }}
+        </t-button>
+        <t-button variant="outline" size="small" @click="loadedForId = ''; loadPreview()">
+          {{ officePdfStatus === 'pending' ? $t('preview.refreshPreview') : $t('preview.retry') }}
+        </t-button>
+      </div>
     </div>
 
     <!-- Unsupported -->
@@ -1119,6 +1298,20 @@ onUnmounted(() => {
 
     <!-- Excel -->
     <div v-else-if="previewType === 'excel' && excelHtml" class="preview-excel">
+      <div v-if="excelSheetList.length > 1" class="excel-sheet-tabs" role="tablist">
+        <button
+          v-for="(sheetName, idx) in excelSheetList"
+          :key="`${sheetName}-${idx}`"
+          type="button"
+          role="tab"
+          class="excel-sheet-tab"
+          :class="{ 'is-active': activeExcelSheet === idx }"
+          :aria-selected="activeExcelSheet === idx"
+          @click="selectExcelSheet(idx)"
+        >
+          {{ sheetName }}
+        </button>
+      </div>
       <div ref="previewContent" tabindex="0" :aria-label="fileName" class="excel-container" v-html="excelHtml" />
     </div>
 
@@ -1776,6 +1969,80 @@ onUnmounted(() => {
       overflow: hidden;
       text-overflow: ellipsis;
     }
+  }
+}
+
+.preview-office-status {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  min-height: 260px;
+  padding: 32px 24px;
+  border: 1px solid @border-color;
+  border-radius: @border-radius;
+  background: @bg-subtle;
+  text-align: center;
+
+  &__title {
+    margin: 0;
+    font-size: var(--app-text-base);
+    font-weight: 500;
+    color: @text-primary;
+  }
+
+  &__hint {
+    margin: 0;
+    max-width: 420px;
+    font-size: var(--app-text-sm);
+    color: @text-secondary;
+  }
+
+  &__actions {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-top: 6px;
+  }
+
+  &--failed {
+    color: @error-color;
+  }
+}
+
+.excel-sheet-tabs {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 6px 8px;
+  border: 1px solid @border-color;
+  border-bottom: none;
+  border-radius: @border-radius @border-radius 0 0;
+  background: @bg-muted;
+  overflow-x: auto;
+}
+
+.excel-sheet-tab {
+  border: 1px solid transparent;
+  border-radius: 4px;
+  padding: 4px 10px;
+  background: transparent;
+  color: @text-secondary;
+  font-size: 12px;
+  white-space: nowrap;
+  cursor: pointer;
+
+  &:hover {
+    color: @text-primary;
+    background: @bg-white;
+  }
+
+  &.is-active {
+    color: @accent;
+    background: @bg-white;
+    border-color: @border-color;
+    font-weight: 500;
   }
 }
 </style>

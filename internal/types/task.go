@@ -73,7 +73,7 @@ var queueDefinitions = []QueueDefinition{
 		TypeKnowledgePostProcess,
 	}},
 	{Name: QueueSummary, Pool: WorkerPoolEnrichment, Weight: 2, SharedWeight: 2, TaskTypes: []string{
-		TypeSummaryGeneration, TypeDataTableSummary, TypeKnowledgeAutoTag, TypeKnowledgeBaseProfile,
+		TypeSummaryGeneration, TypeDataTableSummary, TypeKnowledgeAutoTag, TypeSpaceAutoTagBackfill, TypeKnowledgeBaseProfile,
 	}},
 	{Name: QueueMultimodal, Pool: WorkerPoolEnrichment, Weight: 1, SharedWeight: 1, TaskTypes: []string{TypeImageMultimodal}},
 	{Name: QueueGraph, Pool: WorkerPoolEnrichment, Weight: 1, SharedWeight: 1, TaskTypes: []string{TypeChunkExtract}},
@@ -247,6 +247,7 @@ const (
 	TypeImageMultimodal          = "image:multimodal"           // 图片多模态处理任务（OCR + VLM Caption）
 	TypeKnowledgePostProcess     = "knowledge:post_process"     // 知识后处理任务（统一调度）
 	TypeKnowledgeAutoTag         = "knowledge:auto_tag"         // 文档自动关联知识库已有标签
+	TypeSpaceAutoTagBackfill     = "space:auto_tag_backfill"    // 空间开启 AI 自动打标后的存量文档全量回填任务
 	TypeKnowledgeBaseProfile     = "kb:profile"                 // 知识库描述（画像）生成任务
 	TypeManualProcess            = "manual:process"             // 手工知识更新任务（cleanup + 重新索引）
 	TypeDataSourceSync           = "datasource:sync"            // 数据源同步任务
@@ -577,7 +578,7 @@ type KnowledgePostProcessPayload struct {
 }
 
 // KnowledgeAutoTagPayload identifies a document whose parsed content should be
-// classified against the latest set of existing tags in its knowledge base.
+// classified against the global Tag Dictionary.
 type KnowledgeAutoTagPayload struct {
 	TracingContext
 	TenantID        uint64 `json:"tenant_id"`
@@ -585,6 +586,15 @@ type KnowledgeAutoTagPayload struct {
 	KnowledgeBaseID string `json:"knowledge_base_id"`
 	Language        string `json:"language,omitempty"`
 	Attempt         int    `json:"attempt,omitempty"`
+}
+
+// SpaceAutoTagBackfillPayload identifies a Space whose already-parsed Documents
+// should be backfilled with AI Auto-Tagging after the Space Admin enables it.
+type SpaceAutoTagBackfillPayload struct {
+	TracingContext
+	TenantID        uint64 `json:"tenant_id"`
+	KnowledgeBaseID string `json:"knowledge_base_id"`
+	Language        string `json:"language,omitempty"`
 }
 
 // KnowledgeBaseProfilePayload asks the worker to rebuild the generated

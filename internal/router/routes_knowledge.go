@@ -6,6 +6,7 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"github.com/Tencent/WeKnora/internal/handler"
+	"github.com/Tencent/WeKnora/internal/types"
 )
 
 // RegisterChunkerDebugRoutes wires the read-only chunker preview endpoint
@@ -70,21 +71,25 @@ func RegisterKnowledgeRoutes(r *gin.RouterGroup, handler *handler.KnowledgeHandl
 	kb := g.apiKeyGroup(r.Group("/knowledge-bases/:id/knowledge"), apiKeyIngest(apiKeyFullAccess()))
 	kbRead := kb.With(apiKeyRetrieve(apiKeyFullAccess()))
 	{
-		kb.POST("/file", g.OwnedKBOrAdmin(), g.KBAccessWrite("id"), handler.CreateKnowledgeFromFile)
-		kb.POST("/url", g.OwnedKBOrAdmin(), g.KBAccessWrite("id"), handler.CreateKnowledgeFromURL)
-		kb.POST("/manual", g.OwnedKBOrAdmin(), g.KBAccessWrite("id"), handler.CreateManualKnowledge)
+		kb.POST("/file", g.withSpaceRole("id", types.SpaceRoleContributor, handler.CreateKnowledgeFromFile, g.OwnedKBOrAdmin(), g.KBAccessWrite("id"))...)
+		kb.POST("/url", g.withSpaceRole("id", types.SpaceRoleContributor, handler.CreateKnowledgeFromURL, g.OwnedKBOrAdmin(), g.KBAccessWrite("id"))...)
+		kb.POST("/manual", g.withSpaceRole("id", types.SpaceRoleContributor, handler.CreateManualKnowledge, g.OwnedKBOrAdmin(), g.KBAccessWrite("id"))...)
 		// KB-scoped aliases use :id for the KB and :knowledge_id for the document.
 		// The handlers also verify that all requested documents belong to this KB.
-		kb.POST("/:knowledge_id/reparse", g.OwnedKBOrAdmin(), g.KBAccessWrite("id"), handler.ReparseKnowledge)
-		kb.POST("/batch-reparse", g.OwnedKBOrAdmin(), g.KBAccessWrite("id"), handler.BatchReparseKnowledge)
+		kb.POST("/:knowledge_id/reparse", g.withSpaceDocumentMutate("knowledge_id", handler.ReparseKnowledge, g.OwnedKBOrAdmin(), g.KBAccessWrite("id"))...)
+		kb.POST("/batch-reparse", g.withSpaceRole("id", types.SpaceRoleContributor, handler.BatchReparseKnowledge, g.OwnedKBOrAdmin(), g.KBAccessWrite("id"))...)
 		kbRead.GET("", g.Viewer(), g.KBAccessRead("id"), handler.ListKnowledge)
-		// 原始文件下载沿用单文件下载的 Contributor + Editor 权限边界。
-		kbRead.POST("/batch-download", g.Contributor(), g.KBAccessWrite("id"), handler.BatchDownloadKnowledge)
+		// Mivo Phase 1 (ADR-0002): any Viewer+ in a readable Space can batch-download original Documents.
+		kbRead.POST("/batch-download", g.Viewer(), g.KBAccessRead("id"), handler.BatchDownloadKnowledge)
 		kbRead.GET("/folders", g.Viewer(), g.KBAccessRead("id"), handler.ListKnowledgeFolders)
-		kb.PUT("/folders", g.OwnedKBOrAdmin(), g.KBAccessWrite("id"), handler.RenameKnowledgeFolder)
-		// Clearing all contents under a KB is a destructive op; gate
-		// behind Admin instead of Contributor.
-		kb.With(apiKeyFullAccess()).DELETE("", g.Admin(), g.KBAccessWrite("id"), handler.ClearKnowledgeBaseContents)
+		kb.PUT("/folders", g.withSpaceRole("id", types.SpaceRoleEditor, handler.RenameKnowledgeFolder, g.OwnedKBOrAdmin(), g.KBAccessWrite("id"))...)
+		// Deleting a folder subtree requires Contributor+ at the route gate; the
+		// handler enforces ADR-0002 per-document ownership so Contributors can
+		// only delete folders where every document was uploaded by themselves,
+		// while Editors and Space Admins can delete any folder in the Space.
+		kb.DELETE("/folders", g.withSpaceRole("id", types.SpaceRoleContributor, handler.DeleteKnowledgeFolder, g.OwnedKBOrAdmin(), g.KBAccessWrite("id"))...)
+		// Clearing all contents under a Space is destructive; require Space Admin.
+		kb.With(apiKeyFullAccess()).DELETE("", g.withSpaceRole("id", types.SpaceRoleSpaceAdmin, handler.ClearKnowledgeBaseContents, g.Admin(), g.KBAccessWrite("id"))...)
 	}
 
 	// Image gallery: list every image asset of a KB (read-only, Viewer+).
@@ -111,7 +116,7 @@ func RegisterKnowledgeRoutes(r *gin.RouterGroup, handler *handler.KnowledgeHandl
 	// may call it; JWT callers need Contributor+ with KB write access, and
 	// the handler re-validates ownership before enqueueing.
 	kbRebuild := g.apiKeyGroup(r.Group("/knowledge-bases/:id"), apiKeyIngest(apiKeyFullAccess()))
-	kbRebuild.POST("/rebuild-index", g.OwnedKBOrAdmin(), g.KBAccessWrite("id"), handler.RebuildKnowledgeBaseIndex)
+	kbRebuild.POST("/rebuild-index", g.withSpaceRole("id", types.SpaceRoleSpaceAdmin, handler.RebuildKnowledgeBaseIndex, g.OwnedKBOrAdmin(), g.KBAccessWrite("id"))...)
 
 	// 知识路由组（URL :id is a knowledge id; the guard walks it to the parent KB）
 	kgrp := r.Group("/knowledge")
@@ -135,33 +140,30 @@ func RegisterKnowledgeRoutes(r *gin.RouterGroup, handler *handler.KnowledgeHandl
 		kRead.GET("/:id", g.Viewer(), g.KBAccessReadFromKnowledgeIDParam("id"), handler.GetKnowledge)
 		kRead.GET("/:id/stages", g.Viewer(), g.KBAccessReadFromKnowledgeIDParam("id"), handler.GetKnowledgeSpans)
 		kRead.GET("/:id/spans", g.Viewer(), g.KBAccessReadFromKnowledgeIDParam("id"), handler.GetKnowledgeSpans)
-		k.DELETE("/:id", g.OwnedKnowledgeKBOrAdmin(), g.KBAccessWriteFromKnowledgeIDParam("id"), handler.DeleteKnowledge)
-		k.PUT("/:id", g.OwnedKnowledgeKBOrAdmin(), g.KBAccessWriteFromKnowledgeIDParam("id"), handler.UpdateKnowledge)
-		k.POST("/:id/regenerate-summary", g.OwnedKnowledgeKBOrAdmin(), g.KBAccessWriteFromKnowledgeIDParam("id"), handler.RegenerateKnowledgeSummary)
-		k.PUT("/manual/:id", g.OwnedKnowledgeKBOrAdmin(), g.KBAccessWriteFromKnowledgeIDParam("id"), handler.UpdateManualKnowledge)
-		k.POST("/:id/reparse", g.OwnedKnowledgeKBOrAdmin(), g.KBAccessWriteFromKnowledgeIDParam("id"), handler.ReparseKnowledge)
-		k.POST("/:id/cancel-parse", g.OwnedKnowledgeKBOrAdmin(), g.KBAccessWriteFromKnowledgeIDParam("id"), handler.CancelKnowledgeParse)
-		// Downloading exposes the original source file, so it has a stricter
-		// boundary than viewing parsed content or previewing it: tenant Viewers
-		// cannot download from their own workspace, and org-shared Viewer access
-		// cannot download from the source workspace. API keys still follow the
-		// retrieve capability declared by kRead; role guards intentionally defer
-		// machine-principal authorization to the API-key gate.
-		kRead.GET("/:id/download", g.Contributor(), g.KBAccessWriteFromKnowledgeIDParam("id"), handler.DownloadKnowledgeFile)
+		k.DELETE("/:id", g.withSpaceDocumentMutate("id", handler.DeleteKnowledge, g.OwnedKnowledgeKBOrAdmin(), g.KBAccessWriteFromKnowledgeIDParam("id"))...)
+		k.PUT("/:id", g.withSpaceDocumentMutate("id", handler.UpdateKnowledge, g.OwnedKnowledgeKBOrAdmin(), g.KBAccessWriteFromKnowledgeIDParam("id"))...)
+		k.POST("/:id/regenerate-summary", g.withSpaceDocumentMutate("id", handler.RegenerateKnowledgeSummary, g.OwnedKnowledgeKBOrAdmin(), g.KBAccessWriteFromKnowledgeIDParam("id"))...)
+		k.PUT("/manual/:id", g.withSpaceDocumentMutate("id", handler.UpdateManualKnowledge, g.OwnedKnowledgeKBOrAdmin(), g.KBAccessWriteFromKnowledgeIDParam("id"))...)
+		k.POST("/:id/reparse", g.withSpaceDocumentMutate("id", handler.ReparseKnowledge, g.OwnedKnowledgeKBOrAdmin(), g.KBAccessWriteFromKnowledgeIDParam("id"))...)
+		k.POST("/:id/cancel-parse", g.withSpaceDocumentMutate("id", handler.CancelKnowledgeParse, g.OwnedKnowledgeKBOrAdmin(), g.KBAccessWriteFromKnowledgeIDParam("id"))...)
+		// Mivo Phase 1 (ADR-0002): any Viewer+ with read access to the owning Space
+		// can download original Documents (single and batch).
+		kRead.GET("/:id/download", g.Viewer(), g.KBAccessReadFromKnowledgeIDParam("id"), handler.DownloadKnowledgeFile)
 		kRead.GET("/:id/preview", g.Viewer(), g.KBAccessReadFromKnowledgeIDParam("id"), handler.PreviewKnowledgeFile)
-		k.PUT("/image/:id/:chunk_id", g.OwnedKnowledgeKBOrAdmin(), g.KBAccessWriteFromKnowledgeIDParam("id"), handler.UpdateImageInfo)
+		// Mivo Phase 1 (ADR-0004): stream cached preview PDFs for Word/PowerPoint
+		// Documents (and native PDFs) enforcing Space read ACLs (Viewer+).
+		kRead.GET("/:id/preview-pdf", g.Viewer(), g.KBAccessReadFromKnowledgeIDParam("id"), handler.PreviewKnowledgePDF)
+		k.PUT("/image/:id/:chunk_id", g.withSpaceDocumentMutate("id", handler.UpdateImageInfo, g.OwnedKnowledgeKBOrAdmin(), g.KBAccessWriteFromKnowledgeIDParam("id"))...)
 		kRead.GET("/search", g.Viewer(), handler.SearchKnowledge)
+		kRead.GET("/fast-search", g.Viewer(), handler.FastMetadataSearch)
 		kRead.GET("/move/progress/:task_id", g.Viewer(), handler.GetKnowledgeMoveProgress)
-		// Batch / cross-KB content writes: JWT Contributor+, or an API key
-		// with the ingest capability (or full access). Each handler binds the
-		// operation to a single (move: source+target) KB and rejects any KB
-		// or knowledge id outside the key's allow-list, so a scoped ingest key
-		// can only touch KBs it is already permitted to write.
-		k.PUT("/tags", g.Contributor(), handler.UpdateKnowledgeTagBatch)
-		k.POST("/batch-reparse", g.Contributor(), handler.BatchReparseKnowledge)
-		k.POST("/batch-delete", g.Contributor(), handler.BatchDeleteKnowledge)
-		k.POST("/folder", g.Contributor(), handler.MoveKnowledgeToFolder)
-		k.POST("/move", g.Contributor(), handler.MoveKnowledge)
+		// Batch / cross-KB content writes: Space RBAC checks per-document
+		// Contributor ownership inside the handler; legacy mode requires Contributor+.
+		k.PUT("/tags", g.SpaceBatchMutateFloor(), handler.UpdateKnowledgeTagBatch)
+		k.POST("/batch-reparse", g.SpaceBatchMutateFloor(), handler.BatchReparseKnowledge)
+		k.POST("/batch-delete", g.SpaceBatchMutateFloor(), handler.BatchDeleteKnowledge)
+		k.POST("/folder", g.SpaceBatchMutateFloor(), handler.MoveKnowledgeToFolder)
+		k.POST("/move", g.SpaceBatchMutateFloor(), handler.MoveKnowledge)
 	}
 }
 
@@ -245,12 +247,11 @@ func RegisterKnowledgeBaseRoutes(r *gin.RouterGroup, handler *handler.KnowledgeB
 		// handler 内再按 permission/所有者租户做最终判定 —— 尤其 DeleteKnowledgeBase
 		// 以调用者「自身」租户(c.Keys，未被 KBAccess 改写)校验 kb.TenantID，
 		// 把删除锁死为「所有者租户 + Admin」，共享 editor 无法删除源 KB。
-		kbManagement.PUT("/:id", g.OwnedKBOrAdmin(), g.KBAccessWrite("id"), handler.UpdateKnowledgeBase)
-		kbManagement.PATCH("/:id", g.OwnedKBOrAdmin(), g.KBAccessWrite("id"), handler.PatchKnowledgeBase)
+		kbManagement.PUT("/:id", g.withSpaceRole("id", types.SpaceRoleSpaceAdmin, handler.UpdateKnowledgeBase, g.OwnedKBOrAdmin(), g.KBAccessWrite("id"))...)
+		kbManagement.PATCH("/:id", g.withSpaceRole("id", types.SpaceRoleSpaceAdmin, handler.PatchKnowledgeBase, g.OwnedKBOrAdmin(), g.KBAccessWrite("id"))...)
 		// 立即重新生成知识库 AI 描述 — 与更新知识库同档鉴权；同步执行一次小模型调用。
-		kbManagement.POST("/:id/profile/generate", g.OwnedKBOrAdmin(), g.KBAccessWrite("id"),
-			handler.GenerateKnowledgeBaseProfile)
-		kbManagement.DELETE("/:id", g.OwnedKBOrAdmin(), g.KBAccessWrite("id"), handler.DeleteKnowledgeBase)
+		kbManagement.POST("/:id/profile/generate", g.withSpaceRole("id", types.SpaceRoleSpaceAdmin, handler.GenerateKnowledgeBaseProfile, g.OwnedKBOrAdmin(), g.KBAccessWrite("id"))...)
+		kbManagement.DELETE("/:id", g.withSpaceRole("id", types.SpaceRoleSpaceAdmin, handler.DeleteKnowledgeBase, g.OwnedKBOrAdmin(), g.KBAccessWrite("id"))...)
 		// 置顶/取消置顶知识库 — 创建者本人 OR Admin+ 且对 KB 有 write 权限
 		// Pin state is now per-(user, kb) (migration 000050). Anyone with
 		// at least Viewer-level read access to the KB — including users
@@ -339,9 +340,25 @@ func RegisterKnowledgeTagRoutes(r *gin.RouterGroup, tagHandler *handler.TagHandl
 		// for the duration of the handler — so the handler no longer
 		// needs its own effectiveCtxForKB helper.
 		kbTagsRead.GET("", g.Viewer(), g.KBAccessRead("id"), tagHandler.ListTags)
-		kbTags.POST("", g.OwnedKBOrAdmin(), g.KBAccessWrite("id"), tagHandler.CreateTag)
-		kbTags.PUT("/:tag_id", g.OwnedKBOrAdmin(), g.KBAccessWrite("id"), tagHandler.UpdateTag)
-		kbTags.DELETE("/:tag_id", g.OwnedKBOrAdmin(), g.KBAccessWrite("id"), tagHandler.DeleteTag)
+		kbTags.POST("", g.withSpaceRole("id", types.SpaceRoleEditor, tagHandler.CreateTag, g.OwnedKBOrAdmin(), g.KBAccessWrite("id"))...)
+		kbTags.PUT("/:tag_id", g.withSpaceRole("id", types.SpaceRoleEditor, tagHandler.UpdateTag, g.OwnedKBOrAdmin(), g.KBAccessWrite("id"))...)
+		kbTags.DELETE("/:tag_id", g.withSpaceRole("id", types.SpaceRoleEditor, tagHandler.DeleteTag, g.OwnedKBOrAdmin(), g.KBAccessWrite("id"))...)
+	}
+}
+
+// RegisterSpaceMemberRoutes registers Mivo's Space-level Member Role management
+// endpoints under /api/v1/knowledge-bases/:id/members (JWT-only, Space Admin
+// for mutations, Space Viewer+ for listing).
+func RegisterSpaceMemberRoutes(r *gin.RouterGroup, spaceMemberHandler *handler.SpaceMemberHandler, g *rbacGuards) {
+	if spaceMemberHandler == nil {
+		return
+	}
+	members := r.Group("/knowledge-bases/:id/members")
+	{
+		members.GET("", g.withSpaceRole("id", types.SpaceRoleViewer, spaceMemberHandler.ListSpaceMembers, g.Viewer(), g.KBAccessRead("id"))...)
+		members.POST("", g.withSpaceRole("id", types.SpaceRoleSpaceAdmin, spaceMemberHandler.UpsertSpaceMember, g.OwnedKBOrAdmin(), g.KBAccessWrite("id"))...)
+		members.PUT("/:user_id", g.withSpaceRole("id", types.SpaceRoleSpaceAdmin, spaceMemberHandler.UpdateSpaceMemberRole, g.OwnedKBOrAdmin(), g.KBAccessWrite("id"))...)
+		members.DELETE("/:user_id", g.withSpaceRole("id", types.SpaceRoleSpaceAdmin, spaceMemberHandler.RemoveSpaceMember, g.OwnedKBOrAdmin(), g.KBAccessWrite("id"))...)
 	}
 }
 

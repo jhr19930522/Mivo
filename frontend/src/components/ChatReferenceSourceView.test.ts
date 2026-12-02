@@ -24,7 +24,7 @@ async function fixture(options: { details?: Record<string, unknown>; chunk?: Rec
   let preview: any, mounts = 0
   const exports: any = {}
   const Preview = defineComponent({
-    props: { knowledgeId: String, fileType: String, fileName: String, locate: Object, sourceMode: Boolean, active: Boolean, toolbarTarget: Object, fillHeight: Boolean },
+    props: { knowledgeId: String, fileType: String, fileName: String, locate: Object, sourceMode: Boolean, active: Boolean, toolbarTarget: Object, fillHeight: Boolean, previewStatus: String, canDownload: Boolean },
     setup(p) { preview = p; mounts++; return () => h('preview') },
   })
   runInNewContext(compiled, { exports, console, require(name: string) {
@@ -126,6 +126,28 @@ test('uploaded files keep their original preview format', async t => {
   assert.equal(f.preview().fileType, 'pdf')
 })
 
+for (const ext of ['doc', 'docx', 'ppt', 'pptx']) {
+  test(`Office .${ext} citation opens unified preview viewer and forwards previewStatus`, async t => {
+    const f = await fixture({
+      details: {
+        type: 'file',
+        source: 'upload',
+        file_type: ext,
+        file_name: `季度报告.${ext}`,
+        preview_status: 'ready',
+      },
+      target: { ...target, knowledgeSource: 'upload' },
+    })
+    t.after(f.dispose)
+    assert.deepEqual(f.events, [])
+    assert.ok(f.preview(), `${ext} must open in DocumentPreview rather than unavailable`)
+    assert.equal(f.preview().fileType, ext)
+    assert.equal(f.preview().sourceMode, true)
+    assert.equal(f.preview().previewStatus, 'ready')
+    assert.equal(f.preview().canDownload, true)
+  })
+}
+
 function nodeText(root: any): string {
   const walk = (n: any): string => (n.text || '') + (n.children || []).map(walk).join('')
   return walk(root)
@@ -142,4 +164,62 @@ test('citation header shows the source knowledge base name', async t => {
   const f2 = await fixture(); t.after(f2.dispose)
   await flush()
   assert.ok(!nodeText(f2.root).includes('测试知识库'), 'no KB id, no provenance line')
+})
+
+test('converted Word/PPT preview PDF locators are not marked stale on source_hash mismatch and slide locators map to pdf pages', async t => {
+  const docxFixture = await fixture({
+    details: {
+      type: 'file',
+      source: 'upload',
+      file_type: 'docx',
+      file_name: '架构方案.docx',
+      file_hash: 'original-docx-sha256',
+      preview_status: 'ready',
+    },
+    chunk: {
+      content: '第三章 统一预览管线与高亮锚定。',
+      source_locators: [
+        {
+          type: 'pdf',
+          mapping: 'exact',
+          page: 3,
+          source_hash: 'preview-pdf-sha256',
+          quote: '第三章 统一预览管线与高亮锚定。',
+        },
+      ],
+    },
+    target: { ...target, knowledgeSource: 'upload' },
+  })
+  t.after(docxFixture.dispose)
+  assert.equal(docxFixture.preview().locate.unavailable, false)
+  assert.equal(docxFixture.preview().locate.locators[0]?.type, 'pdf')
+  assert.equal(docxFixture.preview().locate.locators[0]?.page, 3)
+
+  const pptxFixture = await fixture({
+    details: {
+      type: 'file',
+      source: 'upload',
+      file_type: 'pptx',
+      file_name: '季度汇报.pptx',
+      file_hash: 'original-pptx-sha256',
+      preview_status: 'ready',
+    },
+    chunk: {
+      content: '第四页核心指标增长 42%。',
+      source_locators: [
+        {
+          type: 'slide',
+          mapping: 'exact',
+          slide: 4,
+          source_hash: 'other-hash',
+          quote: '第四页核心指标增长 42%。',
+        },
+      ],
+    },
+    target: { ...target, knowledgeSource: 'upload' },
+  })
+  t.after(pptxFixture.dispose)
+  assert.equal(pptxFixture.preview().locate.unavailable, false)
+  assert.equal(pptxFixture.preview().locate.locators[0]?.type, 'pdf')
+  assert.equal(pptxFixture.preview().locate.locators[0]?.page, 4)
 })

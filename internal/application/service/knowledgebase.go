@@ -11,6 +11,7 @@ import (
 
 	"github.com/Tencent/WeKnora/internal/application/access"
 	"github.com/Tencent/WeKnora/internal/application/repository"
+	"github.com/Tencent/WeKnora/internal/application/service/indexscheduler"
 	"github.com/Tencent/WeKnora/internal/application/service/retriever"
 	"github.com/Tencent/WeKnora/internal/datasource"
 	apperrors "github.com/Tencent/WeKnora/internal/errors"
@@ -64,9 +65,17 @@ type knowledgeBaseService struct {
 	dsRepo          interfaces.DataSourceRepository
 	syncLogRepo     interfaces.SyncLogRepository
 	dsScheduler     *datasource.Scheduler
-	audit           interfaces.AuditLogService
-	resourceCatalog interfaces.ResourceCatalog
-	wikiRepo        interfaces.WikiPageRepository
+	audit              interfaces.AuditLogService
+	resourceCatalog    interfaces.ResourceCatalog
+	wikiRepo           interfaces.WikiPageRepository
+	spaceMemberService interfaces.SpaceMemberService
+	indexScheduler     *indexscheduler.Scheduler
+}
+
+// SetIndexScheduler wires the optional Space Cron indexing scheduler so switching
+// a Space from cron to realtime immediately dispatches waiting pending_index Documents.
+func (s *knowledgeBaseService) SetIndexScheduler(sched *indexscheduler.Scheduler) {
+	s.indexScheduler = sched
 }
 
 // NewKnowledgeBaseService creates a new knowledge base service
@@ -91,29 +100,31 @@ func NewKnowledgeBaseService(repo interfaces.KnowledgeBaseRepository,
 	audit interfaces.AuditLogService,
 	resourceCatalog interfaces.ResourceCatalog,
 	wikiRepo interfaces.WikiPageRepository,
+	spaceMemberService interfaces.SpaceMemberService,
 ) interfaces.KnowledgeBaseService {
 	return &knowledgeBaseService{
-		repo:            repo,
-		kgRepo:          kgRepo,
-		chunkRepo:       chunkRepo,
-		shareRepo:       shareRepo,
-		kbShareService:  kbShareService,
-		modelService:    modelService,
-		retrieveEngine:  retrieveEngine,
-		ownership:       ownership,
-		tenantRepo:      tenantRepo,
-		fileSvc:         fileSvc,
-		storageResolver: storageResolver,
-		graphEngine:     graphEngine,
-		asynqClient:     asynqClient,
-		taskInspector:   taskInspector,
-		taskPendingRepo: taskPendingRepo,
-		dsRepo:          dsRepo,
-		syncLogRepo:     syncLogRepo,
-		dsScheduler:     dsScheduler,
-		audit:           audit,
-		resourceCatalog: resourceCatalog,
-		wikiRepo:        wikiRepo,
+		repo:               repo,
+		kgRepo:             kgRepo,
+		chunkRepo:          chunkRepo,
+		shareRepo:          shareRepo,
+		kbShareService:     kbShareService,
+		modelService:       modelService,
+		retrieveEngine:     retrieveEngine,
+		ownership:          ownership,
+		tenantRepo:         tenantRepo,
+		fileSvc:            fileSvc,
+		storageResolver:    storageResolver,
+		graphEngine:        graphEngine,
+		asynqClient:        asynqClient,
+		taskInspector:      taskInspector,
+		taskPendingRepo:    taskPendingRepo,
+		dsRepo:             dsRepo,
+		syncLogRepo:        syncLogRepo,
+		dsScheduler:        dsScheduler,
+		audit:              audit,
+		resourceCatalog:    resourceCatalog,
+		wikiRepo:           wikiRepo,
+		spaceMemberService: spaceMemberService,
 	}
 }
 
@@ -153,6 +164,22 @@ func (s *knowledgeBaseService) CreateKnowledgeBase(ctx context.Context,
 	// re-attribute.
 	if uid, ok := types.UserIDFromContext(ctx); ok && !types.IsSyntheticUserID(uid) {
 		kb.CreatorID = uid
+	}
+	if kb.SpaceType == "" {
+		kb.SpaceType = types.DefaultSpaceType
+	} else if !kb.SpaceType.IsValid() {
+		return nil, apperrors.NewBadRequestError("invalid space_type: must be public_plaza, department_project, or personal_vault")
+	}
+	if kb.SpaceType == types.SpaceTypePersonalVault && kb.ExternalAPIEnabled {
+		return nil, apperrors.NewBadRequestError("Personal Vault cannot enable External API Exposure")
+	}
+	if err := types.ValidateIndexSchedule(kb.IndexScheduleMode, kb.IndexCronExpr); err != nil {
+		return nil, apperrors.NewBadRequestError(err.Error())
+	}
+	if strings.TrimSpace(kb.EmbeddingModelID) != "" && s.modelService != nil {
+		if err := s.validateEmbeddingModelCompat(ctx, strings.TrimSpace(kb.EmbeddingModelID)); err != nil {
+			return nil, err
+		}
 	}
 	kb.EnsureDefaults()
 	applyTenantDefaultStorageProvider(ctx, kb)
@@ -199,6 +226,13 @@ func (s *knowledgeBaseService) CreateKnowledgeBase(ctx context.Context,
 			"tenant_id":         kb.TenantID,
 		})
 		return nil, err
+	}
+	if s.spaceMemberService != nil && kb.CreatorID != "" {
+		if err := s.spaceMemberService.EnsureCreatorSpaceAdmin(ctx, kb.ID, kb.CreatorID); err != nil {
+			logger.Warnf(ctx, "Failed to assign creator space_admin for space %s user %s: %v", kb.ID, kb.CreatorID, err)
+		} else {
+			kb.MyRole = types.SpaceRoleSpaceAdmin
+		}
 	}
 	recordKBActivity(ctx, s.audit, kb.TenantID, kb.ID, types.AuditActionKBCreated,
 		"knowledge_base", kb.ID, types.AuditOutcomeSuccess, map[string]any{
@@ -379,9 +413,20 @@ func (s *knowledgeBaseService) GetKnowledgeBasesByIDsOnly(ctx context.Context, i
 	return kbs, nil
 }
 
-// ListKnowledgeBases returns all knowledge bases for a tenant
+// ListKnowledgeBases returns all knowledge bases visible to the caller in the tenant
 func (s *knowledgeBaseService) ListKnowledgeBases(ctx context.Context) ([]*types.KnowledgeBase, error) {
 	tenantID := types.MustTenantIDFromContext(ctx)
+	userID, hasUser := types.UserIDFromContext(ctx)
+	_, isAPIKey := types.TenantAPIKeyScopeFromContext(ctx)
+	isMemberAPIKey := types.IsMemberAPIKeyContext(ctx)
+	isHumanCaller := hasUser && userID != "" && !types.IsSyntheticUserID(userID) && !isAPIKey
+
+	if isHumanCaller && !isMemberAPIKey && s.spaceMemberService != nil {
+		if err := s.spaceMemberService.EnsureMemberDefaultSpaces(ctx, userID, tenantID); err != nil {
+			logger.Warnf(ctx, "Failed to ensure default spaces during list for user %s tenant %d: %v",
+				userID, tenantID, err)
+		}
+	}
 
 	kbs, err := s.repo.ListKnowledgeBasesByTenantID(ctx, tenantID)
 	if err != nil {
@@ -393,6 +438,68 @@ func (s *knowledgeBaseService) ListKnowledgeBases(ctx context.Context) ([]*types
 			"tenant_id": tenantID,
 		})
 		return nil, err
+	}
+
+	if isHumanCaller {
+		if s.spaceMemberService != nil {
+			roleMap, roleErr := s.spaceMemberService.ListMemberRolesByUser(ctx, userID)
+			if roleErr != nil {
+				logger.ErrorWithFields(ctx, roleErr, map[string]interface{}{
+					"tenant_id": tenantID,
+					"user_id":   userID,
+				})
+				return nil, roleErr
+			}
+			privilegedPlazaAdmin := types.IsPublicPlazaWorkspaceAdmin(ctx, types.CallerFromContext(ctx))
+			visible := make([]*types.KnowledgeBase, 0, len(kbs))
+			for _, kb := range kbs {
+				if kb == nil {
+					continue
+				}
+				explicitRole, hasExplicit := roleMap[kb.ID]
+				if role, allowed := types.ResolveSpaceMemberRole(
+					kb, userID, explicitRole, hasExplicit, privilegedPlazaAdmin,
+				); allowed {
+					kb.MyRole = role
+					visible = append(visible, kb)
+				}
+			}
+			kbs = visible
+		} else {
+			// Even without spaceMemberService wired, never leak another Member's Personal Vault.
+			visible := make([]*types.KnowledgeBase, 0, len(kbs))
+			for _, kb := range kbs {
+				if kb == nil {
+					continue
+				}
+				if kb.SpaceType == types.SpaceTypePersonalVault && kb.CreatorID != userID {
+					continue
+				}
+				visible = append(visible, kb)
+			}
+			kbs = visible
+		}
+	} else if isAPIKey {
+		// API keys never access Personal Vaults.
+		visible := make([]*types.KnowledgeBase, 0, len(kbs))
+		for _, kb := range kbs {
+			if kb != nil && kb.SpaceType != types.SpaceTypePersonalVault {
+				visible = append(visible, kb)
+			}
+		}
+		kbs = visible
+	}
+
+	if isMemberAPIKey {
+		// ADR-0005: Member API Keys strictly see
+		// Member readable Spaces ∩ external_api_enabled = true ∩ NOT personal_vault.
+		exposed := make([]*types.KnowledgeBase, 0, len(kbs))
+		for _, kb := range kbs {
+			if kb != nil && kb.ExternalAPIEnabled && kb.SpaceType != types.SpaceTypePersonalVault {
+				exposed = append(exposed, kb)
+			}
+		}
+		kbs = exposed
 	}
 
 	// Query knowledge count and chunk count for each knowledge base
@@ -498,7 +605,7 @@ func (s *knowledgeBaseService) FillKnowledgeBaseCounts(ctx context.Context, kb *
 			kb.ChunkCount = cnt
 		}
 	}
-	if processingCount, err := s.kgRepo.CountKnowledgeByStatus(ctx, tenantID, kb.ID, []string{"pending", "processing"}); err == nil {
+	if processingCount, err := s.kgRepo.CountKnowledgeByStatus(ctx, tenantID, kb.ID, []string{"pending", types.ParseStatusPendingIndex, "processing"}); err == nil {
 		kb.IsProcessing = processingCount > 0
 		kb.ProcessingCount = processingCount
 	}
@@ -615,6 +722,8 @@ func (s *knowledgeBaseService) UpdateKnowledgeBase(ctx context.Context,
 
 	changedFields := make([]string, 0, 3)
 	profileWasEnabled := kb.ProfileConfig.IsEnabled()
+	autoTagWasEnabled := kb.AutoTagConfig != nil && kb.AutoTagConfig.Enabled
+	wasCronScheduled := kb.IsCronIndexScheduled()
 	if kb.Name != name {
 		changedFields = append(changedFields, "name")
 	}
@@ -724,6 +833,37 @@ func (s *knowledgeBaseService) UpdateKnowledgeBase(ctx context.Context,
 			kb.QuestionGenerationConfig = &next
 			changedFields = append(changedFields, "question_generation_config")
 		}
+		if config.ExternalAPIEnabled != nil {
+			if *config.ExternalAPIEnabled && kb.SpaceType == types.SpaceTypePersonalVault {
+				return nil, apperrors.NewBadRequestError("Personal Vault cannot enable External API Exposure")
+			}
+			if kb.ExternalAPIEnabled != *config.ExternalAPIEnabled {
+				changedFields = append(changedFields, "external_api_enabled")
+			}
+			kb.ExternalAPIEnabled = *config.ExternalAPIEnabled
+		}
+		if config.IndexScheduleMode != nil || config.IndexCronExpr != nil {
+			nextMode := kb.IndexScheduleMode
+			if config.IndexScheduleMode != nil {
+				nextMode = *config.IndexScheduleMode
+			}
+			nextExpr := kb.IndexCronExpr
+			if config.IndexCronExpr != nil {
+				nextExpr = strings.TrimSpace(*config.IndexCronExpr)
+			}
+			if err := types.ValidateIndexSchedule(nextMode, nextExpr); err != nil {
+				return nil, apperrors.NewBadRequestError(err.Error())
+			}
+			normalizedMode := types.NormalizeIndexScheduleMode(nextMode)
+			if kb.IndexScheduleMode != normalizedMode {
+				changedFields = append(changedFields, "index_schedule_mode")
+			}
+			if kb.IndexCronExpr != nextExpr {
+				changedFields = append(changedFields, "index_cron_expr")
+			}
+			kb.IndexScheduleMode = normalizedMode
+			kb.IndexCronExpr = nextExpr
+		}
 	}
 	// Apply multimodal (vision) config only when the caller provided it,
 	// mirroring the nil-means-no-change semantics used above.
@@ -755,6 +895,22 @@ func (s *knowledgeBaseService) UpdateKnowledgeBase(ctx context.Context,
 	// description now, not after the next upload.
 	if !profileWasEnabled && kb.ProfileConfig.IsEnabled() {
 		_ = requestKnowledgeBaseProfileRefresh(ctx, s.asynqClient, kb, false)
+	}
+	// Mivo Phase 1 (Issue #8): transitioning Space AI Auto-Tagging OFF -> ON
+	// dispatches an async Space-wide backfill over all already-parsed Documents.
+	autoTagIsEnabled := kb.Type == types.KnowledgeBaseTypeDocument &&
+		kb.AutoTagConfig != nil && kb.AutoTagConfig.Enabled
+	if !autoTagWasEnabled && autoTagIsEnabled {
+		_ = enqueueSpaceAutoTagBackfill(ctx, s.asynqClient, kb)
+	}
+	// Switching from cron batch mode back to realtime immediately dispatches any
+	// Documents waiting in pending_index so they are not stranded.
+	if wasCronScheduled && !kb.IsCronIndexScheduled() && s.indexScheduler != nil {
+		if dispatched, dispatchErr := s.indexScheduler.DispatchSpacePendingDocuments(ctx, kb.ID, time.Now()); dispatchErr != nil {
+			logger.Warnf(ctx, "Failed to dispatch pending_index documents after switching space %s to realtime: %v", kb.ID, dispatchErr)
+		} else if dispatched > 0 {
+			logger.Infof(ctx, "Dispatched %d waiting pending_index document(s) after switching space %s to realtime", dispatched, kb.ID)
+		}
 	}
 
 	logger.Infof(ctx, "Knowledge base updated successfully, ID: %s, name: %s", kb.ID, kb.Name)
@@ -794,13 +950,30 @@ func (s *knowledgeBaseService) updateStorageBackend(
 	return true, nil
 }
 
+func (s *knowledgeBaseService) validateEmbeddingModelCompat(ctx context.Context, modelID string) error {
+	if strings.TrimSpace(modelID) == "" {
+		return apperrors.NewBadRequestError("embedding_model_id cannot be empty")
+	}
+	if s.modelService == nil {
+		return apperrors.NewInternalServerError("model service is not configured")
+	}
+	model, err := s.modelService.GetModelByID(ctx, modelID)
+	if err != nil || model == nil {
+		return apperrors.NewBadRequestError("embedding_model_id does not match a model")
+	}
+	if model.Type != types.ModelTypeEmbedding {
+		return apperrors.NewBadRequestError("embedding_model_id must be a " + string(types.ModelTypeEmbedding) + " model")
+	}
+	if err := types.ValidateEmbeddingDimension(model.Parameters.EmbeddingParameters.Dimension); err != nil {
+		return apperrors.NewBadRequestError(err.Error())
+	}
+	return nil
+}
+
 func (s *knowledgeBaseService) rejectEmbeddingModelChange(
 	ctx context.Context, kb *types.KnowledgeBase, next string,
 ) error {
-	if next == "" {
-		return apperrors.NewBadRequestError("embedding_model_id cannot be empty")
-	}
-	if err := s.requireModelType(ctx, next, types.ModelTypeEmbedding, "embedding_model_id"); err != nil {
+	if err := s.validateEmbeddingModelCompat(ctx, next); err != nil {
 		return err
 	}
 	if kb.EmbeddingModelID == "" {
@@ -812,7 +985,16 @@ func (s *knowledgeBaseService) rejectEmbeddingModelChange(
 		return err
 	}
 	if total > 0 {
-		return apperrors.NewBadRequestError("知识库中已有文件，无法修改Embedding模型")
+		return apperrors.NewBadRequestError("空间中已有文档，无法修改Embedding模型")
+	}
+	if s.chunkRepo != nil {
+		chunkCount, chunkErr := s.chunkRepo.CountChunksByKnowledgeBaseID(ctx, kb.TenantID, kb.ID)
+		if chunkErr != nil {
+			return chunkErr
+		}
+		if chunkCount > 0 {
+			return apperrors.NewBadRequestError("空间中已有向量索引，无法修改Embedding模型")
+		}
 	}
 	return nil
 }
@@ -1569,6 +1751,7 @@ func (s *knowledgeBaseService) DuplicateKnowledgeBase(
 	targetKB.DeletedAt.Valid = false
 	targetKB.DeletedAt.Time = time.Time{}
 	targetKB.IsTemporary = false
+	targetKB.ExternalAPIEnabled = false
 	targetKB.IsPinned = false
 	targetKB.PinnedAt = nil
 	targetKB.KnowledgeCount = 0

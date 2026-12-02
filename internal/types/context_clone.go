@@ -47,6 +47,10 @@ var contextCloneAcrossDetach = map[ContextKey]bool{
 	// Per-API-key operation and KB scopes: a restriction, so dropping it would
 	// hand background work broader reach than the key it came from.
 	TenantAPIKeyScopeContextKey: true,
+	// Member API Key external retrieval scope: a strict restriction enforcing
+	// read-only access and `Member readable ∩ External API Exposure ON ∩ NOT Personal Vault`.
+	// Dropping it across a context clone would fail open.
+	MemberAPIKeyScopeContextKey: true,
 	// Display identity for which API key initiated work. Not a grant; dropping
 	// it would only lose activity attribution on detached goroutines.
 	AuditAPIKeyContextKey: true,

@@ -27,10 +27,14 @@ import { useAuthStore } from '@/stores/auth';
 import { useAssistantStore } from '@/stores/assistant';
 import AssistantActionsButton from '@/components/assistant/AssistantActionsButton.vue';
 import DocumentPreview from '@/components/document-preview.vue';
+import DocDrawerShell from '@/components/DocDrawerShell.vue';
 import DocumentFileIcon from '@/views/knowledge/components/DocumentFileIcon.vue';
 import KnowledgeProcessingTimeline from '@/components/knowledge-processing-timeline.vue';
 import { resolveKnowledgeDownloadFileName } from '@/views/knowledge/knowledgeDownloadFileName';
 import { isKnownPreviewableExt, resolveFilePreviewExt } from '@/utils/filePreview';
+import { isWorkbenchOnlyMode } from '@/config/mivoMode';
+
+const workbenchOnly = isWorkbenchOnlyMode();
 
 const { t } = useI18n();
 const authStore = useAuthStore();
@@ -243,7 +247,7 @@ mermaid.initialize({
     topPadding: 50
   }
 });
-const props = defineProps(["visible", "details", "knowledgeType", "sourceInfo", "canEditKB", "canDownloadKB", "parse_status", "kbId"]);
+const props = defineProps(["visible", "details", "knowledgeType", "sourceInfo", "canEditKB", "canDownloadKB", "parse_status", "kbId", "docked", "locate"]);
 const sourceUrl = computed(() => documentSourceUrl(props.details));
 const emit = defineEmits(["closeDoc", "getDoc", "questionDeleted", "summaryStateChange"]);
 const assistant = useAssistantStore();
@@ -499,10 +503,12 @@ const traceEntryTheme = computed(() => {
     case 'completed':
       return 'success';
     case 'failed':
+    case 'failed_index':
       return 'danger';
     case 'running':
     case 'processing':
     case 'pending':
+    case 'pending_index':
       return 'warning';
     default:
       return 'default';
@@ -522,7 +528,7 @@ const traceEntryTitle = computed(() => {
 // Exposed so the parent's three-dot menu can jump straight into the
 // trace drawer for a card without forcing the user to click the
 // detail drawer header link manually.
-defineExpose({ openTimeline });
+defineExpose({ openTimeline, isTimelineOpen: () => timelineDrawerVisible.value });
 
 marked.use({
   breaks: true,      // 启用单行换行转 <br>
@@ -754,6 +760,7 @@ const processedChunks = computed(() => {
 });
 
 const canPreview = (): boolean => {
+  if (props.details?.type === 'manual' && props.locate) return true;
   if (props.details?.type !== 'file') return false;
   const ft = resolveFilePreviewExt(props.details?.title, props.details?.file_type);
   if (!ft) return false;
@@ -772,10 +779,18 @@ watch(() => props.details?.id, (newId) => {
   if (isAudioFile(props.details?.file_type)) {
     viewMode.value = 'merged'; // 音频默认全文视图，播放器已内嵌
     loadAudioPreview();
-  } else if (props.details?.type === 'file' && canPreview()) {
+  } else if (canPreview()) {
     viewMode.value = 'preview';
   } else {
     viewMode.value = 'merged';
+  }
+});
+
+// 搜索命中锚定（含同一文档重复点击不同命中片段）时自动切入在线预览并触发黄色高亮定位
+watch(() => props.locate?.token, (token) => {
+  if (!token) return;
+  if (canPreview()) {
+    viewMode.value = 'preview';
   }
 });
 
@@ -958,7 +973,7 @@ const processMarkdown = (markdownText) => {
 };
 const handleClose = () => {
   emit("closeDoc", false);
-  const scrollEl = document.querySelector('.doc-main-drawer .t-drawer__body') as HTMLElement | null;
+  const scrollEl = (document.querySelector('.doc-docked-drawer__scroll') || document.querySelector('.doc-main-drawer .t-drawer__body')) as HTMLElement | null;
   if (scrollEl) scrollEl.scrollTop = 0;
   viewMode.value = 'merged';
 };
@@ -1589,16 +1604,18 @@ const handleChunkPageChange = (pageInfo: { current: number }) => {
 
 </script>
 <template>
-  <div class="doc_content" ref="mdContentWrap">
-    <teleport to="body">
-      <div v-if="visible" class="doc-drawer-resize-handle" :style="{ right: `${mainDrawerWidth}px` }" role="separator"
-        aria-orientation="vertical" @mousedown.prevent="onMainDrawerResizeStart">
-        <div class="doc-drawer-resize-line" />
-      </div>
-    </teleport>
-    <t-drawer :visible="visible" :zIndex="2000" :size="`${mainDrawerWidth}px`" attach="body" :closeBtn="true"
-      :footer="false" :class="['doc-main-drawer', { 'doc-main-drawer--resizing': mainDrawerResizing }]"
-      @close="handleClose">
+  <div class="doc_content" :class="{ 'doc_content--docked': Boolean(docked) }" ref="mdContentWrap">
+    <DocDrawerShell
+      :docked="Boolean(docked)"
+      :visible="Boolean(visible)"
+      :width="mainDrawerWidth"
+      :resizing="mainDrawerResizing"
+      :aria-label="getDisplayTitle() || $t('knowledgeBase.fileContent')"
+      :resize-label="$t('knowledgeStages.resizeDrawer')"
+      :close-label="$t('knowledgeBase.workbench.closeReader')"
+      @close="handleClose"
+      @resize-start="onMainDrawerResizeStart"
+    >
       <template #header>
         <div class="doc-drawer-header">
           <div class="doc-drawer-header-icon">
@@ -1621,7 +1638,7 @@ const handleChunkPageChange = (pageInfo: { current: number }) => {
                 <t-icon name="chart-line" size="16px" />
               </template>
             </t-button>
-            <AssistantActionsButton v-if="details.id" icon-only
+            <AssistantActionsButton v-if="!workbenchOnly && details.id" icon-only
               :label="$t('assistant.askAboutDocument', { name: assistant.displayName || $t('assistant.title') })"
               :actions="readingAssistantActions" />
           </div>
@@ -1685,8 +1702,11 @@ const handleChunkPageChange = (pageInfo: { current: number }) => {
                   size="small"
                   variant="light-outline"
                   class="doc-tag-chip"
+                  :title="tag.source === 'ai' ? `${tag.name} (${$t('knowledgeBase.tagSourceAiTooltip')})` : tag.name"
                 >
+                  <span v-if="tag.color" class="doc-tag-chip__dot" :style="{ backgroundColor: tag.color }" aria-hidden="true" />
                   <span class="tag-text">{{ tag.name }}</span>
+                  <span v-if="tag.source === 'ai'" class="doc-tag-chip__ai-badge">AI</span>
                 </t-tag>
               </span>
             </div>
@@ -2154,17 +2174,23 @@ const handleChunkPageChange = (pageInfo: { current: number }) => {
           </div>
 
           <div v-else-if="viewMode === 'preview'">
-            <DocumentPreview :knowledgeId="details.id" :fileType="details.file_type" :fileName="details.title"
-              :active="viewMode === 'preview'" />
+            <DocumentPreview :knowledgeId="details.id" :fileType="details.type === 'manual' ? 'md' : details.file_type" :fileName="details.title"
+              :previewStatus="details.preview_status" :canDownload="canDownloadKB" :active="viewMode === 'preview'"
+              :locate="locate"
+              source-mode @download="downloadFile()" />
           </div>
         </section>
       </div>
 
-    </t-drawer>
+    </DocDrawerShell>
   </div>
 </template>
 <style scoped lang="less">
 @import "./css/markdown.less";
+
+.doc_content--docked {
+  display: contents;
+}
 
 .section-title-actions,
 .metadata-actions,
@@ -2733,6 +2759,28 @@ const handleChunkPageChange = (pageInfo: { current: number }) => {
     vertical-align: middle;
     font-size: var(--app-text-xs);
   }
+}
+
+.doc-tag-chip__dot {
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  margin-right: 4px;
+  border-radius: 50%;
+  vertical-align: middle;
+}
+
+.doc-tag-chip__ai-badge {
+  display: inline-block;
+  margin-left: 4px;
+  padding: 0 4px;
+  border-radius: 3px;
+  background: var(--app-selection-bg);
+  color: var(--td-brand-color);
+  font-size: 9px;
+  font-weight: 600;
+  line-height: 13px;
+  vertical-align: middle;
 }
 
 .chunk-count {

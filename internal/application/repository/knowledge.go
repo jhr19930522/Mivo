@@ -56,6 +56,7 @@ func NewKnowledgeRepository(db *gorm.DB) interfaces.KnowledgeRepository {
 // CreateKnowledge creates knowledge
 func (r *knowledgeRepository) CreateKnowledge(ctx context.Context, knowledge *types.Knowledge) error {
 	knowledge.ErrorMessage = common.CleanInvalidUTF8(knowledge.ErrorMessage)
+	knowledge.RefreshPinyin()
 	err := r.db.WithContext(ctx).Create(knowledge).Error
 	return err
 }
@@ -166,7 +167,14 @@ func applyKnowledgeListFilter(query *gorm.DB, filter types.KnowledgeListFilter) 
 		}
 	}
 	if filter.ParseStatus != "" {
-		query = query.Where("parse_status = ?", filter.ParseStatus)
+		switch {
+		case types.IsPendingParseStatus(filter.ParseStatus):
+			query = query.Where("parse_status IN ?", []string{types.ParseStatusPending, types.ParseStatusPendingIndex})
+		case types.IsFailedParseStatus(filter.ParseStatus):
+			query = query.Where("parse_status IN ?", []string{types.ParseStatusFailed, types.ParseStatusFailedIndex})
+		default:
+			query = query.Where("parse_status = ?", filter.ParseStatus)
+		}
 	} else {
 		// Hide rows that are mid-deletion so an async delete never lingers in the
 		// document list as if it were a normal entry (issue #2192). The delete
@@ -275,9 +283,9 @@ func (r *knowledgeRepository) ListKnowledgeFolderCounts(
 }
 
 // UpdateKnowledgeFolderPath files the given knowledge entries under folderPath.
-// Only the display/navigation column is touched: chunks, embeddings and the
-// stored file are unaffected, which is why re-filing needs no re-processing.
-// Returns the number of affected rows.
+// Only the display/navigation metadata columns (folder_path, pinyin, pinyin_initials)
+// are touched: chunks, embeddings and the stored file are unaffected, which is why
+// re-filing needs no re-processing. Returns the number of affected rows.
 func (r *knowledgeRepository) UpdateKnowledgeFolderPath(
 	ctx context.Context,
 	tenantID uint64,
@@ -288,58 +296,30 @@ func (r *knowledgeRepository) UpdateKnowledgeFolderPath(
 	if len(ids) == 0 {
 		return 0, nil
 	}
-	result := r.db.WithContext(ctx).
-		Model(&types.Knowledge{}).
-		Where("tenant_id = ? AND knowledge_base_id = ? AND id IN (?)", tenantID, kbID, ids).
-		Updates(map[string]interface{}{"folder_path": folderPath, "updated_at": time.Now()})
-	if result.Error != nil {
-		return 0, result.Error
-	}
-	return result.RowsAffected, nil
-}
-
-// RenameKnowledgeFolderPath rewrites folder_path for a folder and every folder
-// below it, which is how a folder rename or move is applied. Renaming onto an
-// existing path merges the two folders. Returns the number of affected rows.
-func (r *knowledgeRepository) RenameKnowledgeFolderPath(
-	ctx context.Context,
-	tenantID uint64,
-	kbID string,
-	from string,
-	to string,
-) (int64, error) {
-	if from == "" {
-		return 0, errors.New("source folder path is required")
-	}
-
-	// The rewrite is done row by row rather than with SQL string functions so it
-	// behaves identically on PostgreSQL and SQLite.
 	var rows []*types.Knowledge
 	if err := r.db.WithContext(ctx).
-		Select("id", "folder_path").
-		Where("tenant_id = ? AND knowledge_base_id = ? AND (folder_path = ? OR folder_path LIKE ? ESCAPE ?)",
-			tenantID, kbID, from, escapeLikeKeyword(from)+"/%", likeEscapeChar).
+		Select("id", "file_name", "title").
+		Where("tenant_id = ? AND knowledge_base_id = ? AND id IN (?)", tenantID, kbID, ids).
 		Find(&rows).Error; err != nil {
 		return 0, err
 	}
 	if len(rows) == 0 {
 		return 0, nil
 	}
-
-	// Group by destination so each distinct rewrite is a single UPDATE.
-	byTarget := map[string][]string{}
-	for _, row := range rows {
-		suffix := strings.TrimPrefix(row.FolderPath, from)
-		byTarget[types.NormalizeKnowledgeFolderPath(to+suffix)] = append(
-			byTarget[types.NormalizeKnowledgeFolderPath(to+suffix)], row.ID)
-	}
-
+	now := time.Now()
 	var affected int64
 	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		for target, targetIDs := range byTarget {
+		for _, row := range rows {
+			row.FolderPath = folderPath
+			row.RefreshPinyin()
 			result := tx.Model(&types.Knowledge{}).
-				Where("tenant_id = ? AND knowledge_base_id = ? AND id IN (?)", tenantID, kbID, targetIDs).
-				Updates(map[string]interface{}{"folder_path": target, "updated_at": time.Now()})
+				Where("tenant_id = ? AND knowledge_base_id = ? AND id = ?", tenantID, kbID, row.ID).
+				Updates(map[string]interface{}{
+					"folder_path":     folderPath,
+					"pinyin":          row.Pinyin,
+					"pinyin_initials": row.PinyinInitials,
+					"updated_at":      now,
+				})
 			if result.Error != nil {
 				return result.Error
 			}
@@ -353,9 +333,90 @@ func (r *knowledgeRepository) RenameKnowledgeFolderPath(
 	return affected, nil
 }
 
+// RenameKnowledgeFolderPath rewrites folder_path (and refreshes pre-computed
+// pinyin metadata) for a folder and every folder below it, which is how a
+// folder rename or move is applied. Renaming onto an existing path merges the
+// two folders. Returns the number of affected rows.
+func (r *knowledgeRepository) RenameKnowledgeFolderPath(
+	ctx context.Context,
+	tenantID uint64,
+	kbID string,
+	from string,
+	to string,
+) (int64, error) {
+	if from == "" {
+		return 0, errors.New("source folder path is required")
+	}
+
+	// The rewrite is done row by row rather than with SQL string functions so it
+	// behaves identically on PostgreSQL and SQLite and refreshes pinyin metadata.
+	var rows []*types.Knowledge
+	if err := r.db.WithContext(ctx).
+		Select("id", "file_name", "title", "folder_path").
+		Where("tenant_id = ? AND knowledge_base_id = ? AND (folder_path = ? OR folder_path LIKE ? ESCAPE ?)",
+			tenantID, kbID, from, escapeLikeKeyword(from)+"/%", likeEscapeChar).
+		Find(&rows).Error; err != nil {
+		return 0, err
+	}
+	if len(rows) == 0 {
+		return 0, nil
+	}
+
+	now := time.Now()
+	var affected int64
+	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		for _, row := range rows {
+			suffix := strings.TrimPrefix(row.FolderPath, from)
+			target := types.NormalizeKnowledgeFolderPath(to + suffix)
+			row.FolderPath = target
+			row.RefreshPinyin()
+			result := tx.Model(&types.Knowledge{}).
+				Where("tenant_id = ? AND knowledge_base_id = ? AND id = ?", tenantID, kbID, row.ID).
+				Updates(map[string]interface{}{
+					"folder_path":     target,
+					"pinyin":          row.Pinyin,
+					"pinyin_initials": row.PinyinInitials,
+					"updated_at":      now,
+				})
+			if result.Error != nil {
+				return result.Error
+			}
+			affected += result.RowsAffected
+		}
+		return nil
+	})
+	if err != nil {
+		return 0, err
+	}
+	return affected, nil
+}
+
+// ListKnowledgeByFolderPath returns all non-deleting knowledge entries stored
+// in folderPath or any of its descendant subfolders.
+func (r *knowledgeRepository) ListKnowledgeByFolderPath(
+	ctx context.Context,
+	tenantID uint64,
+	kbID string,
+	folderPath string,
+) ([]*types.Knowledge, error) {
+	if folderPath == "" {
+		return nil, errors.New("folder path is required")
+	}
+	var rows []*types.Knowledge
+	if err := r.db.WithContext(ctx).
+		Where("tenant_id = ? AND knowledge_base_id = ? AND parse_status <> ? AND (folder_path = ? OR folder_path LIKE ? ESCAPE ?)",
+			tenantID, kbID, types.ParseStatusDeleting, folderPath, escapeLikeKeyword(folderPath)+"/%", likeEscapeChar).
+		Order("id ASC").
+		Find(&rows).Error; err != nil {
+		return nil, err
+	}
+	return rows, nil
+}
+
 // UpdateKnowledge updates knowledge
 func (r *knowledgeRepository) UpdateKnowledge(ctx context.Context, knowledge *types.Knowledge) error {
 	knowledge.ErrorMessage = common.CleanInvalidUTF8(knowledge.ErrorMessage)
+	knowledge.RefreshPinyin()
 	omit := omitFieldsOnUpdate
 	// Legacy/unit-test schemas created before custom_metadata should continue
 	// to support unrelated updates when the caller did not provide the field.
@@ -374,6 +435,7 @@ func (r *knowledgeRepository) UpdateKnowledgeBatch(ctx context.Context, knowledg
 	for _, knowledge := range knowledgeList {
 		if knowledge != nil {
 			knowledge.ErrorMessage = common.CleanInvalidUTF8(knowledge.ErrorMessage)
+			knowledge.RefreshPinyin()
 		}
 	}
 	return r.db.Debug().WithContext(ctx).Omit(omitFieldsOnUpdate...).Save(knowledgeList).Error
@@ -432,7 +494,7 @@ func (r *knowledgeRepository) CheckKnowledgeExists(
 	// "document already exists" that only manual SQL could clear (issue #3338).
 	query := r.db.WithContext(ctx).Model(&types.Knowledge{}).
 		Where("tenant_id = ? AND knowledge_base_id = ? AND parse_status NOT IN ?",
-			tenantID, kbID, []string{"failed", "deleting"})
+			tenantID, kbID, []string{"failed", types.ParseStatusFailedIndex, "deleting"})
 
 	if params.ExcludeKnowledgeID != "" {
 		query = query.Where("id <> ?", params.ExcludeKnowledgeID)
@@ -994,12 +1056,13 @@ func (r *knowledgeRepository) SearchKnowledge(
 		Where("knowledge_bases.type = ?", types.KnowledgeBaseTypeDocument).
 		Where("knowledges.deleted_at IS NULL")
 
-	// If keyword is provided, filter by file_name or title (case-insensitive).
+	// If keyword is provided, filter by file_name, title, or attached Tag names (case-insensitive).
 	if keyword != "" {
 		escaped := strings.ToLower(escapeLikeKeyword(keyword))
+		pattern := "%" + escaped + "%"
 		query = query.Where(
-			"(LOWER(knowledges.file_name) LIKE ? ESCAPE ? OR LOWER(knowledges.title) LIKE ? ESCAPE ?)",
-			"%"+escaped+"%", likeEscapeChar, "%"+escaped+"%", likeEscapeChar,
+			"(LOWER(knowledges.file_name) LIKE ? ESCAPE ? OR LOWER(knowledges.title) LIKE ? ESCAPE ? OR EXISTS (SELECT 1 FROM knowledge_tag_relations ktr JOIN knowledge_tags kt ON kt.id = ktr.tag_id WHERE ktr.knowledge_id = knowledges.id AND LOWER(kt.name) LIKE ? ESCAPE ?))",
+			pattern, likeEscapeChar, pattern, likeEscapeChar, pattern, likeEscapeChar,
 		)
 	}
 
@@ -1098,86 +1161,24 @@ func (r *knowledgeRepository) SearchKnowledgeInScopes(
 
 	type KnowledgeWithKBName struct {
 		types.Knowledge
-		KnowledgeBaseName string `gorm:"column:knowledge_base_name"`
+		KnowledgeBaseName string          `gorm:"column:knowledge_base_name"`
+		SpaceType         types.SpaceType `gorm:"column:space_type"`
 	}
-
-	placeholders := make([]string, len(scopes))
-	args := make([]interface{}, 0, len(scopes)*2)
-	for i, s := range scopes {
-		placeholders[i] = "(?,?)"
-		args = append(args, s.TenantID, s.KBID)
-	}
-	scopeCondition := "(knowledges.tenant_id, knowledges.knowledge_base_id) IN (" + strings.Join(placeholders, ",") + ")"
 
 	query := r.db.WithContext(ctx).
 		Table("knowledges").
-		Select("knowledges.*, knowledge_bases.name as knowledge_base_name").
+		Select("knowledges.*, knowledge_bases.name as knowledge_base_name, knowledge_bases.space_type as space_type").
 		Joins("JOIN knowledge_bases ON knowledge_bases.id = knowledges.knowledge_base_id AND knowledge_bases.tenant_id = knowledges.tenant_id").
-		Where(scopeCondition, args...).
+		Where("knowledge_bases.deleted_at IS NULL").
 		Where("knowledge_bases.type = ?", types.KnowledgeBaseTypeDocument).
-		Where("knowledges.deleted_at IS NULL")
+		Where("knowledges.deleted_at IS NULL").
+		Where("knowledges.parse_status <> ?", types.ParseStatusDeleting)
 
-	if keyword != "" {
-		escaped := strings.ToLower(escapeLikeKeyword(keyword))
-		query = query.Where(
-			"(LOWER(knowledges.file_name) LIKE ? ESCAPE ? OR LOWER(knowledges.title) LIKE ? ESCAPE ?)",
-			"%"+escaped+"%", likeEscapeChar, "%"+escaped+"%", likeEscapeChar,
-		)
+	query = applyKnowledgeSearchScopes(query, scopes)
+	if strings.TrimSpace(keyword) != "" {
+		query = applyMetadataSearchKeyword(query, keyword)
 	}
-
-	if len(fileTypes) > 0 {
-		seen := make(map[string]bool)
-		var uniquePatterns []string
-		includeURL := false
-		for _, ft := range fileTypes {
-			ft = strings.ToLower(strings.TrimPrefix(ft, "."))
-			if ft == "url" || ft == "html" {
-				includeURL = true
-				continue
-			}
-			pattern := "%." + ft
-			if !seen[pattern] {
-				seen[pattern] = true
-				uniquePatterns = append(uniquePatterns, pattern)
-			}
-			var aliases []string
-			switch ft {
-			case "xlsx":
-				aliases = []string{"%.xls"}
-			case "xls":
-				aliases = []string{"%.xlsx"}
-			case "docx":
-				aliases = []string{"%.doc"}
-			case "doc":
-				aliases = []string{"%.docx"}
-			case "jpg":
-				aliases = []string{"%.jpeg", "%.png"}
-			case "jpeg":
-				aliases = []string{"%.jpg", "%.png"}
-			case "png":
-				aliases = []string{"%.jpg", "%.jpeg"}
-			}
-			for _, alias := range aliases {
-				if !seen[alias] {
-					seen[alias] = true
-					uniquePatterns = append(uniquePatterns, alias)
-				}
-			}
-		}
-		var orConditions []string
-		var ftArgs []interface{}
-		for _, p := range uniquePatterns {
-			orConditions = append(orConditions, "LOWER(knowledges.file_name) LIKE ?")
-			ftArgs = append(ftArgs, p)
-		}
-		if includeURL {
-			orConditions = append(orConditions, "knowledges.type = ?")
-			ftArgs = append(ftArgs, "url")
-		}
-		if len(orConditions) > 0 {
-			query = query.Where("("+strings.Join(orConditions, " OR ")+")", ftArgs...)
-		}
-	}
+	query = applyFileTypeFilter(query, fileTypes)
 
 	var total int64
 	if err := query.Session(&gorm.Session{}).Count(&total).Error; err != nil {
@@ -1202,6 +1203,7 @@ func (r *knowledgeRepository) SearchKnowledgeInScopes(
 	for i, r := range results {
 		k := r.Knowledge
 		k.KnowledgeBaseName = r.KnowledgeBaseName
+		k.SpaceType = r.SpaceType
 		knowledges[i] = &k
 	}
 	return knowledges, hasMore, total, nil

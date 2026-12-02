@@ -104,6 +104,9 @@ type KnowledgeService interface {
 	) (int64, error)
 	// RenameKnowledgeFolder moves a folder and everything below it to a new path.
 	RenameKnowledgeFolder(ctx context.Context, kbID string, from string, to string) (int64, error)
+	// ListKnowledgeByFolderPath returns all non-deleting knowledge entries in a
+	// folder and all of its descendant subfolders.
+	ListKnowledgeByFolderPath(ctx context.Context, kbID string, folderPath string) ([]*types.Knowledge, error)
 	// DeleteKnowledge deletes knowledge by ID.
 	DeleteKnowledge(ctx context.Context, id string) error
 	// DeleteKnowledgeList requires an explicit write grant for every affected KB.
@@ -243,6 +246,17 @@ type KnowledgeService interface {
 	SearchKnowledge(ctx context.Context, keyword string, offset, limit int, fileTypes []string) ([]*types.Knowledge, bool, int64, error)
 	// SearchKnowledgeForScopes searches knowledge within the given (tenant_id, kb_id) scopes (e.g. for shared agent context).
 	SearchKnowledgeForScopes(ctx context.Context, scopes []types.KnowledgeSearchScope, keyword string, offset, limit int, fileTypes []string) ([]*types.Knowledge, bool, int64, error)
+	// FastMetadataSearch executes Mivo's sub-20ms PostgreSQL metadata lookup across
+	// authorized Spaces matching filename, title, extension, folder path, attached Tag name,
+	// full Chinese pinyin, and pinyin initials (ADR-0003).
+	FastMetadataSearch(ctx context.Context, scopes []types.KnowledgeSearchScope, keyword string, limit int, fileTypes []string) ([]*types.Knowledge, bool, error)
+}
+
+// KnowledgePreviewPDFProvider is an optional interface implemented by
+// KnowledgeService to stream cached preview PDFs for Word/PowerPoint Documents
+// (or original PDFs for native PDF Documents) (ADR-0004).
+type KnowledgePreviewPDFProvider interface {
+	GetKnowledgePreviewPDF(ctx context.Context, id string) (io.ReadCloser, string, error)
 }
 
 // KnowledgeRepository defines the interface for knowledge repositories.
@@ -311,6 +325,14 @@ type KnowledgeRepository interface {
 		from string,
 		to string,
 	) (int64, error)
+	// ListKnowledgeByFolderPath returns all non-deleting knowledge entries in a
+	// folder and all of its descendant subfolders.
+	ListKnowledgeByFolderPath(
+		ctx context.Context,
+		tenantID uint64,
+		kbID string,
+		folderPath string,
+	) ([]*types.Knowledge, error)
 	// AminusB returns the IDs of knowledge in A that have no counterpart in B,
 	// comparing file_hash as a multiset (so duplicate-count differences and
 	// NULL/empty hashes are handled correctly, letting a clone converge).
@@ -372,6 +394,9 @@ type KnowledgeRepository interface {
 	HardDeleteKnowledgeList(ctx context.Context, tenantID uint64, ids []string) error
 	// SearchKnowledgeInScopes searches knowledge items by keyword within the given (tenant_id, kb_id) scopes (own + shared).
 	SearchKnowledgeInScopes(ctx context.Context, scopes []types.KnowledgeSearchScope, keyword string, offset, limit int, fileTypes []string) ([]*types.Knowledge, bool, int64, error)
+	// FastMetadataSearch searches Documents strictly pre-filtered to authorized Space scopes
+	// across filename, title, extension, folder path, attached Tag name, full pinyin, and pinyin initials.
+	FastMetadataSearch(ctx context.Context, scopes []types.KnowledgeSearchScope, keyword string, limit int, fileTypes []string) ([]*types.Knowledge, bool, error)
 	// ListIDsByTagIDs returns all knowledge IDs that have any of the specified tag IDs (OR semantics).
 	ListIDsByTagIDs(ctx context.Context, tenantID uint64, kbID string, tagIDs []string) ([]string, error)
 	// SetKnowledgeTags replaces all tags for a single knowledge entry (deletes old, inserts new).
@@ -384,6 +409,16 @@ type KnowledgeRepository interface {
 		tenantID uint64,
 		kbID, knowledgeID string,
 		tagIDs []string,
+	) error
+	// AddKnowledgeTagRelationsWithSource attaches tags incrementally with explicit
+	// provenance ("manual" or "ai") via deduplicated union merge, never deleting or
+	// overwriting existing relations.
+	AddKnowledgeTagRelationsWithSource(
+		ctx context.Context,
+		tenantID uint64,
+		kbID, knowledgeID string,
+		tagIDs []string,
+		source string,
 	) error
 	// GetKnowledgeTags returns tags for multiple knowledge IDs.
 	GetKnowledgeTags(ctx context.Context, knowledgeIDs []string) (map[string][]*types.KnowledgeTag, error)

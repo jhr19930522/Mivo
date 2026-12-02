@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Tencent/WeKnora/internal/utils/pinyin"
 	"github.com/google/uuid"
 	"gorm.io/gorm"
 )
@@ -45,6 +46,10 @@ const (
 const (
 	// ParseStatusPending indicates the knowledge is waiting to be processed
 	ParseStatusPending = "pending"
+	// ParseStatusPendingIndex indicates the Document file and metadata have been
+	// persisted atomically (visible, filename-searchable, previewable, and
+	// downloadable at 0s) and are waiting for realtime or Cron-scheduled indexing.
+	ParseStatusPendingIndex = "pending_index"
 	// ParseStatusProcessing indicates the knowledge is being processed
 	// (DocReader / chunking / embedding stage).
 	ParseStatusProcessing = "processing"
@@ -63,6 +68,9 @@ const (
 	ParseStatusCompleted = "completed"
 	// ParseStatusFailed indicates the knowledge processing failed
 	ParseStatusFailed = "failed"
+	// ParseStatusFailedIndex indicates Document parsing, OCR, or embedding failed
+	// without blocking browsing, filename search, preview, or download.
+	ParseStatusFailedIndex = "failed_index"
 	// ParseStatusDeleting indicates the knowledge is being deleted (used to prevent async task conflicts)
 	ParseStatusDeleting = "deleting"
 	// ParseStatusCancelled indicates parsing was cancelled by the user.
@@ -71,6 +79,46 @@ const (
 	// chunks/index are kept so the user can re-trigger parsing via reparse.
 	ParseStatusCancelled = "cancelled"
 )
+
+// IsPendingParseStatus reports whether status represents a queued/unindexed waiting state.
+func IsPendingParseStatus(status string) bool {
+	return status == ParseStatusPending || status == ParseStatusPendingIndex
+}
+
+// IsFailedParseStatus reports whether status represents an indexing/processing failure state.
+func IsFailedParseStatus(status string) bool {
+	return status == ParseStatusFailed || status == ParseStatusFailedIndex
+}
+
+// IsInFlightParseStatus reports whether status represents a pre-terminal indexing state.
+func IsInFlightParseStatus(status string) bool {
+	switch status {
+	case ParseStatusPending, ParseStatusPendingIndex, ParseStatusProcessing, ParseStatusFinalizing:
+		return true
+	default:
+		return false
+	}
+}
+
+// PendingParseStatusFor returns ParseStatusPendingIndex for file Documents and
+// rows participating in Mivo's decoupled indexing lifecycle, while preserving
+// ParseStatusPending for legacy/non-file entries.
+func PendingParseStatusFor(k *Knowledge) string {
+	if k != nil && (k.Type == "file" || k.ParseStatus == ParseStatusPendingIndex || k.ParseStatus == ParseStatusFailedIndex) {
+		return ParseStatusPendingIndex
+	}
+	return ParseStatusPending
+}
+
+// FailedParseStatusFor returns ParseStatusFailedIndex for file Documents and
+// rows participating in Mivo's decoupled indexing lifecycle, while preserving
+// ParseStatusFailed for legacy/non-file entries.
+func FailedParseStatusFor(k *Knowledge) string {
+	if k != nil && (k.Type == "file" || k.ParseStatus == ParseStatusPendingIndex || k.ParseStatus == ParseStatusFailedIndex) {
+		return ParseStatusFailedIndex
+	}
+	return ParseStatusFailed
+}
 
 // Summary status constants for async summary generation
 const (
@@ -85,6 +133,38 @@ const (
 	// SummaryStatusFailed indicates the summary generation failed
 	SummaryStatusFailed = "failed"
 )
+
+// Preview PDF status constants for Word/PowerPoint-to-PDF conversion (ADR-0004).
+const (
+	// PreviewStatusPending indicates an Office Document is queued or converting to preview PDF.
+	PreviewStatusPending = "pending"
+	// PreviewStatusReady indicates the cached preview PDF is stored and ready to stream.
+	PreviewStatusReady = "ready"
+	// PreviewStatusFailed indicates preview PDF conversion failed; original download remains available.
+	PreviewStatusFailed = "failed"
+	// PreviewStatusNotApplicable indicates the Document format does not use Office-to-PDF conversion.
+	PreviewStatusNotApplicable = "not_applicable"
+)
+
+// NeedsPreviewPDF reports whether a Document file type requires asynchronous
+// LibreOffice conversion to a cached preview PDF for unified PDF.js rendering.
+func NeedsPreviewPDF(fileType string) bool {
+	switch strings.ToLower(strings.TrimPrefix(strings.TrimSpace(fileType), ".")) {
+	case "doc", "docx", "ppt", "pptx":
+		return true
+	default:
+		return false
+	}
+}
+
+// InitialPreviewStatus returns the initial preview_status persisted when a
+// Document is uploaded or replaced.
+func InitialPreviewStatus(fileType string) string {
+	if NeedsPreviewPDF(fileType) {
+		return PreviewStatusPending
+	}
+	return PreviewStatusNotApplicable
+}
 
 // ManualKnowledgeFormat represents the format of the manual knowledge
 const (
@@ -172,6 +252,8 @@ type Knowledge struct {
 	TenantID uint64 `json:"tenant_id"`
 	// ID of the knowledge base
 	KnowledgeBaseID string `json:"knowledge_base_id" extensions:"x-agent"`
+	// CreatorID records the uploading Member's user ID for Contributor mutation ownership checks (ADR-0002).
+	CreatorID string `json:"creator_id"        gorm:"type:varchar(36);not null;default:''" extensions:"x-agent"`
 	// Tags holds the tags associated with this knowledge (populated on query, not persisted directly).
 	Tags []*KnowledgeTag `json:"tags"               gorm:"-" extensions:"x-agent"`
 	// Type of the knowledge
@@ -212,6 +294,12 @@ type Knowledge struct {
 	// display/navigation concern only: it never affects where the file is
 	// physically stored (see FilePath).
 	FolderPath string `json:"folder_path"        gorm:"type:varchar(1024);not null;default:''" extensions:"x-agent"`
+	// Pinyin stores pre-computed lowercase full Chinese pinyin across file_name,
+	// title, and folder_path for sub-20ms PostgreSQL pg_trgm metadata search (ADR-0003).
+	Pinyin string `json:"pinyin"             gorm:"type:text;not null;default:''"`
+	// PinyinInitials stores pre-computed lowercase Chinese pinyin initials (e.g.
+	// "zpzd" for "招聘制度.pdf") for Everything-style lookup (ADR-0003).
+	PinyinInitials string `json:"pinyin_initials"    gorm:"type:varchar(255);not null;default:''"`
 	// File type of the knowledge
 	FileType string `json:"file_type" extensions:"x-agent"`
 	// File size of the knowledge
@@ -220,6 +308,11 @@ type Knowledge struct {
 	FileHash string `json:"file_hash"`
 	// File path of the knowledge
 	FilePath string `json:"file_path"`
+	// PreviewPDFPath stores the object-storage path of the cached preview PDF
+	// converted asynchronously from Word/PowerPoint Documents (ADR-0004).
+	PreviewPDFPath string `json:"preview_pdf_path" gorm:"type:text;not null;default:''"`
+	// PreviewStatus tracks preview PDF availability: pending | ready | failed | not_applicable.
+	PreviewStatus string `json:"preview_status" gorm:"type:varchar(32);not null;default:''" extensions:"x-agent"`
 	// Storage size of the knowledge
 	StorageSize int64 `json:"storage_size"`
 	// Metadata of the knowledge
@@ -241,6 +334,8 @@ type Knowledge struct {
 	DeletedAt gorm.DeletedAt `json:"deleted_at"         gorm:"index"`
 	// Knowledge base name (not stored in database, populated on query)
 	KnowledgeBaseName string `json:"knowledge_base_name" gorm:"-" extensions:"x-agent"`
+	// SpaceType of the owning Space (not stored in knowledges, populated on metadata search queries)
+	SpaceType SpaceType `json:"space_type,omitempty" gorm:"-"`
 	// Most recent processing progress (row or span write) for an in-flight
 	// row, so clients can tell a slow stage from a stalled one. Not stored.
 	LastActivityAt *time.Time `json:"last_activity_at,omitempty" gorm:"-" extensions:"x-agent"`
@@ -565,4 +660,13 @@ type KnowledgeCheckParams struct {
 	Passages []string
 	// Knowledge type
 	Type string
+}
+
+// RefreshPinyin recomputes full Chinese pinyin and pinyin initials from the
+// Document's FileName, Title, and FolderPath (ADR-0003).
+func (k *Knowledge) RefreshPinyin() {
+	if k == nil {
+		return
+	}
+	k.Pinyin, k.PinyinInitials = pinyin.ForDocument(k.FileName, k.Title, k.FolderPath)
 }

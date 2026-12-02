@@ -179,7 +179,7 @@ func TestRateLimitPerEndpoint(t *testing.T) {
 		return first["text"].(string)
 	}
 	// First call passes the guard and fails inside the handler on validation.
-	if text := call(); !strings.Contains(text, "knowledge_id is required") {
+	if text := call(); !strings.Contains(text, "document_id is required") {
 		t.Fatalf("first call: %q", text)
 	}
 	if text := call(); !strings.Contains(text, "rate limit") {

@@ -110,7 +110,18 @@ func (a *APIKeyRouteAuthorizer) RegisteredRoutes() map[string][]string {
 // from the declared policy table.
 func (a *APIKeyRouteAuthorizer) Middleware() gin.HandlerFunc {
 	return func(c *gin.Context) {
-		scope, ok := types.TenantAPIKeyScopeFromContext(c.Request.Context())
+		ctx := c.Request.Context()
+		if types.IsMemberAPIKeyContext(ctx) {
+			if err := a.authorizeMemberAPIKey(c.Request.Method, c.FullPath()); err != nil {
+				c.AbortWithStatusJSON(http.StatusForbidden, gin.H{
+					"error": "Forbidden: Member API key is restricted to read-only external retrieval endpoints",
+				})
+				return
+			}
+			c.Next()
+			return
+		}
+		scope, ok := types.TenantAPIKeyScopeFromContext(ctx)
 		if !ok {
 			c.Next()
 			return
@@ -123,6 +134,70 @@ func (a *APIKeyRouteAuthorizer) Middleware() gin.HandlerFunc {
 		}
 		c.Next()
 	}
+}
+
+// memberAPIKeyAllowedRoutes enumerates the exact Phase 1 external REST
+// retrieval surface permitted for personal Member API Keys (ADR-0005).
+// Every other route — including Auto-Wiki, graph search, chunker preview,
+// async task progress, organization shared-KB discovery, initialization config,
+// and all mutating endpoints — is denied fail-closed with 403 Forbidden.
+var memberAPIKeyAllowedRoutes = map[string]map[string]struct{}{
+	http.MethodGet: {
+		"/api/v1/auth/me":                               {},
+		"/api/v1/knowledge-bases":                       {},
+		"/api/v1/knowledge-bases/:id":                   {},
+		"/api/v1/knowledge-bases/:id/hybrid-search":     {},
+		"/api/v1/knowledge-bases/:id/knowledge":         {},
+		"/api/v1/knowledge-bases/:id/knowledge/folders": {},
+		"/api/v1/knowledge-bases/:id/tags":              {},
+		"/api/v1/knowledge/fast-search":                 {},
+		"/api/v1/knowledge/search":                      {},
+		"/api/v1/knowledge/batch":                       {},
+		"/api/v1/knowledge/:id":                         {},
+		"/api/v1/knowledge/:id/download":                {},
+		"/api/v1/knowledge/:id/preview":                 {},
+		"/api/v1/knowledge/:id/preview-pdf":             {},
+		"/api/v1/chunks/:knowledge_id":                  {},
+		"/api/v1/chunks/by-id/:id":                      {},
+	},
+	http.MethodHead: {
+		"/api/v1/knowledge/:id/download":    {},
+		"/api/v1/knowledge/:id/preview":     {},
+		"/api/v1/knowledge/:id/preview-pdf": {},
+	},
+	http.MethodPost: {
+		"/api/v1/knowledge-search":                           {},
+		"/api/v1/knowledge-bases/:id/hybrid-search":          {},
+		"/api/v1/knowledge-bases/:id/knowledge/batch-download": {},
+	},
+}
+
+// authorizeMemberAPIKey restricts personal Member API Keys (ADR-0005) strictly
+// to the Phase 1 read-only external retrieval allowlist. PUT, PATCH, DELETE,
+// and any out-of-scope or undeclared route are denied with 403 Forbidden.
+func (a *APIKeyRouteAuthorizer) authorizeMemberAPIKey(method, fullPath string) error {
+	method = strings.ToUpper(strings.TrimSpace(method))
+	normalizedPath := normalizeRoutePath(fullPath)
+	allowedByMethod, ok := memberAPIKeyAllowedRoutes[method]
+	if !ok {
+		return errTenantAPIKeyScopeForbidden
+	}
+	if _, allowed := allowedByMethod[normalizedPath]; !allowed {
+		return errTenantAPIKeyScopeForbidden
+	}
+	policy, ok := a.Lookup(method, normalizedPath)
+	if !ok || policy.PlatformOnly {
+		return errTenantAPIKeyScopeForbidden
+	}
+	if !policy.RequireFullAccess && len(policy.Capabilities) == 0 {
+		return nil
+	}
+	for _, cap := range policy.Capabilities {
+		if cap == types.APIKeyCapabilityRetrieve {
+			return nil
+		}
+	}
+	return errTenantAPIKeyScopeForbidden
 }
 
 // authorize applies the declared policy to an API-key scope. Absent policy =>
@@ -161,7 +236,8 @@ func (a *APIKeyRouteAuthorizer) authorize(scope types.TenantAPIKeyScope, method,
 // otherwise let any valid key through. JWT sessions pass straight through.
 func DenyAPIKeyPrincipal() gin.HandlerFunc {
 	return func(c *gin.Context) {
-		if _, ok := types.TenantAPIKeyScopeFromContext(c.Request.Context()); ok {
+		ctx := c.Request.Context()
+		if _, ok := types.TenantAPIKeyScopeFromContext(ctx); ok || types.IsMemberAPIKeyContext(ctx) {
 			c.AbortWithStatusJSON(http.StatusForbidden, gin.H{
 				"error": "Forbidden: API keys cannot access this endpoint",
 			})
@@ -185,7 +261,14 @@ func DenyAPIKeyPrincipal() gin.HandlerFunc {
 // sessions carry no API-key scope and pass straight through.
 func AllowFileServeAPIKey() gin.HandlerFunc {
 	return func(c *gin.Context) {
-		scope, ok := types.TenantAPIKeyScopeFromContext(c.Request.Context())
+		ctx := c.Request.Context()
+		if types.IsMemberAPIKeyContext(ctx) {
+			c.AbortWithStatusJSON(http.StatusForbidden, gin.H{
+				"error": "Forbidden: Member API keys must access files through Space-scoped document endpoints",
+			})
+			return
+		}
+		scope, ok := types.TenantAPIKeyScopeFromContext(ctx)
 		if !ok {
 			c.Next()
 			return

@@ -504,6 +504,8 @@ export default {
             manualProcess: '手工重新处理',
             temporaryDocumentProcess: '聊天附件解析',
             postProcess: '文档后处理',
+            autoTag: 'AI 自动打标',
+            spaceAutoTagBackfill: '空间 AI 自动打标回填',
             summary: '摘要生成',
             tableSummary: '表格摘要生成',
             question: '问题生成',
@@ -628,6 +630,63 @@ export default {
     messages: {
       fetchFailed: '获取系统信息失败',
       networkError: '网络错误，请稍后重试'
+    }
+  },
+  tagDictionary: {
+    title: '标签字典与 AI 自动打标',
+    description: '管理全局标签字典，以及空间管理员主动开启 AI 自动打标后使用的全局外部 OpenAI 兼容 LLM 凭据。',
+    llm: {
+      title: '全局 AI 自动打标 LLM',
+      description: '供已显式开启 AI 自动打标的空间共用的单一外部 LLM 接口（支持 Google AI Studio / Gemini 原生及 OpenAI 兼容协议）。API Key 加密落盘存储，不会明文回传。',
+      presetsLabel: '快速预设',
+      presetDocsLink: '获取 Google AI Studio API Key',
+      presets: {
+        googleAiStudio: 'Google AI Studio (Gemini)',
+        googleAiStudioOpenai: 'Google AI Studio (OpenAI 兼容)',
+        openai: 'OpenAI',
+        deepseek: 'DeepSeek',
+        aliyun: '阿里云 DashScope'
+      },
+      statusConfigured: '已配置',
+      statusNotConfigured: '未配置',
+      baseUrlLabel: 'API Base URL',
+      baseUrlPlaceholder: 'https://api.openai.com/v1',
+      modelNameLabel: '模型名称',
+      modelNamePlaceholder: 'gpt-4o-mini',
+      apiKeyLabel: 'API Key',
+      currentKeyLabel: '当前已保存：{masked}',
+      apiKeyKeepPlaceholder: '留空则保持当前已加密的 API Key 不变',
+      apiKeyPlaceholder: 'sk-...',
+      clearApiKey: '清除已保存的 API Key',
+      complianceHint: '仅向该外部接口发送已开启空间内文档的目录大纲与前约 2,000 字内容。',
+      saveSuccess: 'AI 自动打标 LLM 配置已保存'
+    },
+    dictionary: {
+      title: '全局标签字典',
+      description: '全平台共享的标准标签体系。AI 自动打标只会从此字典中选择匹配的标签，不会臆造新标签。',
+      create: '新建标签',
+      editTitle: '编辑字典标签',
+      drawerDesc: '配置标准标签的名称、分类、颜色与适用说明。',
+      searchPlaceholder: '搜索标签名称、分类或说明…',
+      allCategories: '全部分类',
+      empty: '暂无标签字典条目。',
+      colName: '标签',
+      colCategory: '分类',
+      colColor: '颜色',
+      colDescription: '说明',
+      colActions: '操作',
+      namePlaceholder: '例如：架构设计、安全合规',
+      categoryPlaceholder: '例如：研发、合规',
+      descriptionPlaceholder: '说明文档符合哪些主题或特征时应命中此标签…',
+      deleteConfirm: '确认删除标签字典条目「{name}」吗？',
+      createSuccess: '字典标签已创建',
+      updateSuccess: '字典标签已更新',
+      deleteSuccess: '字典标签已删除'
+    },
+    errors: {
+      nameRequired: '请输入标签名称',
+      nameTooLong: '标签名称不能超过 128 个字符',
+      invalidBaseUrl: '请输入合法的 http(s) Base URL'
     }
   }
 }

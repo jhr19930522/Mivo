@@ -32,13 +32,24 @@ async function fixture(options: { kbId?: string; unsupported?: boolean; missingK
     pushRecent(query: string) { recent.push(query) }, clearRecent() {},
   })
   const chunks = [
-    { id: 'taxi', content: 'Search snippet for taxis', match_type: 'keyword', score: 1 },
+    {
+      id: 'taxi',
+      content: 'Search snippet for taxis',
+      matched_content: 'snippet for taxis',
+      match_type: 'keyword',
+      score: 1,
+      knowledge_filename: 'Handbook.md',
+      source_locators: [{ type: 'pdf', mapping: 'exact', page: 4, quote: 'Current source passage for taxi' }],
+      anchor: { type: 'pdf', page_no: 4, excerpt: 'snippet for taxis' },
+    },
     { id: 'train', content: 'Search snippet for trains', match_type: 'keyword', score: 0.9 },
   ]
-  const group = { knowledgeId: 'handbook', kbId: options.missingKb ? '' : 'travel-kb', title: 'Travel handbook', kbName: 'Travel', chunks }
+  const group = { knowledgeId: 'handbook', kbId: options.missingKb ? '' : 'travel-kb', title: 'Travel handbook', fileName: 'Handbook.md', kbName: 'Travel', chunks }
   const query = ref('travel')
   const search = {
-    query, loading: ref(false), hasSearched: ref(true), searchFailures: ref([]), retrySearch() {},
+    query, loading: ref(false), metadataLoading: ref(false), bodyLoading: ref(false),
+    hasSearched: ref(true), searchFailures: ref([]), retrySearch() {},
+    metadataHits: ref([]), totalMetadata: ref(0),
     fileGroups: ref([group]), messageGroups: ref([]), kbMatches: ref([]), knowledgeBases: ref([]),
     agentMatches: ref([]), sessionMatches: ref([]), totalChunks: ref(2), totalMessages: ref(0), clearResults() {},
   }
@@ -57,7 +68,17 @@ async function fixture(options: { kbId?: string; unsupported?: boolean; missingK
     },
   })
   const router = { push: (target: unknown) => pushed.push(target), resolve: () => ({ href: '/knowledge' }) }
-  const window = { addEventListener() {}, removeEventListener() {}, dispatchEvent: (event: any) => events.push(event) }
+  const keyListeners: Array<(e: any) => void> = []
+  const window = {
+    addEventListener(type: string, fn: any) { if (type === 'keydown') keyListeners.push(fn) },
+    removeEventListener(type: string, fn: any) {
+      if (type === 'keydown') {
+        const idx = keyListeners.indexOf(fn)
+        if (idx >= 0) keyListeners.splice(idx, 1)
+      }
+    },
+    dispatchEvent: (event: any) => events.push(event),
+  }
   class CustomEvent {
     type: string
     detail: unknown
@@ -78,6 +99,7 @@ async function fixture(options: { kbId?: string; unsupported?: boolean; missingK
         if (name === 'vue-i18n') return { useI18n: () => ({ t: (key: string) => key }) }
         if (name === 'vue-router') return { useRouter: () => router, useRoute: () => route }
         if (name === 'pinia') return { storeToRefs: () => toRefs(store) }
+        if (name === '@/config/mivoMode') return { isWorkbenchOnlyMode: () => false }
         if (name === '@/stores/commandPalette') return { useCommandPaletteStore: () => store }
         if (name === '@/stores/auth') return { useAuthStore: () => ({ hasRole: () => false }) }
         if (name === '@/stores/deploymentCapabilities') {
@@ -100,7 +122,17 @@ async function fixture(options: { kbId?: string; unsupported?: boolean; missingK
           },
           getChunkByIdOnly: async (id: string) => {
             requests.push(`chunk:${id}`)
-            return { data: { knowledge_id: 'handbook', chunk_type: 'text', content_revision: 0, content: `Current source passage for ${id}`, source_locators: null } }
+            return {
+              data: {
+                knowledge_id: 'handbook',
+                chunk_type: 'text',
+                content_revision: 0,
+                content: `Current source passage for ${id}`,
+                source_locators: id === 'taxi'
+                  ? [{ type: 'pdf', mapping: 'exact', page: 4, quote: 'Current source passage for taxi' }]
+                  : null,
+              },
+            }
           },
         }
         if (name.startsWith('@/utils/')) return require(`../utils/${name.slice('@/utils/'.length)}.ts`)
@@ -154,7 +186,7 @@ async function fixture(options: { kbId?: string; unsupported?: boolean; missingK
     await flush()
   }
   const open = async () => { store.initialQuery = 'travel'; store.open = true; await flush() }
-  return { store, route, requests, pushed, recent, events, chats, find, click, key, open, preview: () => preview, hasDrawer: () => descendants(root).some(el => el.tag === 'drawer'), dispose: () => app.unmount() }
+  return { store, route, requests, pushed, recent, events, chats, find, click, key, open, keyListeners, preview: () => preview, hasDrawer: () => descendants(root).some(el => el.tag === 'drawer'), dispose: () => app.unmount() }
 }
 
 test('mouse and keyboard open different chunks of the same document using current source evidence', async t => {
@@ -230,4 +262,29 @@ test('a result without a knowledge base closes the palette without opening a sou
   assert.equal(f.hasDrawer(), false)
   assert.equal(f.requests.length, 0)
   assert.deepEqual(f.pushed, [])
+})
+
+test('Cmd+K body hit forwards source_locators and matched anchorText into in-place drawer and Esc closes drawer cleanly', async t => {
+  const f = await fixture()
+  t.after(f.dispose)
+  await f.click('result', 0)
+  assert.equal(f.hasDrawer(), true)
+  assert.deepEqual(f.pushed, [], 'opening Cmd+K hit must not navigate away from current list')
+  assert.equal(f.preview().locate.locators[0]?.page, 4)
+  assert.equal(f.preview().locate.sentence, 'snippet for taxis')
+
+  let prevented = false
+  let stopped = false
+  for (const listener of [...f.keyListeners]) {
+    listener({
+      key: 'Escape',
+      isComposing: false,
+      preventDefault() { prevented = true },
+      stopImmediatePropagation() { stopped = true },
+    })
+  }
+  await flush()
+  assert.equal(prevented, true)
+  assert.equal(stopped, true)
+  assert.equal(f.hasDrawer(), false, 'Esc must close the Cmd+K source drawer cleanly')
 })

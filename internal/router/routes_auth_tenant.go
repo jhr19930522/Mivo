@@ -226,6 +226,23 @@ func RegisterMyCredentialVaultRoutes(r *gin.RouterGroup, h *handler.CredentialVa
 	}
 }
 
+// RegisterMemberAPIKeyRoutes wires Mivo's personal Member API Key management
+// endpoints under /api/v1/me/api-keys (ADR-0005). Every authenticated Member
+// (Viewer+) may create, list metadata for, and revoke their own personal API
+// Keys. Routes stay unregistered on APIKeyRouteAuthorizer so API keys themselves
+// cannot mint or revoke keys (default-deny).
+func RegisterMemberAPIKeyRoutes(r *gin.RouterGroup, h *handler.MemberAPIKeyHandler, g *rbacGuards) {
+	if h == nil {
+		return
+	}
+	me := r.Group("/me/api-keys", g.Viewer())
+	{
+		me.GET("", h.ListMyAPIKeys)
+		me.POST("", h.CreateMyAPIKey)
+		me.DELETE("/:id", h.RevokeMyAPIKey)
+	}
+}
+
 // RegisterAuthRoutes registers authentication routes
 func RegisterAuthRoutes(r *gin.RouterGroup, handler *handler.AuthHandler, g *rbacGuards) {
 	r.POST("/auth/register", handler.Register)
@@ -387,5 +404,30 @@ func RegisterSystemAdminRoutes(
 			g.apiKeyRoute(adminRoutes, http.MethodGet, "/audit-log",
 				apiKeyPlatform(types.APIKeyCapabilitySystemAuditRead), auditLogHandler.ListSystemAuditLog)
 		}
+	}
+}
+
+// RegisterTagDictionaryRoutes wires Mivo's company-wide Tag Dictionary and
+// global AI Auto-Tagging external LLM configuration routes (Issue #8).
+// Authenticated Members (Viewer+) can read the standard Tag Dictionary;
+// all mutations and global LLM credential operations are strictly gated to System Admins.
+func RegisterTagDictionaryRoutes(
+	r *gin.RouterGroup,
+	tagDictHandler *handler.TagDictionaryHandler,
+	g *rbacGuards,
+) {
+	if tagDictHandler == nil {
+		return
+	}
+	r.GET("/system/tag-dictionary", g.Viewer(), tagDictHandler.ListEntries)
+
+	adminRoutes := r.Group("/system/admin", g.SystemAdmin())
+	{
+		adminRoutes.GET("/tag-dictionary", tagDictHandler.ListEntries)
+		adminRoutes.POST("/tag-dictionary", tagDictHandler.CreateEntry)
+		adminRoutes.PUT("/tag-dictionary/:id", tagDictHandler.UpdateEntry)
+		adminRoutes.DELETE("/tag-dictionary/:id", tagDictHandler.DeleteEntry)
+		adminRoutes.GET("/auto-tag-llm", tagDictHandler.GetAutoTagLLMConfig)
+		adminRoutes.PUT("/auto-tag-llm", tagDictHandler.UpdateAutoTagLLMConfig)
 	}
 }

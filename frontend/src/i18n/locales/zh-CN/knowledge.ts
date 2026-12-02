@@ -208,6 +208,23 @@ export default {
         description: '为 CSV/Excel 摘要补充业务背景和字段语义，帮助后续检索理解表格内容',
         placeholder: '例如：这是销售订单表，金额单位为元，status 字段使用公司内部状态码…'
       },
+      indexSchedule: {
+        label: '文档索引调度策略',
+        description: '选择新上传文档是立即进入解析与索引队列，还是保持「待索引」状态并在设定的 Cron 窗口批量触发索引。',
+        modeRealtime: '实时索引（上传后立即触发）',
+        modeCron: '定时索引（Cron 窗口批量触发）',
+        cronLabel: 'Cron 表达式',
+        cronDescription: '标准 5 段式 Cron 表达式（分 时 日 月 周），决定该空间待索引文档的定时触发窗口。',
+        cronPlaceholder: '例如：0 2 * * *（每日 02:00）',
+        cronRequired: '定时索引模式下必须填写 Cron 表达式',
+        cronInvalid: 'Cron 表达式格式无效（例如：0 2 * * *）',
+        presets: {
+          daily02: '每日 02:00',
+          nightly23: '每晚 23:00',
+          every2h: '每 2 小时',
+          weekday01: '工作日 01:00'
+        }
+      },
       questionGeneration: {
         modelLabel: '问题生成模型',
         modelDescription: '留空时使用知识库摘要模型。',
@@ -239,7 +256,15 @@ export default {
         maxTagsLabel: '单篇文档最多标签数',
         maxTagsDescription: '每篇文档最多自动关联 1-10 个已有标签。',
         skipIfTaggedLabel: '跳过已有标签的文档',
-        skipIfTaggedDescription: '开启后，上传时已手动设置标签的文档不再自动打标签，避免覆盖人工分类意图。'
+        skipIfTaggedDescription: '开启后，上传时已手动设置标签的文档不再自动打标签，避免覆盖人工分类意图。',
+        mivoPolicyHint: 'AI 自动打标仅发送文档大纲与前约 2,000 字至全局外部 LLM，从全局标签字典中匹配并增量合并 AI 标签，绝不覆盖或删除人工标签。',
+        complianceDialogTitle: '确认为当前空间开启 AI 自动打标？',
+        complianceNoticeSummary: '开启前请知悉以下数据出域与全量回填说明：',
+        complianceBulletPayload: '仅会将文档目录大纲与前约 2,000 字（及全局标签字典）发送至系统管理员配置的外部 OpenAI 兼容 LLM。',
+        complianceBulletBackfill: '开启后将异步触发一次全空间回填任务，为当前空间内所有已解析文档补全 AI 标签，后续新上传解析的文档也会自动打标。',
+        complianceBulletUnionMerge: 'AI 标签将与人工标签去重取并集，永远不会删除或覆盖已有的人工标签。',
+        complianceConfirm: '确认开启',
+        backfillQueuedToast: '已开启 AI 自动打标，全空间历史文档回填任务已入队。'
       }
     },
     asr: {
@@ -1368,6 +1393,20 @@ export default {
     }
   },
   knowledgeBase: {
+    workbench: {
+      spacesHeading: '空间',
+      createSpace: '新建空间',
+      emptySpaces: '暂无空间',
+      selectSpaceHint: '选择或创建一个空间以浏览文档',
+      spaceTypePublicPlaza: '公共广场',
+      spaceTypeDepartmentProject: '部门与项目空间',
+      spaceTypePersonalVault: '个人私密库',
+      tagsHeading: '标签',
+      clearTagFilter: '清除',
+      collapseLeftPane: '收起导航栏',
+      expandLeftPane: '展开导航栏',
+      closeReader: '关闭阅读抽屉 (Esc)'
+    },
     tagAddAction: '添加标签',
     documentCount: '{count} 个文档',
     filters: '筛选',
@@ -1417,7 +1456,16 @@ export default {
       renamePlaceholder: '输入文件夹名称',
       renameSuccess: '文件夹已重命名',
       renameFailed: '文件夹重命名失败',
-      renameInvalid: '不能把文件夹移动到它自己的子目录下'
+      renameInvalid: '不能把文件夹移动到它自己的子目录下',
+      delete: '删除文件夹',
+      deleteConfirmTitle: '确认删除整个文件夹',
+      deleteConfirmBody: '确认删除文件夹「{name}」及其所有子文件夹内的 {count} 个文档吗？该操作会清理相关分块、向量与文件，且无法恢复。',
+      deleteContributorHint: '当前角色为贡献者：仅当该文件夹及子文件夹内全部文档均由您本人上传时才可删除。',
+      deleteConfirmAction: '确认删除',
+      deleteSubmitted: '已提交删除文件夹「{name}」（共 {count} 个文档）',
+      deleteSuccess: '已删除文件夹「{name}」（共 {count} 个文档）',
+      deletePending: '文件夹「{name}」仍在后台清理中，请稍后刷新查看',
+      deleteFailed: '删除文件夹失败'
     },
     moveToFolder: {
       action: '移动到目录',
@@ -1461,6 +1509,7 @@ export default {
     tagDeleteAction: '删除',
     tagEmptyResult: '未找到匹配的标签',
     tagLabel: '标签',
+    tagSourceAiTooltip: 'AI 自动打标',
     tagPlaceholder: '请选择标签',
     noTags: '暂无标签',
     videosFilteredNoVLM: '已跳过 {count} 个视频文件（暂不支持视频上传）',
@@ -1656,7 +1705,12 @@ export default {
     stalledHint: '已 {minutes} 分钟没有进展，可能已卡住。可打开 Trace 查看停在哪一步，或停止解析后重建知识。',
     statusQueued: '排队中',
     queuedHint: '已 {minutes} 分钟没有进展，但仍有任务在队列中等待处理，通常是任务积压，稍后会自动继续。',
+    statusPendingIndex: '待索引',
+    pendingIndexHint: '文件已落盘，支持零秒浏览、文件名检索、预览与下载；全文与语义索引已排队等待处理。',
     statusFailed: '失败',
+    statusFailedIndex: '索引失败',
+    failedIndexHint: '后台索引失败，但不影响文档浏览、文件名搜索、预览和下载；可点击重新索引。',
+    reindexNow: '重新索引',
     statusCancelled: '已取消',
     statusDraft: '草稿',
     noDescription: '暂无描述',
@@ -1666,6 +1720,7 @@ export default {
     dragFileNotText: '请拖拽文件而不是文本或链接',
     searchPlaceholder: '搜索知识库...',
     docSearchPlaceholder: '搜索文档名称...',
+    inSpaceBodyHitsTitle: '正文命中片段',
     fileTypeFilter: '文件类型',
     allFileTypes: '全部类型',
     allTags: '全部标签',
@@ -1861,6 +1916,45 @@ export default {
         }
       },
       description: '先观察图片特征并进行图片描述，再根据图片特征决定是否调用OCR对图片进行识别，以节省模型调用次数并提升解析速度。当识别到图片为可校正的文档或标签页照片时，会在识别前自动摆正并裁剪页面，以提升 OCR 准确率；若校正失败则直接使用原图。'
+    }
+  },
+  space: {
+    createAction: '新建空间',
+    typeLabel: '空间类型',
+    typeDescription: '权限严格在空间与角色层生效，目录仅用于分类组织，不覆盖空间读取权限。',
+    tier: {
+      publicPlaza: '公共广场',
+      departmentProject: '部门 / 项目空间',
+      personalVault: '个人私密库'
+    },
+    role: {
+      space_admin: '空间管理员',
+      editor: '编辑者',
+      contributor: '贡献者',
+      viewer: '查看者'
+    },
+    members: {
+      navLabel: '成员与角色',
+      title: '空间成员与角色',
+      description: '为本空间成员分配空间管理员、编辑者、贡献者或查看者角色。',
+      personalVaultNotice: '个人私密库仅对创建者本人可见，不支持添加其他成员。',
+      identifierPlaceholder: '输入成员邮箱或成员 ID',
+      addButton: '分配角色',
+      empty: '当前空间暂无成员',
+      loadFailed: '加载空间成员失败',
+      addSuccess: '成员角色已分配',
+      addFailed: '分配成员角色失败',
+      roleUpdated: '成员角色已更新',
+      roleUpdateFailed: '更新成员角色失败',
+      removeConfirm: '确定将 {name} 移出当前空间吗？',
+      removeSuccess: '已将成员移出空间',
+      removeFailed: '移除成员失败'
+    },
+    externalApi: {
+      title: '允许外部 API 检索',
+      description: '开启后，拥有本空间读取权限的成员可通过个人 API Key 经外部 REST 或 MCP 工具只读检索本空间内容（默认关闭）。',
+      personalVaultDisabledDesc: '个人私密库始终严格私有，永久禁止通过外部 API 或 MCP 访问。',
+      adminOnlyHint: '仅空间管理员可修改本空间的外部 API 检索开关。'
     }
   }
 }

@@ -209,7 +209,7 @@ func (e *mineruEngine) FileTypes(_ bool) []string {
 }
 
 func (e *mineruEngine) CheckAvailable(_ bool, overrides map[string]string) (bool, string) {
-	endpoint := strings.TrimSpace(overrides["mineru_endpoint"])
+	endpoint := ResolveMinerUEndpoint(overrides)
 	if endpoint == "" {
 		return false, "MinerU service not configured"
 	}

@@ -77,6 +77,7 @@ export const DOMAIN_BY_NAMESPACE: Readonly<Record<string, LocaleDomain>> = {
   assistantSettings: 'agent',
 
   // knowledge bases, wiki, FAQ, chunking & multimodal pipelines
+  space: 'knowledge',
   knowledgeBase: 'knowledge',
   knowledgeList: 'knowledge',
   knowledgeEditor: 'knowledge',
@@ -116,6 +117,7 @@ export const DOMAIN_BY_NAMESPACE: Readonly<Record<string, LocaleDomain>> = {
   credentialVault: 'settings',
   credential: 'settings',
   envVarSettings: 'settings',
+  memberApiKeys: 'settings',
   defaultSettings: 'settings',
   memoryWorkspaceSettings: 'settings',
   chatHistorySettings: 'settings',
@@ -125,6 +127,7 @@ export const DOMAIN_BY_NAMESPACE: Readonly<Record<string, LocaleDomain>> = {
   // system administration, queues & document progress
   system: 'system',
   documentProgress: 'system',
+  tagDictionary: 'system',
 }
 
 export function resolveLocaleDomain(namespace: string): LocaleDomain {

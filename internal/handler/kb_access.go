@@ -34,8 +34,16 @@ func resolveHandlerKBAccess(c *gin.Context, kbID string, kbService middleware.KB
 func resolveHandlerKBAccessFor(c *gin.Context, kbID string, kbService middleware.KBLookup,
 	shares interfaces.KBShareService, agents interfaces.AgentShareService, required types.OrgMemberRole,
 ) (*access.KBAccess, error) {
+	return resolveHandlerKBAccessWithSpaceRoles(c, kbID, kbService, shares, agents, nil, required)
+}
+
+func resolveHandlerKBAccessWithSpaceRoles(c *gin.Context, kbID string, kbService middleware.KBLookup,
+	shares interfaces.KBShareService, agents interfaces.AgentShareService,
+	spaceRoles access.SpaceRoleLookup, required types.OrgMemberRole,
+) (*access.KBAccess, error) {
 	ctx := c.Request.Context()
 	request := middleware.KBAccessRequest(c)
+	request.SpaceRoles = spaceRoles
 	if request.Caller.TenantID == 0 {
 		return nil, apperrors.NewUnauthorizedError("Unauthorized")
 	}

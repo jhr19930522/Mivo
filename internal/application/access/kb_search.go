@@ -2,6 +2,8 @@ package access
 
 import (
 	"context"
+	"errors"
+	"fmt"
 
 	apperrors "github.com/Tencent/WeKnora/internal/errors"
 	"github.com/Tencent/WeKnora/internal/logger"
@@ -15,14 +17,25 @@ import (
 // (share role + caller's tenant-org role + tenant Viewer cap) introduced
 // in Plan 3 of #1303.
 //
-// Returning NotFound rather than Forbidden avoids leaking the existence
-// of unauthorized KB IDs that the caller could not otherwise observe.
-// Structured logs record the rejection with the offending kb_id (always
-// safe — KB IDs are UUIDs without sensitive content) and the requesting
-// tenant for audit.
+// Even without a SpaceRoleLookup wired, Personal Vaults are strictly restricted
+// to their owning Member and never accessible via API keys or other Members.
 func AuthorizeKBAccess(
 	ctx context.Context,
 	shares KBShareLookup,
+	kbs []*types.KnowledgeBase,
+) error {
+	return AuthorizeSpaceKBAccess(ctx, shares, nil, kbs)
+}
+
+// AuthorizeSpaceKBAccess enforces Mivo's three-tier Space read boundaries
+// (ADR-0002 / ADR-0003) on top of tenant/organization KB search authorization.
+//
+// Returning NotFound rather than Forbidden avoids leaking the existence
+// of unauthorized Space IDs that the caller could not otherwise observe.
+func AuthorizeSpaceKBAccess(
+	ctx context.Context,
+	shares KBShareLookup,
+	spaceRoles SpaceRoleLookup,
 	kbs []*types.KnowledgeBase,
 ) error {
 	if len(kbs) == 0 {
@@ -37,10 +50,61 @@ func AuthorizeKBAccess(
 		return err
 	}
 
-	requestTenantID := types.CallerFromContext(ctx).TenantID
+	caller := types.CallerFromContext(ctx)
+	requestTenantID := caller.TenantID
 	permissions := NewKBPermissions(ctx, shares)
 
+	isMemberAPIKey := types.IsMemberAPIKeyContext(ctx)
+
 	for _, kb := range kbs {
+		if kb == nil {
+			continue
+		}
+		// Member API Keys (ADR-0005) can NEVER query Personal Vaults or Spaces
+		// with External API Exposure disabled.
+		if isMemberAPIKey && (!kb.ExternalAPIEnabled || kb.SpaceType == types.SpaceTypePersonalVault) {
+			logger.WarnWithFields(ctx, logger.Fields{
+				"caller_tenant_id":     requestTenantID,
+				"caller_user_id":       caller.UserID,
+				"kb_id":                kb.ID,
+				"space_type":           string(kb.SpaceType),
+				"external_api_enabled": kb.ExternalAPIEnabled,
+				"reason":               "member api key blocked on unexposed or personal vault space",
+			}, "search scope rejected: external api boundary")
+			return apperrors.NewNotFoundError("knowledge base not found")
+		}
+		// Enforce Mivo three-tier Space boundaries whenever SpaceRoles is wired,
+		// the caller uses a Member API Key, OR the target Space is a Personal Vault.
+		if isMemberAPIKey || kb.SpaceType == types.SpaceTypePersonalVault || (spaceRoles != nil && kb.TenantID == requestTenantID) {
+			if !isMemberAPIKey && HasKBGrant(ctx, kb.ID, kb.TenantID, types.OrgRoleViewer) && kb.SpaceType != types.SpaceTypePersonalVault {
+				continue
+			}
+			_, err := ResolveKB(ctx, KBRequest{
+				Caller:     caller,
+				SpaceRoles: spaceRoles,
+			}, kb, types.OrgRoleViewer, shares, nil)
+			if err != nil {
+				if errors.Is(err, ErrForbidden) || errors.Is(err, ErrNotFound) || errors.Is(err, ErrUnauthorized) {
+					logger.WarnWithFields(ctx, logger.Fields{
+						"caller_tenant_id": requestTenantID,
+						"caller_user_id":   caller.UserID,
+						"kb_tenant_id":     kb.TenantID,
+						"kb_id":            kb.ID,
+						"space_type":       string(kb.SpaceType),
+						"reason":           "member lacks read access to space",
+					}, "search scope rejected: unauthorized space")
+					return apperrors.NewNotFoundError("knowledge base not found")
+				}
+				logger.ErrorWithFields(ctx, err, map[string]interface{}{
+					"caller_tenant_id": requestTenantID,
+					"kb_id":            kb.ID,
+					"reason":           "space permission lookup failed",
+				})
+				return apperrors.NewInternalServerError("failed to verify knowledge base access")
+			}
+			continue
+		}
+
 		hasPermission, permErr := permissions.Check(kb.ID, kb.TenantID, types.OrgRoleViewer)
 		if permErr != nil {
 			logger.ErrorWithFields(ctx, permErr, map[string]interface{}{
@@ -62,4 +126,100 @@ func AuthorizeKBAccess(
 		}
 	}
 	return nil
+}
+
+// ReadableKBListing lists Spaces/KBs readable by the authenticated caller in
+// their active workspace.
+type ReadableKBListing interface {
+	ListKnowledgeBases(ctx context.Context) ([]*types.KnowledgeBase, error)
+}
+
+// SharedKBListing lists organization-shared KBs visible to the caller's tenant.
+type SharedKBListing interface {
+	ListSharedKnowledgeBases(ctx context.Context, tenantID uint64, role types.TenantRole) ([]*types.SharedKnowledgeBaseInfo, error)
+}
+
+// ReadableScopeOptions controls optional filtering applied by ResolveReadableSearchScopes.
+type ReadableScopeOptions struct {
+	// DocumentOnly restricts results to document-type Spaces (excluding FAQ KBs).
+	DocumentOnly bool
+	// RequestedKBSet, when non-nil, intersects results with the caller-requested IDs.
+	RequestedKBSet map[string]bool
+}
+
+// ResolveReadableSearchScopes is the single shared readable-Space scope
+// resolver used by both fast metadata search and hybrid body search. It merges
+// the caller's own readable Spaces with non-Personal-Vault organization-shared
+// Spaces, deduplicates them, and enforces Member API Key External API Exposure
+// and Tenant API Key KB allow-list boundaries (ADR-0002 / ADR-0005).
+func ResolveReadableSearchScopes(
+	ctx context.Context,
+	kbList ReadableKBListing,
+	kbShares SharedKBListing,
+	opts ReadableScopeOptions,
+) ([]types.KnowledgeSearchScope, error) {
+	if kbList == nil {
+		return nil, nil
+	}
+	readableKBs, err := kbList.ListKnowledgeBases(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	isMemberAPIKey := types.IsMemberAPIKeyContext(ctx)
+	seen := make(map[string]struct{}, len(readableKBs))
+	scopes := make([]types.KnowledgeSearchScope, 0, len(readableKBs))
+
+	addScope := func(tenantID uint64, kb *types.KnowledgeBase) {
+		if kb == nil || kb.ID == "" {
+			return
+		}
+		if opts.DocumentOnly && kb.Type != types.KnowledgeBaseTypeDocument {
+			return
+		}
+		if opts.RequestedKBSet != nil && !opts.RequestedKBSet[kb.ID] {
+			return
+		}
+		if types.AuthorizeTenantAPIKeyKnowledgeBases(ctx, kb.ID) != nil {
+			return
+		}
+		key := fmt.Sprintf("%d:%s", tenantID, kb.ID)
+		if _, dup := seen[key]; dup {
+			return
+		}
+		seen[key] = struct{}{}
+		scopes = append(scopes, types.KnowledgeSearchScope{
+			TenantID: tenantID,
+			KBID:     kb.ID,
+		})
+	}
+
+	for _, kb := range readableKBs {
+		if kb == nil {
+			continue
+		}
+		addScope(kb.TenantID, kb)
+	}
+
+	if kbShares != nil {
+		caller := types.CallerFromContext(ctx)
+		if caller.UserID != "" && caller.TenantID != 0 {
+			if sharedList, shareErr := kbShares.ListSharedKnowledgeBases(ctx, caller.TenantID, caller.Role); shareErr == nil {
+				for _, info := range sharedList {
+					if info == nil || info.KnowledgeBase == nil {
+						continue
+					}
+					if info.KnowledgeBase.SpaceType == types.SpaceTypePersonalVault {
+						continue
+					}
+					if isMemberAPIKey && !info.KnowledgeBase.ExternalAPIEnabled {
+						continue
+					}
+					addScope(info.SourceTenantID, info.KnowledgeBase)
+				}
+			}
+		}
+	}
+
+	return scopes, nil
 }

@@ -12,6 +12,7 @@ import (
 	"github.com/Tencent/WeKnora/internal/types"
 	"github.com/Tencent/WeKnora/internal/types/interfaces"
 	secutils "github.com/Tencent/WeKnora/internal/utils"
+	"github.com/Tencent/WeKnora/internal/utils/pinyin"
 )
 
 // ReplaceKnowledgeFile swaps the source file of an existing file knowledge in
@@ -147,22 +148,32 @@ func (s *knowledgeService) ReplaceKnowledgeFile(ctx context.Context,
 
 	// Drop queued parse tasks of the previous source before the row
 	// points at the new file. The new TypeDocumentProcess task is
-	// enqueued later by ReparseKnowledge.
+	// enqueued later by ReparseKnowledge (unless the Space is cron-scheduled).
 	s.dequeueKnowledgeTasks(cleanupCtx, existing.ID)
 
+	newPinyin, newPinyinInitials := pinyin.ForDocument(safeFileName, title, folderPath)
+	prevPinyin, prevPinyinInitials := existing.Pinyin, existing.PinyinInitials
+	if prevPinyin == "" && prevPinyinInitials == "" {
+		prevPinyin, prevPinyinInitials = pinyin.ForDocument(existing.FileName, existing.Title, existing.FolderPath)
+	}
+
 	sourceColumns := map[string]interface{}{
-		"title":         title,
-		"file_name":     safeFileName,
-		"folder_path":   folderPath,
-		"file_type":     fileType,
-		"file_size":     file.Size,
-		"file_hash":     hash,
-		"file_path":     newPath,
-		"metadata":      newMetadata,
-		"parse_status":  types.ParseStatusPending,
-		"enable_status": "disabled",
-		"error_message": "",
-		"updated_at":    time.Now(),
+		"title":            title,
+		"file_name":        safeFileName,
+		"folder_path":      folderPath,
+		"pinyin":           newPinyin,
+		"pinyin_initials":  newPinyinInitials,
+		"file_type":        fileType,
+		"file_size":        file.Size,
+		"file_hash":        hash,
+		"file_path":        newPath,
+		"preview_pdf_path": "",
+		"preview_status":   types.InitialPreviewStatus(fileType),
+		"metadata":         newMetadata,
+		"parse_status":     types.ParseStatusPendingIndex,
+		"enable_status":    "disabled",
+		"error_message":    "",
+		"updated_at":       time.Now(),
 	}
 	if err := s.repo.UpdateKnowledgeColumns(ctx, existing.ID, sourceColumns); err != nil {
 		current, readErr := s.repo.GetKnowledgeByID(cleanupCtx, existing.TenantID, existing.ID)
@@ -175,22 +186,31 @@ func (s *knowledgeService) ReplaceKnowledgeFile(ctx context.Context,
 			existing.ID, err)
 	}
 
-	reparsed, err := s.reparseKnowledge(ctx, existing.ID, nil, true)
+	var reparsed *types.Knowledge
+	if kb != nil && kb.IsCronIndexScheduled() {
+		reparsed, err = s.deferReplacedFileForCronSpace(ctx, existing.ID)
+	} else {
+		reparsed, err = s.reparseKnowledge(ctx, existing.ID, nil, true)
+	}
 	if err != nil {
 		logger.Errorf(ctx, "Reparse after replacing the file of knowledge %s failed, restoring source: %v",
 			existing.ID, err)
 		if rerr := s.repo.UpdateKnowledgeColumns(cleanupCtx, existing.ID, map[string]interface{}{
-			"title":         existing.Title,
-			"file_name":     existing.FileName,
-			"folder_path":   existing.FolderPath,
-			"file_type":     existing.FileType,
-			"file_size":     existing.FileSize,
-			"file_hash":     existing.FileHash,
-			"file_path":     existing.FilePath,
-			"metadata":      previousMetadata,
-			"parse_status":  types.ParseStatusFailed,
-			"error_message": "File replacement failed; reparse to rebuild the index",
-			"updated_at":    time.Now(),
+			"title":            existing.Title,
+			"file_name":        existing.FileName,
+			"folder_path":      existing.FolderPath,
+			"pinyin":           prevPinyin,
+			"pinyin_initials":  prevPinyinInitials,
+			"file_type":        existing.FileType,
+			"file_size":        existing.FileSize,
+			"file_hash":        existing.FileHash,
+			"file_path":        existing.FilePath,
+			"preview_pdf_path": existing.PreviewPDFPath,
+			"preview_status":   existing.PreviewStatus,
+			"metadata":         previousMetadata,
+			"parse_status":     types.FailedParseStatusFor(existing),
+			"error_message":    "File replacement failed; reparse to rebuild the index",
+			"updated_at":       time.Now(),
 		}); rerr != nil {
 			logger.Errorf(ctx, "Failed to restore the source of knowledge %s: %v", existing.ID, rerr)
 		}
@@ -205,12 +225,53 @@ func (s *knowledgeService) ReplaceKnowledgeFile(ctx context.Context,
 				existing.FilePath, existing.ID, err)
 		}
 	}
+	if existing.PreviewPDFPath != "" {
+		oldPreviewSvc := s.resolveFileServiceForPath(cleanupCtx, kb, existing.PreviewPDFPath)
+		if err := oldPreviewSvc.DeleteFile(cleanupCtx, existing.PreviewPDFPath); err != nil {
+			logger.Warnf(ctx, "Failed to delete replaced preview PDF %s of knowledge %s: %v",
+				existing.PreviewPDFPath, existing.ID, err)
+		}
+	}
+	auditPayload := map[string]any{
+		"title": title, "source_type": "file", "file_type": fileType,
+		"processing_status": types.ParseStatusPendingIndex, "trigger": kbActivityTrigger(ctx),
+	}
+	if kb != nil && kb.IsCronIndexScheduled() {
+		auditPayload["index_schedule_mode"] = string(types.IndexScheduleModeCron)
+	}
 	recordKBActivity(ctx, s.audit, existing.TenantID, existing.KnowledgeBaseID, types.AuditActionKnowledgeUpdated,
-		"knowledge", existing.ID, types.AuditOutcomeAccepted, map[string]any{
-			"title": title, "source_type": "file", "file_type": fileType,
-			"processing_status": "pending", "trigger": kbActivityTrigger(ctx),
-		})
+		"knowledge", existing.ID, types.AuditOutcomeAccepted, auditPayload)
 	return reparsed, nil
+}
+
+// deferReplacedFileForCronSpace cleans up retired chunks/index/images/graph for
+// a replaced Document inside a cron-scheduled Space (ADR-0006) and resets the
+// row to pending_index without dispatching an immediate Asynq parse task.
+func (s *knowledgeService) deferReplacedFileForCronSpace(
+	ctx context.Context, knowledgeID string,
+) (*types.Knowledge, error) {
+	updated, kb, err := loadKnowledgeWrite(ctx, s.repo, s.kbService, knowledgeID)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.cleanupKnowledgeResources(ctx, updated); err != nil {
+		logger.ErrorWithFields(ctx, err, map[string]interface{}{
+			"knowledge_id": knowledgeID,
+		})
+		return nil, err
+	}
+	s.prepareWikiForReparse(ctx, updated)
+	resetKnowledgeForReparse(updated, kb)
+	updated.RefreshPinyin()
+	if err := s.repo.UpdateKnowledge(ctx, updated); err != nil {
+		return nil, err
+	}
+	if err := s.repo.UpdateKnowledgeColumn(ctx, updated.ID, "pending_subtasks_count", 0); err != nil {
+		return nil, err
+	}
+	logger.Infof(ctx, "Replaced Document saved in pending_index for cron-scheduled space %s (expr=%q), knowledge_id=%s",
+		kb.ID, kb.IndexCronExpr, updated.ID)
+	return updated, nil
 }
 
 func knowledgeCustomNameRelocates(customFileName string) bool {

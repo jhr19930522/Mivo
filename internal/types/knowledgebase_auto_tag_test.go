@@ -18,26 +18,39 @@ func TestAutoTagConfigNormalize(t *testing.T) {
 	assert.Equal(t, MaximumAutoTagMaxTags, config.MaxTags)
 }
 
-// Configs stored before skip_if_tagged existed decode to nil and must adopt
-// the protective default rather than silently appending to tagged documents.
-func TestAutoTagConfigSkipIfTaggedDefaultsToTrue(t *testing.T) {
+// Mivo Phase 1: AI Auto-Tagging always union-merges with existing manual tags
+// and must never skip manually tagged documents by default.
+func TestAutoTagConfigSkipIfTaggedDefaultsToFalseForUnionMerge(t *testing.T) {
 	var legacy AutoTagConfig
 	require.NoError(t, json.Unmarshal([]byte(`{"enabled":true,"max_tags":3}`), &legacy))
-	assert.True(t, legacy.ShouldSkipIfTagged())
+	assert.False(t, legacy.ShouldSkipIfTagged())
 
 	legacy.Normalize()
 	require.NotNil(t, legacy.SkipIfTagged)
-	assert.True(t, *legacy.SkipIfTagged)
+	assert.False(t, *legacy.SkipIfTagged)
 
 	var nilConfig *AutoTagConfig
-	assert.True(t, nilConfig.ShouldSkipIfTagged())
+	assert.False(t, nilConfig.ShouldSkipIfTagged())
 }
 
-func TestAutoTagConfigSkipIfTaggedHonoursExplicitFalse(t *testing.T) {
-	var config AutoTagConfig
-	require.NoError(t, json.Unmarshal([]byte(`{"enabled":true,"skip_if_tagged":false}`), &config))
-	config.Normalize()
-	assert.False(t, config.ShouldSkipIfTagged())
+func TestAutoTagConfigDefaultsOffForNewDocumentSpaces(t *testing.T) {
+	for _, st := range []SpaceType{SpaceTypePersonalVault, SpaceTypePublicPlaza, SpaceTypeDepartmentProject} {
+		kb := &KnowledgeBase{
+			Type:      KnowledgeBaseTypeDocument,
+			SpaceType: st,
+		}
+		kb.EnsureDefaults()
+		require.NotNil(t, kb.AutoTagConfig, "document Space %s should initialize default AutoTagConfig", st)
+		assert.False(t, kb.AutoTagConfig.Enabled, "AI Auto-Tagging must default OFF for %s", st)
+		assert.False(t, kb.AutoTagConfig.ShouldSkipIfTagged())
+		assert.Equal(t, DefaultAutoTagMaxTags, kb.AutoTagConfig.MaxTags)
+	}
+}
+
+func TestSpaceAutoTagBackfillTaskRegisteredOnSummaryQueue(t *testing.T) {
+	queue, ok := QueueForTaskType(TypeSpaceAutoTagBackfill)
+	require.True(t, ok, "space:auto_tag_backfill must be registered in queueDefinitions")
+	assert.Equal(t, QueueSummary, queue)
 }
 
 func TestEnsureDefaultsClearsAutoTagConfigForNonDocumentKnowledgeBases(t *testing.T) {

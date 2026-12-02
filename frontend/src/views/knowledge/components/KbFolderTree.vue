@@ -1,6 +1,6 @@
 <template>
-  <aside class="kb-folder-tree" :class="{ 'is-collapsed': collapsed }">
-    <div class="kb-folder-tree__header">
+  <aside class="kb-folder-tree" :class="{ 'is-collapsed': collapsed, 'is-embedded': embedded }">
+    <div v-if="!embedded" class="kb-folder-tree__header">
       <template v-if="!collapsed">
         <span class="kb-folder-tree__title">{{ t('knowledgeBase.folderTree.title') }}</span>
         <span v-if="tree && !loading" class="kb-folder-tree__total"
@@ -44,7 +44,7 @@
           :class="{
             active: selectedPath === row.path,
             'is-root': row.kind === 'root',
-            'is-editable': canEdit && row.kind === 'folder',
+            'is-editable': (canEdit || canDelete) && row.kind === 'folder',
             'is-menu-open': menuOpenPath === row.path,
           }"
           :style="{ '--kb-folder-depth': row.depth }"
@@ -98,7 +98,7 @@
                 {{ row.totalCount }}
               </span>
               <t-popup
-                v-if="canEdit && row.kind === 'folder'"
+                v-if="(canEdit || canDelete) && row.kind === 'folder'"
                 :visible="menuOpenPath === row.path"
                 trigger="click"
                 placement="bottom-right"
@@ -117,9 +117,17 @@
                 </button>
                 <template #content>
                   <div class="popup-menu kb-folder-row__menu" @click.stop>
-                    <div class="popup-menu-item" @click="onFolderMenuRename(row)">
+                    <div v-if="canEdit && row.kind === 'folder'" class="popup-menu-item" @click="onFolderMenuRename(row)">
                       <t-icon name="edit" class="menu-icon" />
                       <span>{{ t('knowledgeBase.folderTree.rename') }}</span>
+                    </div>
+                    <div
+                      v-if="canDelete && row.kind === 'folder'"
+                      class="popup-menu-item popup-menu-item--danger"
+                      @click="onFolderMenuDelete(row)"
+                    >
+                      <t-icon name="delete" class="menu-icon" />
+                      <span>{{ t('knowledgeBase.folderTree.delete') }}</span>
                     </div>
                   </div>
                 </template>
@@ -152,16 +160,22 @@ const props = withDefaults(defineProps<{
   loading?: boolean
   collapsed?: boolean
   canEdit?: boolean
+  canDelete?: boolean
+  /** Embedded inside WorkbenchLeftPane: fill parent width without outer header/border. */
+  embedded?: boolean
 }>(), {
   loading: false,
   collapsed: false,
   canEdit: false,
+  canDelete: false,
+  embedded: false,
 })
 
 const emit = defineEmits<{
   select: [path: string]
   'update:collapsed': [collapsed: boolean]
   rename: [payload: { from: string; to: string }]
+  delete: [payload: { path: string; name: string; totalCount: number }]
 }>()
 
 const { t } = useI18n()
@@ -206,6 +220,12 @@ const onFolderMenuVisible = (path: string, visible: boolean) => {
 const onFolderMenuRename = async (row: FolderRow) => {
   menuOpenPath.value = null
   await startRename(row)
+}
+
+const onFolderMenuDelete = (row: FolderRow) => {
+  menuOpenPath.value = null
+  if (row.kind !== 'folder') return
+  emit('delete', { path: row.path, name: row.name, totalCount: row.totalCount })
 }
 
 const cancelRename = () => {
@@ -270,6 +290,13 @@ watch(
     width: auto;
     padding-right: 8px;
     margin-right: 8px;
+  }
+
+  &.is-embedded {
+    width: 100%;
+    padding-right: 0;
+    margin-right: 0;
+    border-right: 0;
   }
 }
 
@@ -516,6 +543,15 @@ watch(
 
 .kb-folder-row__menu {
   min-width: 140px;
+
+  .popup-menu-item--danger {
+    color: var(--td-error-color);
+
+    &:hover {
+      background: var(--td-error-color-1);
+      color: var(--td-error-color);
+    }
+  }
 }
 
 .kb-folder-row__rename {

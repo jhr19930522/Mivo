@@ -1,0 +1,337 @@
+# Mivo (觅知) Phase 1 — Local RTX 5060 8GB (Blackwell sm_120, CUDA 12.8+) Deployment Profile
+#
+# Architecture (ADR-0006):
+#   - 8 GB GPU VRAM is dedicated exclusively to resident FP16 embedding (BAAI/bge-m3,
+#     1024-dim) and rerank (BAAI/bge-reranker-v2-m3) containers (~4.0-4.6 GB combined)
+#     with strict --max-batch-tokens / --max-client-batch-size caps to prevent OOM.
+#   - Document parsing & scanned-PDF OCR run on CPU inside docreader with worker
+#     concurrency explicitly capped to 1-2 workers. Optional remote MinerU HTTP URL
+#     remains configurable via MINERU_API_URL or System Settings -> Parser Engines.
+#   - Single PostgreSQL/ParadeDB operational + vector (halfvec 1024-dim) + BM25 store.
+#   - Excludes heavy/out-of-scope services (searxng, neo4j, langfuse, sandbox, Python mcp-server).
+#
+# Quick start:
+#   1. cp .env.mivo.example .env.mivo  (and update secrets)
+#   2. cp config/builtin_models.mivo.yaml.example config/builtin_models.mivo.yaml
+#   3. docker compose -f docker-compose.mivo.yml --env-file .env.mivo up -d
+
+services:
+  frontend:
+    image: wechatopenai/weknora-ui:${WEKNORA_VERSION:-latest}
+    build:
+      context: ./frontend
+      args:
+        VITE_FRONTEND_COMMIT: ${VITE_FRONTEND_COMMIT:-unknown}
+        NPM_REGISTRY: ${NPM_REGISTRY:-}
+        NODE_MAX_OLD_SPACE_SIZE: ${NODE_MAX_OLD_SPACE_SIZE:-4096}
+        VITE_MIVO_WORKBENCH_ONLY: ${VITE_MIVO_WORKBENCH_ONLY:-true}
+    container_name: Mivo-frontend
+    ports:
+      - "${FRONTEND_PORT:-80}:80"
+    environment:
+      - MAX_FILE_SIZE_MB=${MAX_FILE_SIZE_MB:-50}
+      - DEFAULT_LOCALE=${DEFAULT_LOCALE:-zh-CN}
+      - VITE_MIVO_WORKBENCH_ONLY=${VITE_MIVO_WORKBENCH_ONLY:-true}
+      - APP_HOST=${APP_HOST:-app}
+      - APP_PORT=${APP_BACKEND_PORT:-8080}
+      - APP_SCHEME=${APP_SCHEME:-http}
+    depends_on:
+      app:
+        condition: service_healthy
+    networks:
+      - mivo-network
+    restart: unless-stopped
+
+  app:
+    image: wechatopenai/weknora-app:${WEKNORA_VERSION:-latest}
+    build:
+      context: .
+      dockerfile: docker/Dockerfile.app
+      args:
+        - APK_MIRROR_ARG=${APK_MIRROR_ARG:-}
+        - WITH_ANYDOC=${WITH_ANYDOC:-1}
+        - VERSION_ARG=${VERSION_ARG:-}
+        - COMMIT_ID_ARG=${COMMIT_ID_ARG:-}
+        - BUILD_TIME_ARG=${BUILD_TIME_ARG:-}
+    container_name: Mivo-app
+    ports:
+      - "${APP_PORT:-8080}:8080"
+    volumes:
+      - data-files:/data/files
+      - docreader-tmp:/tmp/docreader:ro
+      - ./config/config.yaml:/app/config/config.yaml:ro
+      - ${MIVO_BUILTIN_MODELS_FILE:-./config/builtin_models.mivo.yaml.example}:/app/config/builtin_models.yaml:ro
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8080/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 60s
+    environment:
+      - TZ=${TZ:-Asia/Shanghai}
+      - GIN_MODE=${GIN_MODE:-release}
+      - LOG_LEVEL=${LOG_LEVEL:-info}
+      - AUTO_MIGRATE=${AUTO_MIGRATE:-true}
+      - AUTO_RECOVER_DIRTY=${AUTO_RECOVER_DIRTY:-true}
+      - BUILTIN_MODELS_CONFIG=/app/config/builtin_models.yaml
+      # Database (ParadeDB PostgreSQL 17: pgvector + pg_search + pg_trgm)
+      - DB_DRIVER=postgres
+      - DB_HOST=${DB_HOST:-postgres}
+      - DB_PORT=${DB_PORT:-5432}
+      - DB_USER=${DB_USER:-mivo}
+      - DB_PASSWORD=${DB_PASSWORD:-mivo_change_me}
+      - DB_NAME=${DB_NAME:-mivo}
+      # Retrieval & Storage
+      - RETRIEVE_DRIVER=${RETRIEVE_DRIVER:-postgres}
+      - STORAGE_TYPE=${STORAGE_TYPE:-minio}
+      - LOCAL_STORAGE_BASE_DIR=/data/files
+      - MINIO_ENDPOINT=${MINIO_ENDPOINT:-minio:9000}
+      - MINIO_ACCESS_KEY_ID=${MINIO_ACCESS_KEY_ID:-minioadmin}
+      - MINIO_SECRET_ACCESS_KEY=${MINIO_SECRET_ACCESS_KEY:-minioadmin}
+      - MINIO_BUCKET_NAME=${MINIO_BUCKET_NAME:-mivo-documents}
+      - MINIO_USE_SSL=${MINIO_USE_SSL:-false}
+      # Redis / Asynq
+      - REDIS_ADDR=${REDIS_ADDR:-redis:6379}
+      - REDIS_PASSWORD=${REDIS_PASSWORD:-mivo_redis_change_me}
+      - REDIS_DB=${REDIS_DB:-0}
+      # DocReader (CPU parsing / OCR) & Optional Remote MinerU HTTP Parser
+      - DOCREADER_ADDR=${DOCREADER_ADDR:-docreader:50051}
+      - DOCREADER_TRANSPORT=grpc
+      - MINERU_API_URL=${MINERU_API_URL:-}
+      - WEKNORA_MINERU_TIMEOUT=${WEKNORA_MINERU_TIMEOUT:-1000s}
+      # Local GPU Embedding / Rerank endpoints (for builtin_models.yaml ${ENV} interpolation)
+      - EMBEDDING_BASE_URL=${EMBEDDING_BASE_URL:-http://bge-m3:80/v1}
+      - EMBEDDING_API_KEY=${EMBEDDING_API_KEY:-local-tei}
+      - RERANK_BASE_URL=${RERANK_BASE_URL:-http://bge-reranker:80}
+      - RERANK_API_KEY=${RERANK_API_KEY:-}
+      # Keep embedding request batch small so RTX 5060 8GB never OOMs during bulk ingestion
+      - BATCH_EMBED_SIZE=${BATCH_EMBED_SIZE:-8}
+      # Cap Asynq ingestion/enrichment worker concurrency to 1-2 for local CPU & 8GB VRAM stability
+      - WEKNORA_ASYNQ_CORE_CONCURRENCY=${WEKNORA_ASYNQ_CORE_CONCURRENCY:-2}
+      - WEKNORA_ASYNQ_POSTPROCESS_CONCURRENCY=${WEKNORA_ASYNQ_POSTPROCESS_CONCURRENCY:-1}
+      - WEKNORA_ASYNQ_ENRICHMENT_CONCURRENCY=${WEKNORA_ASYNQ_ENRICHMENT_CONCURRENCY:-2}
+      - WEKNORA_ASYNQ_MAINTENANCE_CONCURRENCY=${WEKNORA_ASYNQ_MAINTENANCE_CONCURRENCY:-2}
+      - WEKNORA_ASYNQ_SHARED_CONCURRENCY=${WEKNORA_ASYNQ_SHARED_CONCURRENCY:-1}
+      - WEKNORA_WIKI_ASYNQ_CONCURRENCY=${WEKNORA_WIKI_ASYNQ_CONCURRENCY:-1}
+      - WEKNORA_CHAT_ATTACHMENT_OCR_CONCURRENCY=${WEKNORA_CHAT_ATTACHMENT_OCR_CONCURRENCY:-1}
+      - WEKNORA_MODEL_MAX_CONCURRENCY=${WEKNORA_MODEL_MAX_CONCURRENCY:-4}
+      - CONCURRENCY_POOL_SIZE=${CONCURRENCY_POOL_SIZE:-2}
+      - WEKNORA_HOUSEKEEPING_ENABLED=${WEKNORA_HOUSEKEEPING_ENABLED:-true}
+      # Security & SSRF allowlist for internal compose services
+      - JWT_SECRET=${JWT_SECRET:-}
+      - SYSTEM_AES_KEY=${SYSTEM_AES_KEY:-}
+      - SYSTEM_SIGNING_KEY=${SYSTEM_SIGNING_KEY:-}
+      - SSRF_WHITELIST=${SSRF_WHITELIST:-}
+      - SSRF_WHITELIST_EXTRA=${SSRF_WHITELIST_EXTRA:-bge-m3,bge-reranker,minio}
+      - WEKNORA_SANDBOX_DOCKER_ENABLED=false
+      - OLLAMA_OPTIONAL=true
+      - MAX_FILE_SIZE_MB=${MAX_FILE_SIZE_MB:-50}
+      - WEKNORA_BOOTSTRAP_SYSTEM_ADMIN_EMAIL=${WEKNORA_BOOTSTRAP_SYSTEM_ADMIN_EMAIL:-}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      minio:
+        condition: service_healthy
+      docreader:
+        condition: service_healthy
+      bge-m3:
+        condition: service_healthy
+      bge-reranker:
+        condition: service_healthy
+    networks:
+      - mivo-network
+    restart: unless-stopped
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+
+  docreader:
+    image: wechatopenai/weknora-docreader:${WEKNORA_VERSION:-latest}
+    build:
+      context: .
+      dockerfile: docker/Dockerfile.docreader
+    container_name: Mivo-docreader
+    expose:
+      - "50051"
+    volumes:
+      - docreader-tmp:/tmp/docreader
+    environment:
+      - TZ=${TZ:-Asia/Shanghai}
+      - LOG_LEVEL=${LOG_LEVEL:-info}
+      - DOCREADER_IMAGE_OUTPUT_DIR=/tmp/docreader
+      - MAX_FILE_SIZE_MB=${MAX_FILE_SIZE_MB:-50}
+      # ADR-0006: Explicitly cap local CPU parsing & scanned-PDF OCR concurrency to 1-2 workers
+      - DOCREADER_GRPC_MAX_WORKERS=${DOCREADER_GRPC_MAX_WORKERS:-2}
+      - DOCREADER_PREPROCESS_MAX_WORKERS=${DOCREADER_PREPROCESS_MAX_WORKERS:-1}
+      - DOCREADER_PREPROCESS_THREADS=${DOCREADER_PREPROCESS_THREADS:-2}
+      - DOCREADER_PREPROCESS_MEMORY_MB=${DOCREADER_PREPROCESS_MEMORY_MB:-2048}
+      - DOCREADER_PREPROCESS_TIMEOUT_SECONDS=${DOCREADER_PREPROCESS_TIMEOUT_SECONDS:-30}
+      - DOCREADER_PDF_RENDER_MAX_WORKERS=${DOCREADER_PDF_RENDER_MAX_WORKERS:-1}
+      - DOCREADER_PDF_RENDER_PARALLELISM=${DOCREADER_PDF_RENDER_PARALLELISM:-2}
+      - DOCREADER_MARKITDOWN_MAX_WORKERS=${DOCREADER_MARKITDOWN_MAX_WORKERS:-1}
+      - DOCREADER_ODL_MAX_WORKERS=${DOCREADER_ODL_MAX_WORKERS:-1}
+    healthcheck:
+      test: ["CMD", "grpc_health_probe", "-addr=localhost:50051"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 60s
+    networks:
+      - mivo-network
+    restart: unless-stopped
+
+  # Resident GPU Embedding Service: BAAI/bge-m3 (1024-dim, FP16) on RTX 5060 8GB (Blackwell sm_120, CUDA 12.8+)
+  bge-m3:
+    image: ${MIVO_TEI_IMAGE:-ghcr.io/huggingface/text-embeddings-inference:120-1.10}
+    container_name: Mivo-bge-m3
+    expose:
+      - "80"
+    ports:
+      - "127.0.0.1:${BGE_M3_PORT:-8091}:80"
+    volumes:
+      - hf-cache:/data
+    environment:
+      - HF_ENDPOINT=${HF_ENDPOINT:-https://huggingface.co}
+      - HUGGING_FACE_HUB_TOKEN=${HUGGING_FACE_HUB_TOKEN:-}
+    command:
+      - --model-id
+      - BAAI/bge-m3
+      - --dtype
+      - float16
+      - --pooling
+      - cls
+      - --auto-truncate
+      - --max-batch-tokens
+      - ${BGE_M3_MAX_BATCH_TOKENS:-4096}
+      - --max-client-batch-size
+      - ${BGE_M3_MAX_CLIENT_BATCH_SIZE:-16}
+      - --max-batch-requests
+      - ${BGE_M3_MAX_BATCH_REQUESTS:-4}
+      - --max-concurrent-requests
+      - ${BGE_M3_MAX_CONCURRENT_REQUESTS:-32}
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:80/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 120s
+    networks:
+      - mivo-network
+    restart: unless-stopped
+
+  # Resident GPU Rerank Service: BAAI/bge-reranker-v2-m3 (FP16) on RTX 5060 8GB (Blackwell sm_120, CUDA 12.8+)
+  bge-reranker:
+    image: ${MIVO_TEI_IMAGE:-ghcr.io/huggingface/text-embeddings-inference:120-1.10}
+    container_name: Mivo-bge-reranker
+    expose:
+      - "80"
+    ports:
+      - "127.0.0.1:${BGE_RERANKER_PORT:-8092}:80"
+    volumes:
+      - hf-cache:/data
+    environment:
+      - HF_ENDPOINT=${HF_ENDPOINT:-https://huggingface.co}
+      - HUGGING_FACE_HUB_TOKEN=${HUGGING_FACE_HUB_TOKEN:-}
+    command:
+      - --model-id
+      - BAAI/bge-reranker-v2-m3
+      - --dtype
+      - float16
+      - --auto-truncate
+      - --max-batch-tokens
+      - ${BGE_RERANKER_MAX_BATCH_TOKENS:-2048}
+      - --max-client-batch-size
+      - ${BGE_RERANKER_MAX_CLIENT_BATCH_SIZE:-32}
+      - --max-batch-requests
+      - ${BGE_RERANKER_MAX_BATCH_REQUESTS:-4}
+      - --max-concurrent-requests
+      - ${BGE_RERANKER_MAX_CONCURRENT_REQUESTS:-16}
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:80/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 120s
+    networks:
+      - mivo-network
+    restart: unless-stopped
+
+  postgres:
+    image: paradedb/paradedb:v0.25.11-pg17
+    container_name: Mivo-postgres
+    environment:
+      - POSTGRES_USER=${DB_USER:-mivo}
+      - POSTGRES_PASSWORD=${DB_PASSWORD:-mivo_change_me}
+      - POSTGRES_DB=${DB_NAME:-mivo}
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${DB_USER:-mivo} -d ${DB_NAME:-mivo}"]
+      interval: 10s
+      timeout: 10s
+      retries: 5
+      start_period: 30s
+    networks:
+      - mivo-network
+    restart: unless-stopped
+    stop_grace_period: 1m
+
+  redis:
+    image: redis:7.0-alpine
+    container_name: Mivo-redis
+    command: redis-server --appendonly yes --requirepass ${REDIS_PASSWORD:-mivo_redis_change_me}
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli -a ${REDIS_PASSWORD:-mivo_redis_change_me} ping | grep PONG"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - mivo-network
+    restart: unless-stopped
+
+  minio:
+    image: pgsty/minio:RELEASE.2026-08-04T00-00-00Z
+    container_name: Mivo-minio
+    ports:
+      - "127.0.0.1:${MINIO_PORT:-9000}:9000"
+      - "127.0.0.1:${MINIO_CONSOLE_PORT:-9001}:9001"
+    environment:
+      - MINIO_ROOT_USER=${MINIO_ACCESS_KEY_ID:-minioadmin}
+      - MINIO_ROOT_PASSWORD=${MINIO_SECRET_ACCESS_KEY:-minioadmin}
+    command: server --console-address ":9001" /data
+    volumes:
+      - minio-data:/data
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:9000/minio/health/live"]
+      interval: 30s
+      timeout: 20s
+      retries: 3
+    networks:
+      - mivo-network
+    restart: unless-stopped
+
+volumes:
+  postgres-data:
+  minio-data:
+  data-files:
+  docreader-tmp:
+  hf-cache:
+
+networks:
+  mivo-network:
+    driver: bridge

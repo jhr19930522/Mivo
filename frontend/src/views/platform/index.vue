@@ -6,9 +6,9 @@
         </div>
         <!-- WeKnora 助手：停靠时作为布局右栏挤压页面，悬浮时浮在页面上；都不加遮罩，
              跨页面保留会话，从侧栏、右侧边缘按钮或命令面板唤出（设置里可选） -->
-        <AssistantPanel />
-        <AssistantLauncher />
-        <AssistantPageBridge />
+        <AssistantPanel v-if="!workbenchOnly" />
+        <AssistantLauncher v-if="!workbenchOnly" />
+        <AssistantPageBridge v-if="!workbenchOnly" />
         <div class="upload-mask" v-show="ismask">
             <UploadMask></UploadMask>
         </div>
@@ -40,6 +40,7 @@ import { useUIStore } from '@/stores/ui'
 import { getKnowledgeBaseById } from '@/api/knowledge-base/index'
 import { MessagePlugin } from 'tdesign-vue-next'
 import { useI18n } from 'vue-i18n'
+import { isWorkbenchOnlyMode } from '@/config/mivoMode'
 import { collectDroppedFiles } from './collectDroppedFiles'
 
 const route = useRoute();
@@ -48,6 +49,7 @@ const commandPaletteStore = useCommandPaletteStore();
 const uiStore = useUIStore();
 let ismask = ref(false)
 const { t } = useI18n();
+const workbenchOnly = isWorkbenchOnlyMode();
 
 const isRouterAlive = ref(true)
 const reloadApp = () => {
@@ -99,11 +101,6 @@ const checkKnowledgeBaseInitialization = async (): Promise<boolean> => {
     try {
         const kbResponse = await getKnowledgeBaseById(currentKbId);
         const kb = kbResponse.data;
-        
-        if (!kb.summary_model_id) {
-            MessagePlugin.warning(t('knowledgeBase.notInitialized'));
-            return false;
-        }
         const strategy = kb.indexing_strategy;
         const needsEmbedding = !strategy || strategy.vector_enabled || strategy.keyword_enabled;
         if (needsEmbedding && !kb.embedding_model_id) {
@@ -215,7 +212,9 @@ onMounted(() => {
     // /platform/knowledge-search?q=foo 重定向后携带 ?cmdk=foo
     maybeOpenCmdkFromRoute()
     // 后台预取对话输入栏资源，进入 creatChat / chat 时复用缓存
-    void useChatResourcesStore().prefetchChatInput()
+    if (!workbenchOnly) {
+        void useChatResourcesStore().prefetchChatInput()
+    }
 });
 
 // 监听路由变化，兼容 SPA 内部跳转时的 ?cmdk= 参数

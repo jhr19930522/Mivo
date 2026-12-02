@@ -131,6 +131,20 @@ func Auth(
 	apiKeyService interfaces.TenantAPIKeyService,
 	cfg *config.Config,
 ) gin.HandlerFunc {
+	return AuthWithMemberAPIKeys(tenantService, userService, memberService, apiKeyService, nil, cfg)
+}
+
+// AuthWithMemberAPIKeys extends Auth to authenticate Mivo personal Member API
+// Keys (via Authorization: Bearer <mvk_...> or X-API-Key: <mvk_...>) in addition
+// to JWT sessions and legacy tenant/platform API keys (ADR-0005).
+func AuthWithMemberAPIKeys(
+	tenantService interfaces.TenantService,
+	userService interfaces.UserService,
+	memberService interfaces.TenantMemberService,
+	apiKeyService interfaces.TenantAPIKeyService,
+	memberAPIKeyService interfaces.MemberAPIKeyService,
+	cfg *config.Config,
+) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		// ignore OPTIONS request
 		if c.Request.Method == http.MethodOptions {
@@ -154,22 +168,36 @@ func Auth(
 			return
 		}
 
-		// 尝试JWT Token认证
+		// 尝试 Bearer 认证（Member API Key 或 JWT Token）
 		bearerPresented := false
 		if token, ok := bearerToken(c); ok {
 			bearerPresented = true
-			user, jwtTenantID, err := userService.ValidateToken(c.Request.Context(), token)
-			if err == nil && user != nil {
-				if authenticateJWTUser(c, tenantService, memberService, cfg, user, jwtTenantID) {
+			if memberAPIKeyService != nil && strings.HasPrefix(strings.TrimSpace(token), types.MemberAPIKeyTokenPrefix) {
+				if authenticateMemberAPIKeyRequest(c, tenantService, userService, memberService, memberAPIKeyService, cfg, token) {
 					c.Next()
 				}
 				return
 			}
-			logger.Warnf(c.Request.Context(), "[auth] bearer token rejected: %v", err)
+			if userService != nil {
+				user, jwtTenantID, err := userService.ValidateToken(c.Request.Context(), token)
+				if err == nil && user != nil {
+					if authenticateJWTUser(c, tenantService, memberService, cfg, user, jwtTenantID) {
+						c.Next()
+					}
+					return
+				}
+				logger.Warnf(c.Request.Context(), "[auth] bearer token rejected: %v", err)
+			}
 		}
 
-		// 尝试X-API-Key认证（兼容模式）
+		// 尝试X-API-Key认证（支持 Member API Key 与租户/平台 API Key）
 		if apiKey := c.GetHeader("X-API-Key"); apiKey != "" {
+			if memberAPIKeyService != nil && strings.HasPrefix(strings.TrimSpace(apiKey), types.MemberAPIKeyTokenPrefix) {
+				if authenticateMemberAPIKeyRequest(c, tenantService, userService, memberService, memberAPIKeyService, cfg, apiKey) {
+					c.Next()
+				}
+				return
+			}
 			if apiKeyService == nil {
 				c.JSON(http.StatusUnauthorized, gin.H{"error": "Unauthorized: API key service is not configured"})
 				c.Abort()
@@ -189,6 +217,37 @@ func Auth(
 		}
 		c.Abort()
 	}
+}
+
+// authenticateMemberAPIKeyRequest authenticates a Mivo personal Member API Key
+// (ADR-0005). Revoked, expired, or unknown keys immediately abort with 401.
+// Authenticated sessions run under the real Member identity (UserID) with
+// read-only role floor (Viewer) and MemberAPIKeyScope attached so every Space
+// and Document query dynamically enforces:
+//
+//	Member readable Spaces ∩ external_api_enabled = true ∩ space_type != 'personal_vault'
+func authenticateMemberAPIKeyRequest(
+	c *gin.Context,
+	tenantService interfaces.TenantService,
+	userService interfaces.UserService,
+	memberService interfaces.TenantMemberService,
+	memberAPIKeyService interfaces.MemberAPIKeyService,
+	cfg *config.Config,
+	rawKey string,
+) bool {
+	_, session, ok := resolveMemberAPIKeySession(
+		c, rawKey, memberAPIKeyService, userService, tenantService, memberService, cfg,
+		memberAPIKeyAuthOptions{
+			logTag:          "auth",
+			validateTenantH: true,
+			missingTenantST: http.StatusUnauthorized,
+		},
+	)
+	if !ok {
+		return false
+	}
+	applyAuthSession(c, session)
+	return true
 }
 
 // authenticateInternalDispatch authenticates a request the server dispatched

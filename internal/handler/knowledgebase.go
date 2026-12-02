@@ -46,8 +46,9 @@ type KnowledgeBaseHandler struct {
 	// fileService and storageResolver back the optional `resource_urls=public`
 	// mode on hybrid-search. Both may be nil in tests, in which case only the
 	// default handle mode is available.
-	fileService     interfaces.FileService
-	storageResolver interfaces.StorageBackendResolver
+	fileService        interfaces.FileService
+	storageResolver    interfaces.StorageBackendResolver
+	spaceMemberService interfaces.SpaceMemberService
 }
 
 // NewKnowledgeBaseHandler creates a new knowledge base handler instance
@@ -63,6 +64,7 @@ func NewKnowledgeBaseHandler(
 	fileService interfaces.FileService,
 	storageResolver interfaces.StorageBackendResolver,
 	profileService interfaces.KnowledgeBaseProfileService,
+	spaceMemberService interfaces.SpaceMemberService,
 ) *KnowledgeBaseHandler {
 	return &KnowledgeBaseHandler{
 		cfg:                cfg,
@@ -76,6 +78,7 @@ func NewKnowledgeBaseHandler(
 		userService:        userService,
 		fileService:        fileService,
 		storageResolver:    storageResolver,
+		spaceMemberService: spaceMemberService,
 	}
 }
 
@@ -450,7 +453,7 @@ func (h *KnowledgeBaseHandler) HybridSearch(c *gin.Context) {
 		secutils.SanitizeForLog(id), len(retrieval.Results))
 	response := gin.H{
 		"success": true,
-		"data":    rewriter.CopyReferences(ctx, retrieval.Results),
+		"data":    types.EnrichSearchResultAnchors(rewriter.CopyReferences(ctx, retrieval.Results)),
 	}
 	if retrieval.Meta.Rerank != nil {
 		response["meta"] = retrieval.Meta
@@ -498,6 +501,18 @@ func (h *KnowledgeBaseHandler) CreateKnowledgeBase(c *gin.Context) {
 	req.Name = strings.TrimSpace(req.Name)
 	if req.Name == "" {
 		_ = c.Error(apperrors.NewBadRequestError("name cannot be empty"))
+		return
+	}
+	if !req.SpaceType.IsValid() {
+		_ = c.Error(apperrors.NewBadRequestError("space_type is required and must be one of public_plaza, department_project, personal_vault"))
+		return
+	}
+	if req.SpaceType == types.SpaceTypePersonalVault && req.ExternalAPIEnabled {
+		_ = c.Error(apperrors.NewBadRequestError("Personal Vault cannot enable External API Exposure"))
+		return
+	}
+	if err := types.ValidateIndexSchedule(req.IndexScheduleMode, req.IndexCronExpr); err != nil {
+		_ = c.Error(apperrors.NewBadRequestError(err.Error()))
 		return
 	}
 	// A partial indexing_strategy must not turn the omitted pipelines off.
@@ -556,9 +571,14 @@ func (h *KnowledgeBaseHandler) validateAndGetKnowledgeBase(
 	c *gin.Context,
 ) (*types.KnowledgeBase, string, uint64, types.OrgMemberRole, error) {
 	id := secutils.SanitizeForLog(c.Param("id"))
-	grant, err := resolveHandlerKBAccess(c, id, h.service, h.kbShareService, h.agentShareService)
+	grant, err := resolveHandlerKBAccessWithSpaceRoles(
+		c, id, h.service, h.kbShareService, h.agentShareService, h.spaceMemberService, types.OrgRoleViewer,
+	)
 	if err != nil {
 		return nil, id, 0, "", err
+	}
+	if grant.SpaceRole.IsValid() {
+		grant.KnowledgeBase.MyRole = grant.SpaceRole
 	}
 	return grant.KnowledgeBase, id, grant.EffectiveTenantID, grant.Permission, nil
 }
@@ -641,6 +661,15 @@ func (h *KnowledgeBaseHandler) ListKnowledgeBases(c *gin.Context) {
 		}
 		kbs = filterKnowledgeBasesForSharedAgent(kbs, agent)
 		kbs = filterKnowledgeBasesForAPIKeyScope(ctx, kbs)
+		if types.IsMemberAPIKeyContext(ctx) {
+			exposed := make([]*types.KnowledgeBase, 0, len(kbs))
+			for _, kb := range kbs {
+				if kb != nil && kb.ExternalAPIEnabled && kb.SpaceType != types.SpaceTypePersonalVault {
+					exposed = append(exposed, kb)
+				}
+			}
+			kbs = exposed
+		}
 
 		c.JSON(http.StatusOK, gin.H{
 			"success": true,
@@ -824,6 +853,13 @@ type UpdateKnowledgeBaseRequest struct {
 	Name        string                     `json:"name"        binding:"required"`
 	Description string                     `json:"description"`
 	Config      *types.KnowledgeBaseConfig `json:"config"`
+	// ExternalAPIEnabled toggles Mivo Space External API Exposure (ADR-0005).
+	// Optional: nil means "no change". Forbidden (400) when true on Personal Vaults.
+	ExternalAPIEnabled *bool `json:"external_api_enabled,omitempty"`
+	// IndexScheduleMode / IndexCronExpr allow updating Space indexing schedule
+	// either at top level or inside config.
+	IndexScheduleMode *types.IndexScheduleMode `json:"index_schedule_mode,omitempty"`
+	IndexCronExpr     *string                  `json:"index_cron_expr,omitempty"`
 	// VLMConfig updates the knowledge base's multimodal (vision) config.
 	// Optional: nil means "no change", mirroring how CreateKnowledgeBase
 	// accepts a top-level vlm_config.
@@ -875,8 +911,14 @@ func (h *KnowledgeBaseHandler) UpdateKnowledgeBase(c *gin.Context) {
 		return
 	}
 
-	// Only admin/editor can update knowledge base
-	if permission != types.OrgRoleAdmin && permission != types.OrgRoleEditor {
+	// Only Space Admin can update Space settings when Space RBAC is active;
+	// otherwise preserve upstream admin/editor check.
+	if h.spaceMemberService != nil {
+		if _, isAPIKey := types.TenantAPIKeyScopeFromContext(ctx); !isAPIKey && !currentKB.MyRole.CanManageSpace() {
+			c.Error(apperrors.NewForbiddenError("Only Space Admin can update Space settings"))
+			return
+		}
+	} else if permission != types.OrgRoleAdmin && permission != types.OrgRoleEditor {
 		c.Error(apperrors.NewForbiddenError("No permission to update knowledge base"))
 		return
 	}
@@ -888,9 +930,33 @@ func (h *KnowledgeBaseHandler) UpdateKnowledgeBase(c *gin.Context) {
 		c.Error(apperrors.NewBadRequestError("Invalid request parameters").WithDetails(err.Error()))
 		return
 	}
+	if req.IndexScheduleMode != nil || req.IndexCronExpr != nil {
+		if req.Config == nil {
+			req.Config = &types.KnowledgeBaseConfig{ChunkingConfig: currentKB.ChunkingConfig}
+		}
+		if req.Config.IndexScheduleMode == nil && req.IndexScheduleMode != nil {
+			req.Config.IndexScheduleMode = req.IndexScheduleMode
+		}
+		if req.Config.IndexCronExpr == nil && req.IndexCronExpr != nil {
+			req.Config.IndexCronExpr = req.IndexCronExpr
+		}
+	}
 	if !req.questionModelProvided && req.Config != nil && req.Config.QuestionGenerationConfig != nil &&
 		currentKB.QuestionGenerationConfig != nil {
 		req.Config.QuestionGenerationConfig.ModelID = currentKB.QuestionGenerationConfig.ModelID
+	}
+	if req.ExternalAPIEnabled != nil {
+		if req.Config == nil {
+			req.Config = &types.KnowledgeBaseConfig{ChunkingConfig: currentKB.ChunkingConfig}
+		}
+		if req.Config.ExternalAPIEnabled == nil {
+			req.Config.ExternalAPIEnabled = req.ExternalAPIEnabled
+		}
+	}
+	if req.Config != nil && req.Config.ExternalAPIEnabled != nil && *req.Config.ExternalAPIEnabled &&
+		currentKB.SpaceType == types.SpaceTypePersonalVault {
+		_ = c.Error(apperrors.NewBadRequestError("Personal Vault cannot enable External API Exposure"))
+		return
 	}
 	if err := validateKnowledgeBaseSettingsUpdate(c, currentKB, req.Config, req.VLMConfig); err != nil {
 		_ = c.Error(err)
@@ -1013,6 +1079,12 @@ type PatchKnowledgeBaseRequest struct {
 	Extract *types.ExtractConfig `json:"extract_config"`
 	// Generated questions for each chunk.
 	Questions *types.QuestionGenerationConfig `json:"question_generation_config"`
+	// ExternalAPIEnabled toggles Mivo Space External API Exposure (ADR-0005).
+	ExternalAPIEnabled *bool `json:"external_api_enabled,omitempty" extensions:"x-agent"`
+	// Space indexing schedule mode ("realtime" or "cron").
+	IndexScheduleMode *types.IndexScheduleMode `json:"index_schedule_mode,omitempty" extensions:"x-agent"`
+	// Space Cron expression evaluated when index_schedule_mode is "cron".
+	IndexCronExpr *string `json:"index_cron_expr,omitempty" extensions:"x-agent"`
 }
 
 // knowledgeBaseUpdate is the merged result of a partial knowledge base edit.
@@ -1208,6 +1280,21 @@ func applyKnowledgeBasePatch(
 		cfg.StorageBackendID = patch.StorageBackendID
 		used = true
 	}
+	if patch.ExternalAPIEnabled != nil {
+		if *patch.ExternalAPIEnabled && kb.SpaceType == types.SpaceTypePersonalVault {
+			return out, apperrors.NewBadRequestError("Personal Vault cannot enable External API Exposure")
+		}
+		cfg.ExternalAPIEnabled = patch.ExternalAPIEnabled
+		used = true
+	}
+	if patch.IndexScheduleMode != nil {
+		cfg.IndexScheduleMode = patch.IndexScheduleMode
+		used = true
+	}
+	if patch.IndexCronExpr != nil {
+		cfg.IndexCronExpr = patch.IndexCronExpr
+		used = true
+	}
 	if used {
 		out.Config = cfg
 	}
@@ -1268,7 +1355,12 @@ func (h *KnowledgeBaseHandler) PatchKnowledgeBase(c *gin.Context) {
 		_ = c.Error(err)
 		return
 	}
-	if permission != types.OrgRoleAdmin && permission != types.OrgRoleEditor {
+	if h.spaceMemberService != nil {
+		if _, isAPIKey := types.TenantAPIKeyScopeFromContext(ctx); !isAPIKey && !currentKB.MyRole.CanManageSpace() {
+			_ = c.Error(apperrors.NewForbiddenError("Only Space Admin can update Space settings"))
+			return
+		}
+	} else if permission != types.OrgRoleAdmin && permission != types.OrgRoleEditor {
 		_ = c.Error(apperrors.NewForbiddenError("No permission to update knowledge base"))
 		return
 	}
@@ -1359,7 +1451,12 @@ func (h *KnowledgeBaseHandler) GenerateKnowledgeBaseProfile(c *gin.Context) {
 		_ = c.Error(err)
 		return
 	}
-	if permission != types.OrgRoleAdmin && permission != types.OrgRoleEditor {
+	if h.spaceMemberService != nil {
+		if _, isAPIKey := types.TenantAPIKeyScopeFromContext(ctx); !isAPIKey && !kb.MyRole.CanManageSpace() {
+			_ = c.Error(apperrors.NewForbiddenError("Only Space Admin can update Space settings"))
+			return
+		}
+	} else if permission != types.OrgRoleAdmin && permission != types.OrgRoleEditor {
 		_ = c.Error(apperrors.NewForbiddenError("No permission to update knowledge base"))
 		return
 	}

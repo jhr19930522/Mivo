@@ -6,7 +6,7 @@ export type TimelineStatusInput = {
 
 /** A failed attempt remains actionable while the queue waits to retry it. */
 export function shouldShowProcessingError(hasError: boolean, parseStatus?: string, traceStatus?: string): boolean {
-  return hasError && (parseStatus === 'failed' || traceStatus === 'failed')
+  return hasError && (parseStatus === 'failed' || parseStatus === 'failed_index' || traceStatus === 'failed')
 }
 
 /**
@@ -19,6 +19,10 @@ export function parseStatusToTimelineStatus(status?: string): string {
       return 'done'
     case 'processing':
       return 'running'
+    case 'pending_index':
+      return 'pending'
+    case 'failed_index':
+      return 'failed'
     default:
       return status || ''
   }

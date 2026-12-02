@@ -24,6 +24,7 @@ const (
 	DocReader_ListEngines_FullMethodName     = "/docreader.DocReader/ListEngines"
 	DocReader_PreprocessImage_FullMethodName = "/docreader.DocReader/PreprocessImage"
 	DocReader_GetInfo_FullMethodName         = "/docreader.DocReader/GetInfo"
+	DocReader_ConvertToPDF_FullMethodName    = "/docreader.DocReader/ConvertToPDF"
 )
 
 // DocReaderClient is the client API for DocReader service.
@@ -49,6 +50,10 @@ type DocReaderClient interface {
 	PreprocessImage(ctx context.Context, in *PreprocessImageRequest, opts ...grpc.CallOption) (*PreprocessImageResponse, error)
 	// GetInfo reports the build identity of the running docreader instance.
 	GetInfo(ctx context.Context, in *GetInfoRequest, opts ...grpc.CallOption) (*GetInfoResponse, error)
+	// ConvertToPDF converts an Office document (.doc, .docx, .ppt, .pptx) into
+	// a PDF via isolated headless LibreOffice so the frontend can render it in
+	// the unified PDF.js viewer (ADR-0004).
+	ConvertToPDF(ctx context.Context, in *ConvertToPDFRequest, opts ...grpc.CallOption) (*ConvertToPDFResponse, error)
 }
 
 type docReaderClient struct {
@@ -118,6 +123,16 @@ func (c *docReaderClient) GetInfo(ctx context.Context, in *GetInfoRequest, opts 
 	return out, nil
 }
 
+func (c *docReaderClient) ConvertToPDF(ctx context.Context, in *ConvertToPDFRequest, opts ...grpc.CallOption) (*ConvertToPDFResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ConvertToPDFResponse)
+	err := c.cc.Invoke(ctx, DocReader_ConvertToPDF_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // DocReaderServer is the server API for DocReader service.
 // All implementations must embed UnimplementedDocReaderServer
 // for forward compatibility.
@@ -141,6 +156,10 @@ type DocReaderServer interface {
 	PreprocessImage(context.Context, *PreprocessImageRequest) (*PreprocessImageResponse, error)
 	// GetInfo reports the build identity of the running docreader instance.
 	GetInfo(context.Context, *GetInfoRequest) (*GetInfoResponse, error)
+	// ConvertToPDF converts an Office document (.doc, .docx, .ppt, .pptx) into
+	// a PDF via isolated headless LibreOffice so the frontend can render it in
+	// the unified PDF.js viewer (ADR-0004).
+	ConvertToPDF(context.Context, *ConvertToPDFRequest) (*ConvertToPDFResponse, error)
 	mustEmbedUnimplementedDocReaderServer()
 }
 
@@ -165,6 +184,9 @@ func (UnimplementedDocReaderServer) PreprocessImage(context.Context, *Preprocess
 }
 func (UnimplementedDocReaderServer) GetInfo(context.Context, *GetInfoRequest) (*GetInfoResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method GetInfo not implemented")
+}
+func (UnimplementedDocReaderServer) ConvertToPDF(context.Context, *ConvertToPDFRequest) (*ConvertToPDFResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method ConvertToPDF not implemented")
 }
 func (UnimplementedDocReaderServer) mustEmbedUnimplementedDocReaderServer() {}
 func (UnimplementedDocReaderServer) testEmbeddedByValue()                   {}
@@ -270,6 +292,24 @@ func _DocReader_GetInfo_Handler(srv interface{}, ctx context.Context, dec func(i
 	return interceptor(ctx, in, info, handler)
 }
 
+func _DocReader_ConvertToPDF_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ConvertToPDFRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(DocReaderServer).ConvertToPDF(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: DocReader_ConvertToPDF_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(DocReaderServer).ConvertToPDF(ctx, req.(*ConvertToPDFRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // DocReader_ServiceDesc is the grpc.ServiceDesc for DocReader service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -292,6 +332,10 @@ var DocReader_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "GetInfo",
 			Handler:    _DocReader_GetInfo_Handler,
+		},
+		{
+			MethodName: "ConvertToPDF",
+			Handler:    _DocReader_ConvertToPDF_Handler,
 		},
 	},
 	Streams: []grpc.StreamDesc{

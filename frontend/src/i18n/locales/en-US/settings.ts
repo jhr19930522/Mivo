@@ -1364,5 +1364,67 @@ export default {
     removeFailed: 'Failed to remove credential',
     confirmRemovePrompt: 'Remove this credential? This cannot be undone.',
     confirmRemove: 'Confirm remove'
+  },
+  memberApiKeys: {
+    navLabel: 'API Keys',
+    title: 'My API Keys',
+    description: 'Issue personal read-only API keys for external REST retrieval and MCP agents. Access is dynamically scoped to your readable Spaces with External API Exposure enabled (Personal Vaults are always excluded).',
+    create: 'Create API Key',
+    loading: 'Loading API keys…',
+    loadFailed: 'Failed to load API keys',
+    empty: 'No personal API keys created yet',
+    name: 'Name',
+    namePlaceholder: 'e.g. Antigravity Agent, Codex CLI',
+    nameRequired: 'Please enter a name for this API key',
+    prefix: 'Key Prefix',
+    status: 'Status',
+    statusLabels: {
+      active: 'Active',
+      expired: 'Expired',
+      revoked: 'Revoked'
+    },
+    lastUsed: 'Last Used',
+    neverUsed: 'Never used',
+    expiresAt: 'Expires',
+    expiration: 'Expiration',
+    neverExpires: 'Never expires',
+    expiryOptions: {
+      never: 'No expiration',
+      days30: '30 days',
+      days90: '90 days',
+      days365: '1 year'
+    },
+    createdAt: 'Created',
+    actions: 'Actions',
+    revoke: 'Revoke',
+    revokeConfirm: 'Revoke "{name}"? External tools using this key will lose access immediately.',
+    revokeSuccess: 'API key revoked',
+    revokeFailed: 'Failed to revoke API key',
+    createSuccess: 'API key created',
+    createFailed: 'Failed to create API key',
+    tokenCreatedTitle: 'API key created — copy it now',
+    tokenShownOnceWarning: 'For security, this plain key is shown only once. Store it safely before closing this notice.',
+    copySuccess: 'API key copied to clipboard',
+    copyFailed: 'Failed to copy API key',
+    scopeHint: 'Keys inherit your live Space read permissions, apply only to Spaces with External API Exposure enabled, and never expose Personal Vaults.',
+    mcpConfig: {
+      title: 'Connect External AI Agents (Built-In MCP Server)',
+      description: 'Paste one of the copy-ready JSON configurations below into your agent client to query authorized Spaces with External API Exposure enabled over Streamable HTTP / SSE (read-only).',
+      endpointUrlLabel: 'MCP Endpoint URL',
+      endpointCopied: 'MCP endpoint URL copied to clipboard',
+      endpointCopyFailed: 'Failed to copy MCP endpoint URL',
+      toolsLabel: 'Exposed Read-Only Tools',
+      tokenAutoFilled: 'Your newly created API key is pre-filled in the snippets below until you dismiss the banner above.',
+      placeholderHint: 'Replace <your-api-key> with a personal API key created above.',
+      copySnippet: 'Copy JSON configuration',
+      copySuccess: 'MCP configuration copied to clipboard',
+      copyFailed: 'Failed to copy MCP configuration',
+      agents: {
+        antigravityDesc: 'Add under mcpServers in your Antigravity MCP configuration file.',
+        codexDesc: 'Add under mcpServers in your Codex CLI configuration file.',
+        workbuddyDesc: 'Add under mcpServers in your WorkBuddy MCP settings file.',
+        deepseekHarnessDesc: 'Add under mcpServers in your DeepSeek Harness MCP configuration file.'
+      }
+    }
   }
 }

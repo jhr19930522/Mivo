@@ -2,7 +2,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, shallowRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import type { SourceLocateRequest } from '@/utils/sourceLocator'
-import { resolvePdfSource, mergeSourceRects, type PdfTarget } from '@/utils/pdfSourceLocate'
+import { buildScannedPageNotice, resolvePdfSource, mergeSourceRects, type PdfTarget, type ScannedPageNotice } from '@/utils/pdfSourceLocate'
 import { findTextRanges } from '@/utils/sourceLocatorDom'
 import { loadPdfJs, type PdfJs } from './pdfjsLoader'
 
@@ -12,7 +12,7 @@ type PdfPage = Awaited<ReturnType<PdfDocument['getPage']>>
 /** A highlight drawn on a page, in fractions of the page box. */
 type Mark = { left: number; top: number; width: number; height: number; kind: 'box' | 'text' | 'page'; target: number }
 
-export type PdfLocateResult = { found: boolean; precise: boolean; page?: number; granularity?: string; reason?: string }
+export type PdfLocateResult = { found: boolean; precise: boolean; page?: number; granularity?: string; reason?: string; scanned?: boolean }
 
 const props = defineProps<{
   data: ArrayBuffer | null
@@ -36,6 +36,7 @@ const error = ref('')
 /** Height / width of each page; unknown pages borrow the first page's. */
 const ratios = reactive<Record<number, number>>({})
 const marks = reactive<Record<number, Mark[]>>({})
+const scannedNotice = ref<ScannedPageNotice | null>(null)
 const pdf = shallowRef<PdfDocument | null>(null)
 
 const pageElements = new Map<number, HTMLElement>()
@@ -262,6 +263,11 @@ function setZoom(next: number) {
 
 function clearMarks() {
   for (const key of Object.keys(marks)) delete marks[Number(key)]
+  scannedNotice.value = null
+}
+
+function dismissScannedNotice() {
+  scannedNotice.value = null
 }
 
 function addMark(page: number, mark: Mark) {
@@ -336,6 +342,7 @@ async function applyLocate(request: SourceLocateRequest | null | undefined) {
     if (version !== locateVersion) return
     const destinations: Array<{ page: number; top: number }> = []
     const levels: string[] = []
+    let fallbackNotice: ScannedPageNotice | null = null
     for (const target of result.targets) {
       // Use the navigation index: unresolved targets do not get a stop.
       const targetIndex = destinations.length
@@ -347,21 +354,35 @@ async function applyLocate(request: SourceLocateRequest | null | undefined) {
         addMark(target.page, { kind: 'box', target: targetIndex, left: x0, top: y0, width: x1 - x0, height: y1 - y0 })
         top = y0
         levels.push('block')
+        const layerText = pageElements.get(target.page)?.querySelector('.textLayer')?.textContent?.trim() || ''
+        if (!layerText && !fallbackNotice) {
+          fallbackNotice = buildScannedPageNotice(target, request, true)
+        }
       } else if (target.granularity === 'page') {
         top = 0
         levels.push('page')
         addMark(target.page, { kind: 'page', target: targetIndex, left: 0, top: 0, width: 1, height: 1 })
+        if (!fallbackNotice) {
+          fallbackNotice = buildScannedPageNotice(target, request, target.scanned === true)
+        }
       }
       if (top !== null) destinations.push({ page: target.page, top })
     }
     await nextTick()
     if (version !== locateVersion) return
+    scannedNotice.value = fallbackNotice
     locatedTargets.value = destinations
     selectedTarget.value = 0
     if (destinations.length) jumpToTarget(0)
     const granularity = levels.includes('page') ? 'page' : levels.includes('block') ? 'block' : 'text'
-    emit('located', { found: destinations.length > 0, precise: destinations.length === result.targets.length && levels.every((l) => l === 'text') && !result.reason,
-      page: destinations[0]?.page, granularity, reason: result.reason || (destinations.length < result.targets.length ? 'missing' : undefined) })
+    emit('located', {
+      found: destinations.length > 0,
+      precise: destinations.length === result.targets.length && levels.every((l) => l === 'text') && !result.reason,
+      page: destinations[0]?.page,
+      granularity,
+      scanned: Boolean(fallbackNotice),
+      reason: result.reason || (destinations.length < result.targets.length ? 'missing' : undefined),
+    })
   } catch {
     if (version !== locateVersion) return
     clearMarks()
@@ -437,6 +458,31 @@ defineExpose({ relocate: () => applyLocate(props.locate) })
 <template>
   <div class="pdf-source-viewer">
     <div v-if="error" class="pdf-source-viewer__error">{{ error }}</div>
+    <div
+      v-if="scannedNotice"
+      class="pdf-source-viewer__scanned-notice"
+      role="status"
+      aria-live="polite"
+    >
+      <div class="pdf-source-viewer__scanned-notice-body">
+        <span class="pdf-source-viewer__scanned-notice-title">
+          <t-icon name="info-circle" size="14px" />
+          {{ t('preview.scannedPageNoticeTitle', { page: scannedNotice.page }) }}
+        </span>
+        <p v-if="scannedNotice.excerpt" class="pdf-source-viewer__scanned-notice-excerpt">
+          {{ scannedNotice.excerpt }}
+        </p>
+      </div>
+      <button
+        type="button"
+        class="pdf-source-viewer__scanned-notice-close"
+        :title="t('common.close')"
+        :aria-label="t('common.close')"
+        @click="dismissScannedNotice"
+      >
+        <t-icon name="close" size="14px" />
+      </button>
+    </div>
     <div
       ref="scroller"
       class="pdf-source-viewer__scroller"
@@ -522,6 +568,64 @@ defineExpose({ relocate: () => applyLocate(props.locate) })
   padding: 24px;
   text-align: center;
   color: var(--td-text-color-placeholder);
+}
+
+.pdf-source-viewer__scanned-notice {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--app-source-highlight-border);
+  border-left: 3px solid var(--app-source-highlight-border);
+  background: var(--app-source-highlight-soft-bg);
+  color: var(--td-text-color-primary);
+  flex-shrink: 0;
+}
+
+.pdf-source-viewer__scanned-notice-body {
+  flex: 1;
+  min-width: 0;
+}
+
+.pdf-source-viewer__scanned-notice-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--app-text-sm);
+  font-weight: 500;
+  color: var(--td-text-color-primary);
+}
+
+.pdf-source-viewer__scanned-notice-excerpt {
+  margin: 4px 0 0;
+  font-size: var(--app-text-sm);
+  line-height: 1.5;
+  color: var(--td-text-color-secondary);
+  background: var(--app-source-highlight-bg);
+  padding: 2px 6px;
+  border-radius: var(--app-radius-xs);
+  word-break: break-word;
+}
+
+.pdf-source-viewer__scanned-notice-close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--app-radius-xs);
+  background: transparent;
+  color: var(--td-text-color-secondary);
+  cursor: pointer;
+
+  &:hover {
+    background: var(--td-bg-color-container-hover);
+    color: var(--td-text-color-primary);
+  }
 }
 
 .pdf-source-page {

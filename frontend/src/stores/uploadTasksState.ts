@@ -64,6 +64,7 @@ export function itemPhase(item: UploadItem): ItemPhase {
     case 'completed':
       return 'ready'
     case 'failed':
+    case 'failed_index':
       return 'failed'
     case 'cancelled':
     case 'deleting':
@@ -78,7 +79,7 @@ export function itemPhase(item: UploadItem): ItemPhase {
 export function needsParsePolling(item: UploadItem): boolean {
   if (item.transfer !== 'uploaded' || !item.knowledgeId) return false
   const status = item.parseStatus
-  return !status || status === 'pending' || status === 'processing' || status === 'finalizing'
+  return !status || status === 'pending' || status === 'pending_index' || status === 'processing' || status === 'finalizing'
 }
 
 export interface UploadSummary {

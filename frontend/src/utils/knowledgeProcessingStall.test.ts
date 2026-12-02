@@ -9,12 +9,14 @@ test('in-flight document idle past the threshold reports whole minutes', () => {
   assert.equal(stalledMinutes({ parse_status: 'processing', last_activity_at: ago(47 * 60000 + 30000) }, now), 47)
   assert.equal(stalledMinutes({ parse_status: 'finalizing', last_activity_at: ago(PROCESSING_STALL_THRESHOLD_MS) }, now), 20)
   assert.equal(stalledMinutes({ parse_status: 'pending', last_activity_at: ago(2 * 3600000) }, now), 120)
+  assert.equal(stalledMinutes({ parse_status: 'pending_index', last_activity_at: ago(2 * 3600000) }, now), 120)
 })
 
 test('recent activity, finished rows and unknown activity are not stalled', () => {
   assert.equal(stalledMinutes({ parse_status: 'processing', last_activity_at: ago(PROCESSING_STALL_THRESHOLD_MS - 1) }, now), 0)
   assert.equal(stalledMinutes({ parse_status: 'completed', last_activity_at: ago(3600000) }, now), 0)
   assert.equal(stalledMinutes({ parse_status: 'failed', last_activity_at: ago(3600000) }, now), 0)
+  assert.equal(stalledMinutes({ parse_status: 'failed_index', last_activity_at: ago(3600000) }, now), 0)
   assert.equal(stalledMinutes({ parse_status: 'processing' }, now), 0)
   assert.equal(stalledMinutes({ parse_status: 'processing', last_activity_at: 'not a date' }, now), 0)
 })

@@ -208,6 +208,23 @@ export default {
         description: 'CSV/Excel 요약에 비즈니스 배경과 필드 의미를 추가합니다',
         placeholder: '예: 판매 주문 테이블이며 금액 단위와 내부 상태 코드를 설명…'
       },
+      indexSchedule: {
+        label: '문서 인덱싱 스케줄',
+        description: '새로 업로드된 문서를 즉시 인덱싱할지, 인덱싱 대기 상태로 보관한 뒤 설정된 Cron 시간대에 일괄 인덱싱할지 선택합니다.',
+        modeRealtime: '실시간(업로드 즉시 인덱싱)',
+        modeCron: '예약(Cron 시간대 일괄 인덱싱)',
+        cronLabel: 'Cron 표현식',
+        cronDescription: '대기 중인 문서를 인덱싱 큐에 투입할 시점을 지정하는 표준 5필드 Cron 표현식(분 시 일 월 요일)입니다.',
+        cronPlaceholder: '예: 0 2 * * * (매일 02:00)',
+        cronRequired: '예약 모드에서는 Cron 표현식을 입력해야 합니다',
+        cronInvalid: '유효하지 않은 Cron 표현식입니다 (예: 0 2 * * *)',
+        presets: {
+          daily02: '매일 02:00',
+          nightly23: '매일 23:00',
+          every2h: '2시간마다',
+          weekday01: '평일 01:00'
+        }
+      },
       questionGeneration: {
         modelLabel: '질문 생성 모델',
         modelDescription: '비워 두면 지식 베이스 요약 모델을 사용합니다.',
@@ -239,7 +256,15 @@ export default {
         maxTagsLabel: '문서당 최대 태그 수',
         maxTagsDescription: '문서마다 기존 태그 1-10개를 자동 연결합니다.',
         skipIfTaggedLabel: '태그가 있는 문서 건너뛰기',
-        skipIfTaggedDescription: '활성화하면 업로드 시 수동으로 태그를 지정한 문서에는 자동 태그를 추가하지 않아 사용자의 분류 의도를 유지합니다.'
+        skipIfTaggedDescription: '활성화하면 업로드 시 수동으로 태그를 지정한 문서에는 자동 태그를 추가하지 않아 사용자의 분류 의도를 유지합니다.',
+        mivoPolicyHint: 'AI 자동 태깅은 문서 목차와 처음 약 2,000자만 외부 LLM으로 전송해 전역 태그 사전과 매칭하며, 기존 수동 태그를 삭제하거나 덮어쓰지 않고 병합합니다.',
+        complianceDialogTitle: '이 공간에서 AI 자동 태깅을 활성화하시겠습니까?',
+        complianceNoticeSummary: 'AI 자동 태깅을 켜기 전에 아래 외부 전송 및 백필 동작을 확인해 주세요:',
+        complianceBulletPayload: '각 문서의 목차/제목과 처음 약 2,000자(및 전역 태그 사전)만 구성된 외부 OpenAI 호환 LLM으로 전송됩니다.',
+        complianceBulletBackfill: '활성화하면 공간 내 이미 파싱된 모든 문서에 대해 비동기 전체 백필이 시작되며, 이후 새로 파싱되는 문서에도 자동 태깅이 적용됩니다.',
+        complianceBulletUnionMerge: 'AI 태그는 기존 수동 태그와 중복 제거 후 합집합으로 병합되며 수동 태그를 절대 삭제하거나 덮어쓰지 않습니다.',
+        complianceConfirm: '확인 및 활성화',
+        backfillQueuedToast: 'AI 자동 태깅이 활성화되었습니다. 기존 문서에 대한 공간 전체 백필 작업이 대기열에 등록되었습니다.'
       }
     },
     asr: {
@@ -1368,6 +1393,20 @@ export default {
     }
   },
   knowledgeBase: {
+    workbench: {
+      spacesHeading: '스페이스',
+      createSpace: '새 스페이스',
+      emptySpaces: '스페이스가 없습니다',
+      selectSpaceHint: '문서를 탐색할 스페이스를 선택하거나 만드세요',
+      spaceTypePublicPlaza: '공개 광장',
+      spaceTypeDepartmentProject: '부서·프로젝트 스페이스',
+      spaceTypePersonalVault: '개인 보관함',
+      tagsHeading: '태그',
+      clearTagFilter: '초기화',
+      collapseLeftPane: '탐색 패널 접기',
+      expandLeftPane: '탐색 패널 펼치기',
+      closeReader: '읽기 창 닫기 (Esc)'
+    },
     tagAddAction: '태그 추가',
     documentCount: '문서 {count}개',
     filters: '필터',
@@ -1417,7 +1456,16 @@ export default {
       renamePlaceholder: '폴더 이름',
       renameSuccess: '폴더 이름을 변경했습니다',
       renameFailed: '폴더 이름을 변경할 수 없습니다',
-      renameInvalid: '폴더를 자기 하위로 이동할 수 없습니다'
+      renameInvalid: '폴더를 자기 하위로 이동할 수 없습니다',
+      delete: '폴더 삭제',
+      deleteConfirmTitle: '폴더 전체 삭제',
+      deleteConfirmBody: '폴더 "{name}"과(와) 모든 하위 폴더 내 문서 {count}개를 삭제하시겠습니까? 관련 청크, 벡터 및 파일이 영구적으로 삭제되며 복구할 수 없습니다.',
+      deleteContributorHint: '기여자 역할은 해당 폴더와 하위 폴더의 모든 문서가 본인이 업로드한 경우에만 삭제할 수 있습니다.',
+      deleteConfirmAction: '삭제',
+      deleteSubmitted: '폴더 "{name}"({count}개 문서) 삭제를 요청했습니다',
+      deleteSuccess: '폴더 "{name}"({count}개 문서)을(를) 삭제했습니다',
+      deletePending: '폴더 "{name}"을(를) 백그라운드에서 정리 중입니다. 잠시 후 새로고침해 주세요',
+      deleteFailed: '폴더를 삭제할 수 없습니다'
     },
     moveToFolder: {
       action: '폴더로 이동',
@@ -1461,6 +1509,7 @@ export default {
     tagDeleteAction: '삭제',
     tagEmptyResult: '일치하는 태그를 찾을 수 없습니다',
     tagLabel: '태그',
+    tagSourceAiTooltip: 'AI 자동 태그',
     tagPlaceholder: '태그를 선택하세요',
     noTags: '태그 없음',
     videosFilteredNoVLM: '{count}개의 동영상 파일을 건너됨 (동영상 업로드 미지원)',
@@ -1656,7 +1705,12 @@ export default {
     stalledHint: '{minutes}분 동안 진행이 없습니다. 멈췄을 수 있습니다. Trace에서 멈춘 위치를 확인하거나 파싱을 중지한 뒤 지식을 재구축하세요.',
     statusQueued: '대기 중',
     queuedHint: '{minutes}분 동안 진행이 없지만 작업이 아직 대기열에서 기다리고 있습니다. 보통 작업 적체 때문이며 곧 자동으로 이어집니다.',
+    statusPendingIndex: '인덱싱 대기',
+    pendingIndexHint: '파일이 저장되어 즉시 파일명 검색, 미리보기, 다운로드가 가능하며 전문·시맨틱 인덱싱이 대기열에 등록되었습니다.',
     statusFailed: '실패',
+    statusFailedIndex: '인덱싱 실패',
+    failedIndexHint: '인덱싱에 실패했지만 탐색, 파일명 검색, 미리보기 및 다운로드는 계속 사용할 수 있습니다.',
+    reindexNow: '다시 인덱싱',
     statusCancelled: '취소됨',
     statusDraft: '초안',
     noDescription: '아직 설명이 없습니다',
@@ -1666,6 +1720,7 @@ export default {
     dragFileNotText: '텍스트나 링크가 아닌 파일을 드래그하세요',
     searchPlaceholder: '지식베이스 검색...',
     docSearchPlaceholder: '문서 이름 검색...',
+    inSpaceBodyHitsTitle: '본문 일치 구간',
     fileTypeFilter: '파일 유형',
     allFileTypes: '모든 유형',
     allTags: '모든 태그',
@@ -1861,6 +1916,45 @@ export default {
         }
       },
       description: '먼저 이미지 특징을 관찰하여 설명을 생성하고, 그 특징을 바탕으로 OCR 실행 여부를 결정합니다. 모델 호출을 절약하고 분석 속도를 높입니다 이미지가 보정 가능한 문서나 라벨 사진으로 인식되면 인식 전에 페이지를 자동으로 정렬하고 잘라내어 OCR 정확도를 높입니다. 보정에 실패하면 원본 이미지를 사용합니다.'
+    }
+  },
+  space: {
+    createAction: '새 스페이스',
+    typeLabel: '스페이스 유형',
+    typeDescription: '접근 제어는 폴더별 재정의 없이 스페이스와 역할 수준에서만 엄격하게 적용됩니다.',
+    tier: {
+      publicPlaza: '공용 광장',
+      departmentProject: '부서 / 프로젝트 스페이스',
+      personalVault: '개인 보관함'
+    },
+    role: {
+      space_admin: '스페이스 관리자',
+      editor: '편집자',
+      contributor: '기여자',
+      viewer: '뷰어'
+    },
+    members: {
+      navLabel: '멤버 및 역할',
+      title: '스페이스 멤버 및 역할',
+      description: '이 스페이스의 멤버에게 스페이스 관리자, 편집자, 기여자 또는 뷰어 역할을 할당합니다.',
+      personalVaultNotice: '개인 보관함은 소유자만 접근할 수 있으며 다른 멤버를 추가할 수 없습니다.',
+      identifierPlaceholder: '멤버 이메일 또는 멤버 ID 입력',
+      addButton: '역할 할당',
+      empty: '이 스페이스에 할당된 멤버가 없습니다',
+      loadFailed: '스페이스 멤버 목록을 불러오지 못했습니다',
+      addSuccess: '멤버 역할이 할당되었습니다',
+      addFailed: '멤버 역할 할당에 실패했습니다',
+      roleUpdated: '멤버 역할이 업데이트되었습니다',
+      roleUpdateFailed: '멤버 역할 업데이트에 실패했습니다',
+      removeConfirm: '{name} 님을 이 스페이스에서 제거하시겠습니까?',
+      removeSuccess: '멤버가 스페이스에서 제거되었습니다',
+      removeFailed: '멤버 제거에 실패했습니다'
+    },
+    externalApi: {
+      title: '외부 API 노출',
+      description: '활성화하면 이 스페이스에 읽기 권한이 있는 멤버가 개인 API 키를 통해 외부 REST 또는 MCP 도구에서 읽기 전용으로 검색할 수 있습니다(기본값 꺼짐).',
+      personalVaultDisabledDesc: '개인 보관함은 엄격하게 비공개로 유지되며 외부 API 및 MCP 접근에서 영구적으로 제외됩니다.',
+      adminOnlyHint: '스페이스 관리자만 이 스페이스의 외부 API 노출 설정을 변경할 수 있습니다.'
     }
   }
 }

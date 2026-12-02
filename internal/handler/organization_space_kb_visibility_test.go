@@ -29,6 +29,8 @@ CREATE TABLE IF NOT EXISTS knowledge_bases (
     description TEXT,
     tenant_id INTEGER NOT NULL,
     type VARCHAR(32) NOT NULL DEFAULT 'document',
+    space_type VARCHAR(32) NOT NULL DEFAULT 'department_project',
+    external_api_enabled BOOLEAN NOT NULL DEFAULT 0,
     chunking_config TEXT NOT NULL DEFAULT '{}',
     image_processing_config TEXT NOT NULL DEFAULT '{}',
     embedding_model_id VARCHAR(64) NOT NULL,
@@ -322,4 +324,66 @@ func rowKBIDs(rows []map[string]interface{}) []string {
 		}
 	}
 	return ids
+}
+
+func TestSharedKBEndpointsDefensivelyFilterForMemberAPIKey(t *testing.T) {
+	env := newSpaceVisibilityEnv(t)
+	env.seedSpace()
+
+	// Seed an exposed shared Space and a Personal Vault row shared into the org,
+	// while spaceKBShared stays external_api_enabled=0.
+	const exposedKBID = "kb-shared-exposed"
+	const vaultKBID = "kb-shared-vault"
+	require.NoError(t, env.db.Exec(
+		`INSERT INTO knowledge_bases (id, name, tenant_id, type, space_type, external_api_enabled, embedding_model_id, summary_model_id)
+		 VALUES (?, 'Exposed Shared', ?, 'document', 'department_project', 1, 'emb', 'sum'),
+		        (?, 'Vault Shared', ?, 'document', 'personal_vault', 1, 'emb', 'sum')`,
+		exposedKBID, spaceTenantA, vaultKBID, spaceTenantA,
+	).Error)
+	require.NoError(t, env.db.Exec(
+		`INSERT INTO kb_shares (id, knowledge_base_id, organization_id, shared_by_user_id, source_tenant_id, permission)
+		 VALUES ('share-2', ?, ?, 'user-a', ?, 'viewer'),
+		        ('share-3', ?, ?, 'user-a', ?, 'viewer')`,
+		exposedKBID, spaceOrgID, spaceTenantA,
+		vaultKBID, spaceOrgID, spaceTenantA,
+	).Error)
+
+	newMemberKeyCtx := func() context.Context {
+		ctx := types.WithCaller(context.Background(), types.Caller{
+			TenantID: spaceTenantB, UserID: "member-b", Role: types.TenantRoleViewer,
+		})
+		ctx = types.WithExecutionTenant(ctx, spaceTenantB)
+		return types.WithMemberAPIKeyScope(ctx, types.MemberAPIKeyScope{
+			KeyID: 1, TenantID: spaceTenantB, UserID: "member-b", Name: "Agent",
+		})
+	}
+
+	// ListSharedKnowledgeBases must filter out unexposed and personal_vault Spaces.
+	gin.SetMode(gin.TestMode)
+	rec1 := httptest.NewRecorder()
+	c1, _ := gin.CreateTestContext(rec1)
+	c1.Request = httptest.NewRequest(http.MethodGet, "/api/v1/shared-knowledge-bases", nil).WithContext(newMemberKeyCtx())
+	env.h.ListSharedKnowledgeBases(c1)
+	require.Empty(t, c1.Errors)
+	require.Equal(t, http.StatusOK, rec1.Code)
+	var resp1 struct {
+		Data []map[string]interface{} `json:"data"`
+	}
+	require.NoError(t, json.Unmarshal(rec1.Body.Bytes(), &resp1))
+	require.Equal(t, []string{exposedKBID}, rowKBIDs(resp1.Data), "Member API Key must never see unexposed or personal_vault shared KBs")
+
+	// ListOrganizationSharedKnowledgeBases must enforce the exact same defensive filter.
+	rec2 := httptest.NewRecorder()
+	c2, _ := gin.CreateTestContext(rec2)
+	c2.Request = httptest.NewRequest(http.MethodGet, "/api/v1/organizations/"+spaceOrgID+"/shared-knowledge-bases", nil).WithContext(newMemberKeyCtx())
+	c2.Set(types.TenantIDContextKey.String(), spaceTenantB)
+	c2.Params = gin.Params{{Key: "id", Value: spaceOrgID}}
+	env.h.ListOrganizationSharedKnowledgeBases(c2)
+	require.Empty(t, c2.Errors)
+	require.Equal(t, http.StatusOK, rec2.Code)
+	var resp2 struct {
+		Data []map[string]interface{} `json:"data"`
+	}
+	require.NoError(t, json.Unmarshal(rec2.Body.Bytes(), &resp2))
+	require.Equal(t, []string{exposedKBID}, rowKBIDs(resp2.Data), "Member API Key must never see unexposed or personal_vault org-shared KBs")
 }

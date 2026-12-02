@@ -72,10 +72,13 @@ export default {
   },
   commandPalette: {
     placeholder: '搜尋知識庫、檔案、對話…',
+    workbenchPlaceholder: '搜尋文件名稱、拼音首字母、資料夾、標籤或內文…',
+    streamingBody: '正在深度檢索文件內文…',
     clearRecent: '清除',
     retrieval: '檢索參數',
     untitledSession: '未命名對話',
     errors: {
+      metadata: '文件詮釋資料快速搜尋失敗，請重試。',
       knowledge: '知識庫搜尋失敗，請重試。',
       messages: '對話內容搜尋失敗，請重試。'
     },
@@ -105,6 +108,7 @@ export default {
       keyword: '關鍵字'
     },
     group: {
+      metadata: '文件（極速比對）',
       chunks: '知識庫檔案',
       messages: '對話訊息',
       kbs: '知識庫',
@@ -134,7 +138,20 @@ export default {
     htmlSource: '查看源碼',
     audioLoading: '載入音訊中…',
     audioNotSupported: '您的瀏覽器不支援音訊播放',
-    videoNotSupported: '您的瀏覽器不支援影片播放'
+    videoNotSupported: '您的瀏覽器不支援影片播放',
+    officePdfPending: '正在產生 PDF 預覽…',
+    officePdfPendingHint: '文件正在背景轉換為線上預覽格式，您也可以直接下載原檔案查看。',
+    officePdfFailed: '暫時無法線上預覽此文件',
+    officePdfFailedHint: '預覽 PDF 轉換失敗，您仍可立即下載原檔案並使用本機應用開啟。',
+    downloadOriginal: '下載原檔案',
+    refreshPreview: '重新整理預覽',
+    scannedPageNoticeTitle: '第 {page} 頁（掃描圖片頁，無可選文字層）'
+  },
+  searchAnchor: {
+    pageBadge: '第 {page} 頁',
+    sheetRowBadge: '{sheet} · 第 {rows} 列',
+    rowBadge: '第 {rows} 列',
+    lineBadge: '第 {lines} 行'
   },
   promptTemplate: {
     noTemplates: '暫無模板',

@@ -1,0 +1,34 @@
+# config/builtin_models.mivo.yaml.example — Mivo Phase 1 Local RTX 5060 8GB Built-in Models
+#
+# Loaded automatically by docker-compose.mivo.yml (BUILTIN_MODELS_CONFIG).
+# Locks the corpus vector specification to BAAI/bge-m3 (1024-dim, FP16) and
+# BAAI/bge-reranker-v2-m3 (FP16) resident on the local RTX 5060 8GB GPU (ADR-0006),
+# ensuring zero-re-embedding compatibility across future hardware upgrades.
+
+builtin_models:
+  - id: mivo-bge-m3-1024
+    type: Embedding
+    source: remote
+    is_default: true
+    name: BAAI/bge-m3
+    description: Mivo Phase 1 default 1024-dim FP16 embedding model (local RTX 5060 TEI)
+    parameters:
+      base_url: ${EMBEDDING_BASE_URL}
+      api_key: ${EMBEDDING_API_KEY}
+      provider: openai
+      max_concurrency: 2
+      embedding_parameters:
+        dimension: 1024
+        truncate_prompt_tokens: 0
+
+  - id: mivo-bge-reranker-v2-m3
+    type: Rerank
+    source: remote
+    is_default: true
+    name: BAAI/bge-reranker-v2-m3
+    description: Mivo Phase 1 default FP16 rerank model (local RTX 5060 TEI)
+    parameters:
+      base_url: ${RERANK_BASE_URL}
+      api_key: ""
+      provider: huggingface_tei
+      max_concurrency: 2

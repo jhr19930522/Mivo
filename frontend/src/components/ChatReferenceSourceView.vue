@@ -41,12 +41,15 @@
       :knowledge-id="target.knowledgeId"
       :file-type="isManual ? 'md' : meta.fileType"
       :file-name="meta.fileName || displayName"
+      :preview-status="meta.previewStatus"
+      :can-download="!isManual"
       :active="active"
       source-mode
       fill-height
       :toolbar-target="toolbarSlot"
       :locate="locate"
       @located="onLocated"
+      @download="downloadOriginal"
     />
 
     <div v-else-if="mode === 'web'" class="reference-source__web">
@@ -68,9 +71,10 @@ import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
 import DocumentPreview from '@/components/document-preview.vue'
 import ArtifactFileIcon from '@/views/chat/components/ArtifactFileIcon.vue'
-import { getChunkByIdOnly, getKnowledgeDetails } from '@/api/knowledge-base/index'
+import { downKnowledgeDetails, getChunkByIdOnly, getKnowledgeDetails } from '@/api/knowledge-base/index'
 import { useChatResourcesStore } from '@/stores/chatResources'
-import { isKnownPreviewableFile } from '@/utils/filePreview'
+import { isKnownPreviewableFile, isOfficePdfPreviewFile } from '@/utils/filePreview'
+import { isLocatorStaleForDocument, normalizeConvertedOfficeLocators } from '@/utils/searchHitLocate'
 import type { ReferenceSourceTarget } from '@/utils/referenceSources'
 import {
   locatorPages,
@@ -118,7 +122,7 @@ const edited = ref(false)
 const imageDigest = ref<string>()
 const imageContext = ref<SourceLocateRequest['imageContext']>()
 let locateToken = 0
-const meta = reactive({ fileName: '', fileType: '', knowledgeSource: '', knowledgeType: '', title: '' })
+const meta = reactive({ fileName: '', fileType: '', knowledgeSource: '', knowledgeType: '', title: '', previewStatus: '' })
 let loadVersion = 0
 /** The knowledge whose file the preview currently shows. */
 let shownKnowledgeId = ''
@@ -197,6 +201,7 @@ async function loadMeta(version: number) {
     meta.knowledgeSource = meta.knowledgeSource || data.source || ''
     meta.knowledgeType = data.type || ''
     meta.title = meta.title || data.title || ''
+    meta.previewStatus = data.preview_status || ''
   } catch {
     // Without details the file name from the reference decides below.
   }
@@ -297,10 +302,12 @@ function resolveMode(): Mode {
 
 function buildLocate(): SourceLocateRequest {
   const anchor = props.target.anchorText || ''
-  const selected = selectLocatorsForSentence(locators.value, anchor)
+  const isOfficePdf = isOfficePdfPreviewFile(meta.fileName || displayName.value, meta.fileType)
+  const normalized = normalizeConvertedOfficeLocators(locators.value, isOfficePdf)
+  const selected = selectLocatorsForSentence(normalized, anchor)
   const quotes = chunkContent.value ? selectQuoteForSentence(chunkContent.value, anchor) : []
   const scope = sourceQuoteText(chunkContent.value || props.target.content || '')
-  const unavailable = edited.value || locators.value.some((loc) => loc.source_hash && sourceHash.value && loc.source_hash !== sourceHash.value)
+  const unavailable = edited.value || isLocatorStaleForDocument(normalized, sourceHash.value, isOfficePdf)
   return { locators: unavailable ? [] : selected, quotes: unavailable ? [] : quotes, token: ++locateToken, sentence: anchor, sourceMarkdown: unavailable ? undefined : chunkContent.value, imageDigest: unavailable ? undefined : imageDigest.value, imageContext: unavailable ? undefined : imageContext.value, scope: unavailable ? '' : scope, unavailable }
 }
 
@@ -350,6 +357,21 @@ function onLocated(result: { found: boolean; precise: boolean; page?: number; gr
 function openWebSource() {
   const url = textFragmentUrl(meta.knowledgeSource, webQuote.value.slice(0, 120))
   window.open(url, '_blank', 'noopener,noreferrer')
+}
+
+function downloadOriginal() {
+  if (!props.target.knowledgeId) return
+  void downKnowledgeDetails(props.target.knowledgeId).then((blob: Blob) => {
+    const url = URL.createObjectURL(blob)
+    const link = document.createElement('a')
+    link.href = url
+    link.download = meta.fileName || displayName.value || 'document'
+    link.style.display = 'none'
+    document.body.appendChild(link)
+    link.click()
+    document.body.removeChild(link)
+    URL.revokeObjectURL(url)
+  }).catch(() => {})
 }
 
 watch(

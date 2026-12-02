@@ -208,6 +208,23 @@ export default {
         description: '為 CSV/Excel 摘要補充業務背景和欄位語義，幫助後續檢索理解表格內容',
         placeholder: '例如：這是銷售訂單表，金額單位為元，status 欄位使用公司內部狀態碼…'
       },
+      indexSchedule: {
+        label: '文件索引排程策略',
+        description: '選擇新上傳文件是立即進入解析與索引佇列，還是保持「待索引」狀態並在設定的 Cron 視窗批次觸發索引。',
+        modeRealtime: '即時索引（上傳後立即觸發）',
+        modeCron: '排程索引（Cron 視窗批次觸發）',
+        cronLabel: 'Cron 運算式',
+        cronDescription: '標準 5 段式 Cron 運算式（分 時 日 月 週），決定該空間待索引文件的排程觸發視窗。',
+        cronPlaceholder: '例如：0 2 * * *（每日 02:00）',
+        cronRequired: '排程索引模式下必須填寫 Cron 運算式',
+        cronInvalid: 'Cron 運算式格式無效（例如：0 2 * * *）',
+        presets: {
+          daily02: '每日 02:00',
+          nightly23: '每晚 23:00',
+          every2h: '每 2 小時',
+          weekday01: '工作日 01:00'
+        }
+      },
       questionGeneration: {
         modelLabel: '問題生成模型',
         modelDescription: '留空時使用知識庫的摘要模型。',
@@ -239,7 +256,15 @@ export default {
         maxTagsLabel: '單篇文件最多標籤數',
         maxTagsDescription: '每篇文件最多自動關聯 1-10 個已有標籤。',
         skipIfTaggedLabel: '跳過已有標籤的文件',
-        skipIfTaggedDescription: '開啟後，上傳時已手動設定標籤的文件不再自動打標籤，避免覆蓋人工分類意圖。'
+        skipIfTaggedDescription: '開啟後，上傳時已手動設定標籤的文件不再自動打標籤，避免覆蓋人工分類意圖。',
+        mivoPolicyHint: 'AI 自動標記僅傳送文件大綱與前約 2,000 字至全域外部 LLM，從全域標籤字典匹配並合併 AI 標籤，絕不覆蓋或刪除手動標籤。',
+        complianceDialogTitle: '確認為目前空間開啟 AI 自動標記？',
+        complianceNoticeSummary: '開啟前請確認以下資料外送與全空間回填說明：',
+        complianceBulletPayload: '僅會將文件目錄大綱與前約 2,000 字（及全域標籤字典）傳送至系統管理員設定的外部 OpenAI 相容 LLM。',
+        complianceBulletBackfill: '開啟後將非同步觸發全空間回填任務，為目前空間內所有已解析文件補齊 AI 標籤，後續新解析的文件也會自動標記。',
+        complianceBulletUnionMerge: 'AI 標籤會與手動標籤去重聯集合併，永不刪除或覆蓋現有的手動標籤。',
+        complianceConfirm: '確認開啟',
+        backfillQueuedToast: '已開啟 AI 自動標記，全空間歷史文件回填任務已加入佇列。'
       }
     },
     asr: {
@@ -1368,6 +1393,20 @@ export default {
     }
   },
   knowledgeBase: {
+    workbench: {
+      spacesHeading: '空間',
+      createSpace: '新增空間',
+      emptySpaces: '暫無空間',
+      selectSpaceHint: '選擇或建立一個空間以瀏覽文件',
+      spaceTypePublicPlaza: '公共廣場',
+      spaceTypeDepartmentProject: '部門與專案空間',
+      spaceTypePersonalVault: '個人私密庫',
+      tagsHeading: '標籤',
+      clearTagFilter: '清除',
+      collapseLeftPane: '收合導覽列',
+      expandLeftPane: '展開導覽列',
+      closeReader: '關閉閱讀抽屜 (Esc)'
+    },
     tagAddAction: '新增標籤',
     documentCount: '{count} 個文件',
     filters: '篩選',
@@ -1417,7 +1456,16 @@ export default {
       renamePlaceholder: '輸入資料夾名稱',
       renameSuccess: '資料夾已重新命名',
       renameFailed: '資料夾重新命名失敗',
-      renameInvalid: '不能把資料夾移動到它自己的子目錄下'
+      renameInvalid: '不能把資料夾移動到它自己的子目錄下',
+      delete: '刪除資料夾',
+      deleteConfirmTitle: '確認刪除整個資料夾',
+      deleteConfirmBody: '確認刪除資料夾「{name}」及其所有子資料夾內的 {count} 個文件嗎？該操作會清理相關分塊、向量與檔案，且無法復原。',
+      deleteContributorHint: '目前角色為貢獻者：僅當該資料夾及子資料夾內全部文件皆由您本人上傳時才可刪除。',
+      deleteConfirmAction: '確認刪除',
+      deleteSubmitted: '已提交刪除資料夾「{name}」（共 {count} 個文件）',
+      deleteSuccess: '已刪除資料夾「{name}」（共 {count} 個文件）',
+      deletePending: '資料夾「{name}」仍在背景清理中，請稍後重新整理查看',
+      deleteFailed: '刪除資料夾失敗'
     },
     moveToFolder: {
       action: '移動到目錄',
@@ -1461,6 +1509,7 @@ export default {
     tagDeleteAction: '刪除',
     tagEmptyResult: '未找到比對的標籤',
     tagLabel: '標籤',
+    tagSourceAiTooltip: 'AI 自動標記',
     tagPlaceholder: '請選擇標籤',
     noTags: '暫無標籤',
     videosFilteredNoVLM: '已跳過 {count} 個影片檔案（暫不支援影片上傳）',
@@ -1656,7 +1705,12 @@ export default {
     stalledHint: '已 {minutes} 分鐘沒有進展，可能已卡住。可打開 Trace 查看停在哪一步，或停止解析後重建知識。',
     statusQueued: '排隊中',
     queuedHint: '已 {minutes} 分鐘沒有進展，但仍有任務在佇列中等待處理，通常是任務積壓，稍後會自動繼續。',
+    statusPendingIndex: '待索引',
+    pendingIndexHint: '檔案已儲存，可立即瀏覽、依檔名搜尋、預覽與下載；全文與語意索引已排隊等待處理。',
     statusFailed: '失敗',
+    statusFailedIndex: '索引失敗',
+    failedIndexHint: '背景索引失敗，但不影響文件瀏覽、檔名搜尋、預覽與下載；可點擊重新索引。',
+    reindexNow: '重新索引',
     statusCancelled: '已取消',
     statusDraft: '草稿',
     noDescription: '暫無描述',
@@ -1666,6 +1720,7 @@ export default {
     dragFileNotText: '請拖曳檔案而不是文字或連結',
     searchPlaceholder: '搜尋知識庫...',
     docSearchPlaceholder: '搜尋檔案名稱...',
+    inSpaceBodyHitsTitle: '正文命中片段',
     fileTypeFilter: '檔案類型',
     allFileTypes: '全部類型',
     allTags: '全部標籤',
@@ -1861,6 +1916,45 @@ export default {
         }
       },
       description: '先觀察圖片特徵並進行圖片描述，再根據圖片特徵決定是否呼叫 OCR 對圖片進行辨識，以節省模型呼叫次數並提升解析速度。當辨識到圖片為可校正的文件或標籤頁照片時，會在辨識前自動擺正並裁切頁面，以提升 OCR 準確率；若校正失敗則直接使用原圖。'
+    }
+  },
+  space: {
+    createAction: '新建空間',
+    typeLabel: '空間類型',
+    typeDescription: '權限嚴格在空間與角色層生效，資料夾僅用於分類整理，不覆蓋空間讀取權限。',
+    tier: {
+      publicPlaza: '公共廣場',
+      departmentProject: '部門 / 專案空間',
+      personalVault: '個人私密庫'
+    },
+    role: {
+      space_admin: '空間管理員',
+      editor: '編輯者',
+      contributor: '貢獻者',
+      viewer: '檢視者'
+    },
+    members: {
+      navLabel: '成員與角色',
+      title: '空間成員與角色',
+      description: '為此空間成員指派空間管理員、編輯者、貢獻者或檢視者角色。',
+      personalVaultNotice: '個人私密庫僅對擁有者本人可見，無法新增其他成員。',
+      identifierPlaceholder: '輸入成員電子郵件或成員 ID',
+      addButton: '指派角色',
+      empty: '此空間尚未指派成員',
+      loadFailed: '載入空間成員失敗',
+      addSuccess: '成員角色已指派',
+      addFailed: '指派成員角色失敗',
+      roleUpdated: '成員角色已更新',
+      roleUpdateFailed: '更新成員角色失敗',
+      removeConfirm: '確定將 {name} 移出此空間嗎？',
+      removeSuccess: '已將成員移出空間',
+      removeFailed: '移除成員失敗'
+    },
+    externalApi: {
+      title: '允許外部 API 檢索',
+      description: '開啟後，擁有此空間讀取權限的成員可透過個人 API Key 經由外部 REST 或 MCP 工具唯讀檢索此空間內容（預設關閉）。',
+      personalVaultDisabledDesc: '個人私密庫始終嚴格私有，永久禁止透過外部 API 或 MCP 存取。',
+      adminOnlyHint: '僅空間管理員可修改此空間的外部 API 檢索開關。'
     }
   }
 }

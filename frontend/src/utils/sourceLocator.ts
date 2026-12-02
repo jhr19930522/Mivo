@@ -21,6 +21,8 @@ export type SourceLocator = {
   row_end?: number
   start?: number
   end?: number
+  line_start?: number
+  line_end?: number
   start_ms?: number
   end_ms?: number
   section?: number

@@ -11,6 +11,7 @@ import enUS from '../../../i18n/locales/en-US'
 import * as files from '../../../utils/files.ts'
 import * as referenceSources from '../../../utils/referenceSources.ts'
 import * as processingStall from '../../../utils/knowledgeProcessingStall.ts'
+import * as documentIndexStatus from '../documentIndexStatus.ts'
 
 /**
  * The document list and card grid are rendered for real here: the SFC is
@@ -34,6 +35,18 @@ function hostElement(tag: unknown): HostNode {
 }
 
 const noopComponent = vue.defineComponent({ name: 'Stub', setup: () => () => null })
+const recycleScrollerStub = vue.defineComponent({
+  name: 'RecycleScroller',
+  props: { items: { type: Array, default: () => [] } },
+  setup(props, { slots }) {
+    return () =>
+      vue.h(
+        'div',
+        { class: 'vue-recycle-scroller' },
+        (props.items as any[]).map((item, index) => slots.default?.({ item, index, active: true })),
+      )
+  },
+})
 
 function evaluateModule(source: string, dependencies: Record<string, unknown>): any {
   const exports: any = {}
@@ -72,9 +85,11 @@ function loadView(file: URL, extraDependencies: Record<string, unknown> = {}): a
   const module = evaluateModule(script, {
     vue,
     'vue-i18n': vueI18n,
+    'vue-virtual-scroller': { RecycleScroller: recycleScrollerStub },
     '@/utils/files': files,
     '@/utils/referenceSources': referenceSources,
     '@/utils/knowledgeProcessingStall': processingStall,
+    '../documentIndexStatus': documentIndexStatus,
     './KnowledgeTagPopover.vue': noopComponent,
     './DocumentFileIcon.vue': noopComponent,
     './DocumentActionMenu.vue': noopComponent,
@@ -318,5 +333,36 @@ test('an absent folder list renders no folder rows and does not crash', () => {
     assert.equal(cardElements.length, 2)
   } finally {
     cards.unmount()
+  }
+})
+
+test('folder tiles expose delete button only when canDeleteFolder is true and emit delete-folder without opening', () => {
+  const hiddenList = mountList({ canDeleteFolder: false })
+  try {
+    const delButtons = allElements(hiddenList.root).filter((el) => classesOf(el).includes('doc-folder-tile__delete'))
+    assert.equal(delButtons.length, 0)
+  } finally {
+    hiddenList.unmount()
+  }
+
+  for (const mountFn of [mountList, mountCards]) {
+    const opened: string[] = []
+    const deleted: any[] = []
+    const view = mountFn({
+      canDeleteFolder: true,
+      onOpenFolder: (path: string) => opened.push(path),
+      onDeleteFolder: (entry: any) => deleted.push(entry),
+    })
+    try {
+      const delButtons = allElements(view.root).filter((el) => classesOf(el).includes('doc-folder-tile__delete'))
+      assert.equal(delButtons.length, 1)
+      let stopped = false
+      delButtons[0].props.onClick({ stopPropagation() { stopped = true } })
+      assert.equal(stopped, true)
+      assert.equal(opened.length, 0)
+      assert.deepEqual(deleted.map((d) => d.path), [folder.path])
+    } finally {
+      view.unmount()
+    }
   }
 })

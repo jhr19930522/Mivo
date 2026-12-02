@@ -19,13 +19,20 @@ export function useRoleLabel() {
   const { t } = useI18n()
   const formatRole = (role: string | null | undefined): string => {
     if (!role) return ''
+    if (role === 'space_admin' || role === 'editor') {
+      const spaceKey = `space.role.${role}`
+      const spaceLabel = t(spaceKey)
+      if (spaceLabel !== spaceKey) return spaceLabel
+    }
     const key = `tenantMember.role.${role}`
     const label = t(key)
     return label === key ? role : label
   }
   const ROLE_ICONS: Record<string, string> = {
+    space_admin: 'secured',
     owner: 'secured',
     admin: 'user-circle',
+    editor: 'edit-1',
     contributor: 'edit',
     viewer: 'browse',
   }

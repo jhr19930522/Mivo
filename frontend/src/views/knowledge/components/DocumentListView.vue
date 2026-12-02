@@ -1,22 +1,26 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
+import { RecycleScroller } from 'vue-virtual-scroller';
 import { formatFileSize } from '@/utils/files';
 import KnowledgeTagPopover from './KnowledgeTagPopover.vue';
 import DocumentFileIcon from './DocumentFileIcon.vue';
 import DocumentActionMenu from './DocumentActionMenu.vue';
 import FolderPickerMenu, { type FolderOption } from './FolderPickerMenu.vue';
 import { shownStall } from '@/utils/knowledgeProcessingStall';
+import { canOneClickReindex, isFailedIndexStatus, isIndexingInFlight } from '../documentIndexStatus';
 import type { FolderEntry } from '../folderTree';
 
 interface Tag {
   id: string;
   name: string;
   color?: string;
+  source?: 'manual' | 'ai';
 }
 
 interface KnowledgeItem {
   id: string;
+  creator_id?: string;
   file_name: string;
   original_file_name?: string;
   folder_path?: string;
@@ -26,6 +30,7 @@ interface KnowledgeItem {
   tags?: Tag[];
   parse_status?: string;
   summary_status?: string;
+  error_message?: string;
   updated_at?: string;
   source?: string;
   description?: string;
@@ -39,11 +44,17 @@ const props = defineProps<{
   items: KnowledgeItem[];
   kbId: string;
   selectedIds: Set<string>;
+  /** Currently open Document in the docked right reading drawer. */
+  activeDocumentId?: string;
   canEdit: boolean;
+  canDeleteFolder?: boolean;
   canDownload: boolean;
   canMutateKnowledge: boolean;
+  canMutateDocument?: (item: KnowledgeItem) => boolean;
   traceVisibleIds: Record<string, boolean>;
   loading?: boolean;
+  /** Optional optimistic tag save handler delegated from parent workbench. */
+  saveTags?: (knowledgeId: string, tagIds: string[], tags: Tag[]) => Promise<void> | void;
   /** Every folder of the knowledge base, for the "move to folder" picker. */
   folderOptions?: FolderOption[];
   /**
@@ -71,10 +82,11 @@ const emit = defineEmits<{
   (e: 'open', item: KnowledgeItem): void;
   (e: 'toggle-row', id: string, checked: boolean, shiftKey: boolean): void;
   (e: 'toggle-all', checked: boolean): void;
-  (e: 'action', action: 'download' | 'edit' | 'reparse' | 'cancel-parse' | 'move' | 'move-folder' | 'delete' | 'view-trace' | 'batch-manage', item: KnowledgeItem): void;
+  (e: 'action', action: 'download' | 'edit' | 'reparse' | 'reindex-now' | 'cancel-parse' | 'move' | 'move-folder' | 'delete' | 'view-trace' | 'batch-manage', item: KnowledgeItem): void;
   (e: 'probe-trace', item: KnowledgeItem): void;
   (e: 'tags-changed', payload?: { deletedTagId?: string }): void;
   (e: 'open-folder', path: string): void;
+  (e: 'delete-folder', folder: FolderEntry): void;
   (e: 'move-to-folder', item: KnowledgeItem, folderPath: string): void;
   // Move sub-flow emits
   (e: 'move-select-target', kb: any): void;
@@ -87,7 +99,11 @@ const emit = defineEmits<{
 const { t } = useI18n();
 const tagEditorId = ref<string | null>(null);
 const subFolderRows = computed(() => props.subFolders || []);
+const virtualRowHeight = computed(() => (props.showFolderPath ? 92 : 70));
 const openFolder = (folder: FolderEntry) => emit('open-folder', folder.path);
+const canMutateRow = (item: KnowledgeItem): boolean =>
+  props.canMutateDocument ? props.canMutateDocument(item) : props.canMutateKnowledge;
+const showActionsColumn = computed(() => props.canEdit || props.canDownload || Boolean(props.canMutateDocument));
 
 const formatTime = (time?: string) => {
   if (!time) return '--';
@@ -150,6 +166,14 @@ const computeStatus = (item: KnowledgeItem): StatusInfo => {
       hint: t('knowledgeBase.stalledHint', { minutes: item.stalled_minutes }),
     };
   }
+  if (item.parse_status === 'pending_index') {
+    return {
+      label: t('knowledgeBase.statusPendingIndex'),
+      theme: 'default',
+      icon: 'time',
+      hint: t('knowledgeBase.pendingIndexHint'),
+    };
+  }
   if (item.parse_status === 'pending' || item.parse_status === 'processing') {
     return { label: t('knowledgeBase.statusProcessing'), theme: 'primary', icon: 'loading', spin: true };
   }
@@ -165,8 +189,13 @@ const computeStatus = (item: KnowledgeItem): StatusInfo => {
     }
     return { label: t('knowledgeBase.statusFinalizing'), theme: 'primary', icon: 'loading', spin: true };
   }
-  if (item.parse_status === 'failed') {
-    return { label: t('knowledgeBase.statusFailed'), theme: 'danger', icon: 'close-circle' };
+  if (isFailedIndexStatus(item.parse_status)) {
+    return {
+      label: t('knowledgeBase.statusFailedIndex'),
+      theme: 'danger',
+      icon: 'close-circle',
+      hint: item.error_message || t('knowledgeBase.failedIndexHint'),
+    };
   }
   if (item.parse_status === 'cancelled') {
     return { label: t('knowledgeBase.statusCancelled'), theme: 'default', icon: 'stop-circle' };
@@ -257,7 +286,7 @@ const onFolderPicked = (item: KnowledgeItem, path: string) => {
   emit('move-to-folder', item, path);
 };
 
-const handleAction = (action: 'download' | 'edit' | 'reparse' | 'cancel-parse' | 'move' | 'move-folder' | 'delete' | 'view-trace' | 'batch-manage', item: KnowledgeItem) => {
+const handleAction = (action: 'download' | 'edit' | 'reparse' | 'reindex-now' | 'cancel-parse' | 'move' | 'move-folder' | 'delete' | 'view-trace' | 'batch-manage', item: KnowledgeItem) => {
   // The folder picker opens inside this same popup, so keep the menu open.
   if (action === 'move-folder') {
     folderPickerItemId.value = item.id;
@@ -281,14 +310,17 @@ const handleAction = (action: 'download' | 'edit' | 'reparse' | 'cancel-parse' |
         <span class="doc-section-count">{{ subFolderRows.length }}</span>
       </h3>
       <nav class="doc-folder-strip" :aria-label="t('knowledgeBase.folderTree.folderSection')">
-        <button
+        <div
           v-for="folder in subFolderRows"
           :key="`folder:${folder.path}`"
-          type="button"
+          role="button"
+          tabindex="0"
           class="doc-folder-tile"
           :data-folder-path="folder.path"
           :title="folder.path"
           @click="openFolder(folder)"
+          @keydown.enter.self="openFolder(folder)"
+          @keydown.space.self.prevent="openFolder(folder)"
         >
           <t-icon name="folder" class="doc-folder-tile__icon" size="20px" />
           <span class="doc-folder-tile__name">{{ folder.name }}</span>
@@ -296,7 +328,17 @@ const handleAction = (action: 'download' | 'edit' | 'reparse' | 'cancel-parse' |
             :title="t('knowledgeBase.folderTree.countHint', { direct: folder.document_count, total: folder.total_count })">
             {{ t('knowledgeBase.folderTree.folderCardCount', { count: folder.total_count }) }}
           </span>
-        </button>
+          <button
+            v-if="canDeleteFolder"
+            type="button"
+            class="doc-folder-tile__delete"
+            :title="t('knowledgeBase.folderTree.delete')"
+            :aria-label="t('knowledgeBase.folderTree.delete')"
+            @click.stop="emit('delete-folder', folder)"
+          >
+            <t-icon name="delete" size="14px" />
+          </button>
+        </div>
       </nav>
     </section>
 
@@ -314,12 +356,25 @@ const handleAction = (action: 'download' | 'edit' | 'reparse' | 'cancel-parse' |
       <div class="cell cell-name" role="columnheader">{{ t('knowledgeBase.columnName') }}</div>
       <div class="cell cell-tags" role="columnheader">{{ t('knowledgeBase.columnTag') }}</div>
       <div class="cell cell-status" role="columnheader">{{ t('knowledgeBase.columnStatus') }}</div>
-      <div class="cell cell-actions" role="columnheader" v-if="canEdit"></div>
+      <div class="cell cell-actions" role="columnheader" v-if="showActionsColumn"></div>
     </div>
 
     <div class="doc-list-body" role="rowgroup">
-      <div v-for="item in items" :key="item.id" class="doc-list-row"
-        :class="{ selected: selectedIds.has(item.id), 'menu-open': moreOpen === item.id }" :data-select-id="item.id"
+      <RecycleScroller
+        class="doc-list-scroller"
+        :items="items"
+        :item-size="virtualRowHeight"
+        key-field="id"
+        :buffer="360"
+        page-mode
+        v-slot="{ item }"
+      >
+      <div class="doc-list-row"
+        :class="{
+          selected: selectedIds.has(item.id),
+          'is-reading': activeDocumentId === item.id,
+          'menu-open': moreOpen === item.id,
+        }" :data-select-id="item.id"
         role="row" @click="emit('open', item)">
         <div class="cell cell-check" role="cell" @click.stop>
           <t-checkbox v-if="canEdit || canDownload" class="doc-list-check" size="small" :checked="selectedIds.has(item.id)" :title="item.file_name"
@@ -352,18 +407,25 @@ const handleAction = (action: 'download' | 'edit' | 'reparse' | 'cancel-parse' |
         </div>
 
         <div class="cell cell-tags" role="cell">
-          <KnowledgeTagPopover :kb-id="kbId" :knowledge-id="item.id" :tags="item.tags || []" :disabled="!canEdit"
+          <KnowledgeTagPopover :kb-id="kbId" :knowledge-id="item.id" :tags="item.tags || []" :disabled="!canMutateRow(item)"
             :visible="tagEditorId === item.id"
+            :save-tags="saveTags"
             @update:visible="(visible: boolean) => { if (visible) tagEditorId = item.id; else if (tagEditorId === item.id) tagEditorId = null }"
             @changed="emit('tags-changed', $event)">
             <div class="row-tag-trigger">
               <div v-if="item.tags?.length" class="row-tags">
                 <button v-for="tag in item.tags.slice(0, 5)" :key="tag.id" type="button" class="row-tag"
-                  :disabled="!canEdit" :title="tag.name">{{ tag.name }}</button>
+                  :class="{ 'row-tag--ai': tag.source === 'ai' }"
+                  :disabled="!canMutateRow(item)"
+                  :title="tag.source === 'ai' ? `${tag.name} (${t('knowledgeBase.tagSourceAiTooltip')})` : tag.name">
+                  <span v-if="tag.color" class="row-tag__dot" :style="{ backgroundColor: tag.color }" aria-hidden="true" />
+                  <span class="row-tag__name">{{ tag.name }}</span>
+                  <span v-if="tag.source === 'ai'" class="row-tag__ai-badge">AI</span>
+                </button>
                 <button v-if="item.tags.length > 5" type="button" class="row-tag row-tag--overflow"
-                  :disabled="!canEdit" :title="item.tags.slice(5).map(tag => tag.name).join(', ')">+{{ item.tags.length - 5 }}</button>
+                  :disabled="!canMutateRow(item)" :title="item.tags.slice(5).map(tag => tag.name).join(', ')">+{{ item.tags.length - 5 }}</button>
               </div>
-              <button v-else-if="canEdit" type="button" class="row-tag-add">
+              <button v-else-if="canMutateRow(item)" type="button" class="row-tag-add">
                 <t-icon name="add" size="12px" />
                 {{ t('knowledgeBase.tagAddAction') }}
               </button>
@@ -372,22 +434,34 @@ const handleAction = (action: 'download' | 'edit' | 'reparse' | 'cancel-parse' |
         </div>
 
         <div class="cell cell-status" role="cell">
-          <template v-if="statusByRow.get(item.id) as StatusInfo | undefined">
-            <t-tag v-if="statusByRow.get(item.id)!.label !== '--'" size="small" :theme="statusByRow.get(item.id)!.theme"
-              variant="light" class="row-status-tag" :class="`status-${statusByRow.get(item.id)!.theme}`"
-              :title="statusByRow.get(item.id)!.hint">
-              <template v-if="statusByRow.get(item.id)!.icon" #icon>
-                <t-icon :name="statusByRow.get(item.id)!.icon!"
-                  :class="{ 'icon-spin': statusByRow.get(item.id)!.spin }" />
-              </template>
-              {{ statusByRow.get(item.id)!.label }}
-            </t-tag>
-            <span v-else class="row-muted">--</span>
-          </template>
+          <div class="row-status-wrap">
+            <template v-if="statusByRow.get(item.id) as StatusInfo | undefined">
+              <t-tag v-if="statusByRow.get(item.id)!.label !== '--'" size="small" :theme="statusByRow.get(item.id)!.theme"
+                variant="light" class="row-status-tag" :class="`status-${statusByRow.get(item.id)!.theme}`"
+                :title="statusByRow.get(item.id)!.hint">
+                <template v-if="statusByRow.get(item.id)!.icon" #icon>
+                  <t-icon :name="statusByRow.get(item.id)!.icon!"
+                    :class="{ 'icon-spin': statusByRow.get(item.id)!.spin }" />
+                </template>
+                {{ statusByRow.get(item.id)!.label }}
+              </t-tag>
+              <span v-else class="row-muted">--</span>
+            </template>
+            <button
+              v-if="canOneClickReindex(item, canMutateRow(item))"
+              type="button"
+              class="row-reindex-btn"
+              :title="t('knowledgeBase.reindexNow')"
+              @click.stop="handleAction('reindex-now', item)"
+            >
+              <t-icon name="refresh" size="12px" />
+              <span>{{ t('knowledgeBase.reindexNow') }}</span>
+            </button>
+          </div>
         </div>
 
-        <div class="cell cell-actions" role="cell" v-if="canEdit" @click.stop>
-          <t-popup :visible="moreOpen === item.id" placement="bottom-right" trigger="click" destroy-on-close overlay-class-name="card-more"
+        <div class="cell cell-actions" role="cell" v-if="showActionsColumn" @click.stop>
+          <t-popup v-if="canDownload || canMutateRow(item)" :visible="moreOpen === item.id" placement="bottom-right" trigger="click" destroy-on-close overlay-class-name="card-more"
             :on-visible-change="(v: boolean) => onMoreVisible(item.id, v)">
             <button class="row-more-btn" :class="{ active: moreOpen === item.id }" type="button"
               :aria-label="`${item.file_name} · ${t('knowledgeBase.columnActions')}`" :aria-expanded="moreOpen === item.id">
@@ -407,15 +481,15 @@ const handleAction = (action: 'download' | 'edit' | 'reparse' | 'cancel-parse' |
 
               <!-- Normal menu -->
               <div v-else-if="moveMenuMode === 'normal'" class="card-menu">
-                <button type="button" class="card-menu-item row-tag-menu-action" @click.stop="moreOpen = null; tagEditorId = item.id">
+                <button v-if="canMutateRow(item)" type="button" class="card-menu-item row-tag-menu-action" @click.stop="moreOpen = null; tagEditorId = item.id">
                   <t-icon name="discount" class="icon" />
                   <span>{{ t('knowledgeBase.tagEditDialogHeading') }}</span>
                 </button>
                 <DocumentActionMenu
                   :item="item"
                   :can-download="canDownload"
-                  :can-mutate-knowledge="canMutateKnowledge"
-                  :trace-visible="!!traceVisibleIds[item.id] || (item.parse_status === 'pending' || item.parse_status === 'processing' || item.parse_status === 'finalizing')"
+                  :can-mutate-knowledge="canMutateRow(item)"
+                  :trace-visible="!!traceVisibleIds[item.id] || isIndexingInFlight(item.parse_status)"
                   @download="handleAction('download', item)"
                   @edit="handleAction('edit', item)"
                   @view-trace="handleAction('view-trace', item)"
@@ -490,6 +564,7 @@ const handleAction = (action: 'download' | 'edit' | 'reparse' | 'cancel-parse' |
           </t-popup>
         </div>
       </div>
+      </RecycleScroller>
     </div>
     </section>
   </div>
@@ -558,8 +633,15 @@ const handleAction = (action: 'download' | 'edit' | 'reparse' | 'cancel-parse' |
 .doc-list-body {
   display: flex;
   flex-direction: column;
-  gap: 2px;
   padding: 6px 0 72px;
+}
+
+.doc-list-scroller {
+  width: 100%;
+}
+
+.doc-list-row.is-reading:not(.selected) {
+  background: var(--app-selection-bg);
 }
 
 .doc-section + .doc-section {
@@ -643,6 +725,34 @@ const handleAction = (action: 'download' | 'edit' | 'reparse' | 'cancel-parse' |
   font-size: var(--app-text-xs);
   line-height: 16px;
   font-variant-numeric: tabular-nums;
+}
+
+.doc-folder-tile__delete {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  margin-left: 2px;
+  border: 0;
+  border-radius: var(--app-radius-sm);
+  background: transparent;
+  color: var(--td-text-color-secondary);
+  cursor: pointer;
+  opacity: 0;
+  flex-shrink: 0;
+  transition: opacity var(--app-motion-fast) ease, color var(--app-motion-fast) ease, background-color var(--app-motion-fast) ease;
+
+  &:hover {
+    color: var(--td-error-color);
+    background: var(--td-error-color-1);
+  }
+}
+
+.doc-folder-tile:hover .doc-folder-tile__delete,
+.doc-folder-tile:focus-within .doc-folder-tile__delete {
+  opacity: 1;
 }
 
 .doc-list-row {
@@ -811,6 +921,32 @@ const handleAction = (action: 'download' | 'edit' | 'reparse' | 'cancel-parse' |
   color: var(--td-text-color-disabled);
 }
 
+.row-status-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.row-reindex-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 1px 6px;
+  border: 1px solid var(--td-error-color-3, rgba(213, 73, 65, 0.35));
+  border-radius: 4px;
+  background: transparent;
+  color: var(--td-error-color);
+  font-size: var(--app-text-xs);
+  line-height: 16px;
+  cursor: pointer;
+  white-space: nowrap;
+
+  &:hover {
+    background: var(--td-error-color-1, rgba(213, 73, 65, 0.08));
+  }
+}
+
 .row-status-tag {
   background: transparent;
   border: 0;
@@ -827,6 +963,9 @@ const handleAction = (action: 'download' | 'edit' | 'reparse' | 'cancel-parse' |
 .row-tags { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; min-width: 0; max-width: 100%; }
 .row-tag {
   flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
   max-width: min(180px, 100%);
   box-sizing: border-box;
   padding: 2px 7px;
@@ -844,6 +983,29 @@ const handleAction = (action: 'download' | 'edit' | 'reparse' | 'cancel-parse' |
   &:disabled { cursor: default; }
   &:not(:disabled):hover { color: var(--td-text-color-primary); background: var(--td-bg-color-container-hover); }
   &--overflow { background: transparent; color: var(--td-text-color-placeholder); }
+}
+.row-tag__dot {
+  flex: 0 0 auto;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+}
+.row-tag__name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.row-tag__ai-badge {
+  flex: 0 0 auto;
+  padding: 0 4px;
+  border-radius: 3px;
+  background: var(--app-selection-bg);
+  color: var(--td-brand-color);
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 14px;
+  letter-spacing: 0.02em;
 }
 .row-tag-add {
   display: inline-flex;

@@ -418,6 +418,7 @@ func (s *knowledgeBaseService) buildSearchResult(chunk *types.Chunk,
 		MatchedContent:          matchedContent,
 		KnowledgeBaseID:         knowledge.KnowledgeBaseID,
 		SourceLocators:          chunk.SourceLocators,
+		Anchor:                  types.BuildSearchHitAnchor(chunk.SourceLocators, matchedContent, chunk.Content),
 	}
 }
 

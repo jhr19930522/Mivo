@@ -1364,5 +1364,67 @@ export default {
     removeFailed: '認証情報の削除に失敗しました',
     confirmRemovePrompt: 'この認証情報を削除してもよろしいですか？この操作は取り消せません。',
     confirmRemove: '削除'
+  },
+  memberApiKeys: {
+    navLabel: '個人 API キー',
+    title: 'マイ API キー',
+    description: '外部 REST 検索や MCP エージェント向けの読み取り専用個人 API キーを発行します。アクセス範囲は閲覧可能かつ外部 API 公開が有効なスペースにリアルタイムで限定され、パーソナル保管庫は常に除外されます。',
+    create: 'API キーを作成',
+    loading: 'API キーを読み込み中…',
+    loadFailed: 'API キーの読み込みに失敗しました',
+    empty: '作成済みの個人 API キーはまだありません',
+    name: '名前',
+    namePlaceholder: '例：Antigravity エージェント、Codex CLI',
+    nameRequired: 'API キーの名前を入力してください',
+    prefix: 'キー接頭辞',
+    status: 'ステータス',
+    statusLabels: {
+      active: '有効',
+      expired: '期限切れ',
+      revoked: '失効済み'
+    },
+    lastUsed: '最終利用日時',
+    neverUsed: '未使用',
+    expiresAt: '有効期限',
+    expiration: '有効期限',
+    neverExpires: '無期限',
+    expiryOptions: {
+      never: '無期限',
+      days30: '30 日',
+      days90: '90 日',
+      days365: '1 年'
+    },
+    createdAt: '作成日時',
+    actions: '操作',
+    revoke: '失効',
+    revokeConfirm: '「{name}」を失効しますか？このキーを使用する外部ツールは直ちにアクセスできなくなります。',
+    revokeSuccess: 'API キーを失効しました',
+    revokeFailed: 'API キーの失効に失敗しました',
+    createSuccess: 'API キーを作成しました',
+    createFailed: 'API キーの作成に失敗しました',
+    tokenCreatedTitle: 'API キーを作成しました — 今すぐコピーしてください',
+    tokenShownOnceWarning: 'セキュリティ保護のため、完全なキーはここで一度だけ表示されます。閉じる前に安全な場所へ保存してください。',
+    copySuccess: 'API キーをクリップボードにコピーしました',
+    copyFailed: 'API キーのコピーに失敗しました',
+    scopeHint: 'キーは最新のスペース閲覧権限を継承し、外部 API 公開が有効なスペースのみに適用され、パーソナル保管庫は恒久的に除外されます。',
+    mcpConfig: {
+      title: '外部 AI エージェント連携（内蔵 MCP サーバー）',
+      description: '以下の JSON 設定をエージェントクライアントに貼り付けるだけで、Streamable HTTP / SSE 経由で外部 API 公開が有効な閲覧可能スペースを読み取り専用で検索できます。',
+      endpointUrlLabel: 'MCP エンドポイント URL',
+      endpointCopied: 'MCP エンドポイント URL をコピーしました',
+      endpointCopyFailed: 'MCP エンドポイント URL のコピーに失敗しました',
+      toolsLabel: '公開中の読み取り専用ツール',
+      tokenAutoFilled: '作成したばかりの API キーが下の設定に自動入力されています。上の通知を閉じるとプレースホルダーに戻ります。',
+      placeholderHint: '設定内の <your-api-key> を上で作成した個人 API キーに置き換えてください。',
+      copySnippet: 'JSON 設定をコピー',
+      copySuccess: 'MCP 設定をクリップボードにコピーしました',
+      copyFailed: 'MCP 設定のコピーに失敗しました',
+      agents: {
+        antigravityDesc: 'Antigravity の MCP 設定ファイルの mcpServers に追加してください。',
+        codexDesc: 'Codex CLI 設定ファイルの mcpServers に追加してください。',
+        workbuddyDesc: 'WorkBuddy の MCP 設定ファイルの mcpServers に追加してください。',
+        deepseekHarnessDesc: 'DeepSeek Harness の MCP 設定ファイルの mcpServers に追加してください。'
+      }
+    }
   }
 }

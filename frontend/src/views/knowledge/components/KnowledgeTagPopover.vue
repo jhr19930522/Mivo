@@ -9,7 +9,7 @@
       <template #content>
         <section v-if="visible" class="tag-popover-panel" :aria-label="$t('knowledgeBase.tagEditDialogHeading')">
           <KnowledgeTagPicker :kb-id="kbId" :selected-ids="selectedIds" @update:selected-ids="selectedIds = $event"
-            @busy-change="busy = $event" @changed="emit('changed', $event)" />
+            @busy-change="busy = $event" @changed="emit('changed', $event)" @tags-loaded="mergeKnownTags" />
           <footer class="tag-popover-footer">
             <span>{{ $t('knowledgeBase.tagSelectedCount', { count: selectedIds.length }) }}</span>
             <t-button size="small" variant="text" theme="default" :disabled="busy || saving" @click="changeVisible(false)">{{ $t('common.cancel') }}</t-button>
@@ -27,12 +27,14 @@ import { useI18n } from 'vue-i18n';
 import { MessagePlugin } from 'tdesign-vue-next';
 import { updateKnowledgeTagBatch } from '@/api/knowledge-base';
 import KnowledgeTagPicker from './KnowledgeTagPicker.vue';
+type TagSummary = { id: string; name?: string; color?: string; source?: 'manual' | 'ai' };
 const props = defineProps<{
   kbId: string;
   knowledgeId: string;
-  tags: { id: string }[];
+  tags: TagSummary[];
   visible: boolean;
   disabled?: boolean;
+  saveTags?: (knowledgeId: string, tagIds: string[], tags: Array<{ id: string; name: string; color?: string; source?: 'manual' | 'ai' }>) => Promise<void> | void;
 }>();
 const emit = defineEmits<{
   'update:visible': [visible: boolean];
@@ -40,10 +42,27 @@ const emit = defineEmits<{
 }>();
 const { t } = useI18n();
 const selectedIds = ref<string[]>([]);
+const knownTagNames = ref<Record<string, { name: string; color?: string; source?: 'manual' | 'ai' }>>({});
 const busy = ref(false);
 const saving = ref(false);
+const mergeKnownTags = (items: Array<{ id: string; name?: string; color?: string; source?: 'manual' | 'ai' }>) => {
+  const next = { ...knownTagNames.value };
+  for (const tag of items) {
+    if (tag?.id && tag.name) {
+      next[tag.id] = {
+        name: tag.name,
+        color: tag.color,
+        source: tag.source ?? next[tag.id]?.source,
+      };
+    }
+  }
+  knownTagNames.value = next;
+};
 watch(() => props.visible, open => {
-  if (open) selectedIds.value = props.tags.map(tag => tag.id);
+  if (open) {
+    mergeKnownTags(props.tags);
+    selectedIds.value = props.tags.map(tag => tag.id);
+  }
 }, { immediate: true });
 function changeVisible(visible: boolean) {
   if (busy.value || saving.value || (visible && props.disabled)) return;
@@ -51,6 +70,23 @@ function changeVisible(visible: boolean) {
 }
 async function save() {
   if (busy.value || saving.value) return;
+  if (props.saveTags) {
+    const nextIds = [...selectedIds.value];
+    const resolvedTags = nextIds.map((id) => {
+      const existing = props.tags.find((tag) => tag.id === id);
+      const known = knownTagNames.value[id];
+      const source = existing?.source ?? known?.source;
+      return {
+        id,
+        name: existing?.name || known?.name || id,
+        color: existing?.color || known?.color,
+        ...(source ? { source } : {}),
+      };
+    });
+    emit('update:visible', false);
+    await props.saveTags(props.knowledgeId, nextIds, resolvedTags);
+    return;
+  }
   saving.value = true;
   try {
     await updateKnowledgeTagBatch({ updates: { [props.knowledgeId]: [...selectedIds.value] } });

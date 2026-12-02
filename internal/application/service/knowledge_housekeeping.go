@@ -27,6 +27,7 @@ import (
 	"time"
 
 	apprepo "github.com/Tencent/WeKnora/internal/application/repository"
+	"github.com/Tencent/WeKnora/internal/application/service/indexscheduler"
 	"github.com/Tencent/WeKnora/internal/config"
 	werrors "github.com/Tencent/WeKnora/internal/errors"
 	"github.com/Tencent/WeKnora/internal/logger"
@@ -81,7 +82,7 @@ var openSpanStatuses = []string{types.SpanStatusPending, types.SpanStatusRunning
 // last state the row will ever carry — its open spans are orphans whether
 // the delete finished or stranded (Tencent/WeKnora#5277).
 var terminalParseStatuses = []string{
-	types.ParseStatusCompleted, types.ParseStatusFailed,
+	types.ParseStatusCompleted, types.ParseStatusFailed, types.ParseStatusFailedIndex,
 	types.ParseStatusCancelled, types.ParseStatusDeleting,
 }
 
@@ -161,6 +162,11 @@ func (h *HousekeepingService) StopWithin(timeout time.Duration) {
 	h.started = false
 }
 
+// RunSweep executes one synchronous housekeeping cycle.
+func (h *HousekeepingService) RunSweep(ctx context.Context) {
+	h.runSweep(ctx)
+}
+
 // runSweep is exported on the type for testability — tests can drive a
 // single sweep without waiting for the cron tick.
 func (h *HousekeepingService) runSweep(ctx context.Context) {
@@ -196,10 +202,17 @@ func (h *HousekeepingService) runSweep(ctx context.Context) {
 	var candidates []types.Knowledge
 	if err := h.db.WithContext(ctx).
 		Where("parse_status IN ? AND updated_at < ?",
-			[]string{types.ParseStatusPending, types.ParseStatusProcessing, types.ParseStatusFinalizing}, cutoff).
+			[]string{types.ParseStatusPending, types.ParseStatusPendingIndex, types.ParseStatusProcessing, types.ParseStatusFinalizing}, cutoff).
 		Find(&candidates).Error; err != nil {
 		logger.Warnf(ctx, "[Housekeeping] knowledge candidate query failed: %v", err)
 		return
+	}
+
+	// Exclude pending / pending_index Documents in cron-scheduled Spaces from
+	// Sweep A stall-kill: they are intentionally awaiting their Space's Cron window.
+	candidates, cronSkipped := indexscheduler.FilterOutCronScheduledPending(ctx, h.db, candidates)
+	if cronSkipped > 0 {
+		logger.Infof(ctx, "[Housekeeping] %d candidate(s) skipped — waiting for Space Cron indexing window", cronSkipped)
 	}
 
 	// Queue gate: a row can have a stale span heartbeat yet still
@@ -353,6 +366,11 @@ func (h *HousekeepingService) runSweep(ctx context.Context) {
 	}
 	// Sweep D: terminal rows still carrying open spans.
 	h.reapTerminalSpans(ctx)
+
+	// Sweep E: bounded automatic retry for transient failed_index Documents.
+	indexscheduler.RetryTransientFailedDocuments(
+		ctx, h.db, h.cfg, h.task, h.inspector, indexscheduler.DefaultRetryPolicy(),
+	)
 }
 
 // wikiHoldLimit bounds how long a durable Wiki ingest op keeps its row out of
@@ -416,7 +434,7 @@ func (h *HousekeepingService) recoverStrandedPendingSummaries(ctx context.Contex
 	if err := h.db.WithContext(ctx).Select("id").
 		Where("summary_status = ? AND parse_status IN ? AND updated_at < ?",
 			types.SummaryStatusPending,
-			[]string{types.ParseStatusCompleted, types.ParseStatusFailed, types.ParseStatusCancelled},
+			[]string{types.ParseStatusCompleted, types.ParseStatusFailed, types.ParseStatusFailedIndex, types.ParseStatusCancelled},
 			cutoff).
 		Find(&rows).Error; err != nil {
 		logger.Warnf(ctx, "[Housekeeping] pending summary query failed: %v", err)
@@ -526,9 +544,9 @@ func (h *HousekeepingService) recoverStalled(
 		msg := stallMessage(k, site, heartbeat, threshold)
 		res := h.db.WithContext(ctx).Model(&types.Knowledge{}).
 			Where("id = ? AND parse_status IN ?", k.ID,
-				[]string{types.ParseStatusPending, types.ParseStatusProcessing, types.ParseStatusFinalizing}).
+				[]string{types.ParseStatusPending, types.ParseStatusPendingIndex, types.ParseStatusProcessing, types.ParseStatusFinalizing}).
 			Updates(map[string]interface{}{
-				"parse_status":           types.ParseStatusFailed,
+				"parse_status":           types.FailedParseStatusFor(&k),
 				"error_message":          msg,
 				"pending_subtasks_count": 0,
 				// The run's summary task is gone with it; leaving the

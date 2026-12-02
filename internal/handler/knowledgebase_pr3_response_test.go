@@ -67,7 +67,7 @@ func TestCreateKB_PreservesTypedErrorCode_2200(t *testing.T) {
 	}
 	w := httptest.NewRecorder()
 	req := httptest.NewRequest(http.MethodPost, "/knowledge-bases",
-		strings.NewReader(`{"name":"kb"}`))
+		strings.NewReader(`{"name":"kb","space_type":"department_project"}`))
 	req.Header.Set("Content-Type", "application/json")
 	newCreateKBRouter(svc).ServeHTTP(w, req)
 
@@ -89,7 +89,7 @@ func TestCreateKB_PreservesTypedErrorCode_2201(t *testing.T) {
 	}
 	w := httptest.NewRecorder()
 	req := httptest.NewRequest(http.MethodPost, "/knowledge-bases",
-		strings.NewReader(`{"name":"kb"}`))
+		strings.NewReader(`{"name":"kb","space_type":"department_project"}`))
 	req.Header.Set("Content-Type", "application/json")
 	newCreateKBRouter(svc).ServeHTTP(w, req)
 
@@ -107,7 +107,7 @@ func TestCreateKB_GenericErrorStillFallsThroughTo500(t *testing.T) {
 	svc := &stubKBCreateService{createErr: errSentinel("connection refused")}
 	w := httptest.NewRecorder()
 	req := httptest.NewRequest(http.MethodPost, "/knowledge-bases",
-		strings.NewReader(`{"name":"kb"}`))
+		strings.NewReader(`{"name":"kb","space_type":"department_project"}`))
 	req.Header.Set("Content-Type", "application/json")
 	newCreateKBRouter(svc).ServeHTTP(w, req)
 

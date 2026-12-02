@@ -34,6 +34,11 @@ test('personal skill environment variables are visible to every member', () => {
 test('system administration settings stay explicitly system-admin-only', () => {
   assert.deepEqual(
     [...SYSTEM_ADMIN_SETTINGS_SECTIONS],
-    ['system-global', 'model-catalog', 'runtime-queues', 'platform-api-keys', 'system-audit-log'],
+    ['system-global', 'model-catalog', 'tag-dictionary', 'runtime-queues', 'platform-api-keys', 'system-audit-log'],
   )
+})
+
+test('personal Member API Keys are accessible to every authenticated Member (viewer+)', () => {
+  assert.equal(SETTINGS_SECTION_MIN_ROLE['member-api-keys'], 'viewer')
+  assert.equal(SYSTEM_ADMIN_SETTINGS_SECTIONS.has('member-api-keys'), false)
 })

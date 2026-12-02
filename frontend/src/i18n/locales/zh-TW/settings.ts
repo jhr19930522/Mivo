@@ -1364,5 +1364,67 @@ export default {
       title: '預設執行權限審批',
       description: '智慧體要刪除檔案，或寫入工作區以外時，用這裡決定是每次詢問你，還是由模型替你審批。新工作階段按這個開始；目前工作階段可在輸入框左側切換。'
     }
+  },
+  memberApiKeys: {
+    navLabel: '我的 API Key',
+    title: '個人 API Key 管理',
+    description: '簽發供外部 REST 檢索或 MCP 智慧體使用的唯讀個人 API Key。權限即時限縮為你可讀且已開啟「允許外部 API 檢索」的空間，個人私密庫始終不可存取。',
+    create: '建立 API Key',
+    loading: '正在載入 API Key…',
+    loadFailed: '載入 API Key 失敗',
+    empty: '尚未建立個人 API Key',
+    name: '名稱',
+    namePlaceholder: '例如：Antigravity 智慧體、Codex CLI',
+    nameRequired: '請輸入 API Key 名稱',
+    prefix: '金鑰前綴',
+    status: '狀態',
+    statusLabels: {
+      active: '生效中',
+      expired: '已過期',
+      revoked: '已撤銷'
+    },
+    lastUsed: '最近使用',
+    neverUsed: '從未使用',
+    expiresAt: '過期時間',
+    expiration: '有效期限',
+    neverExpires: '永不過期',
+    expiryOptions: {
+      never: '永不過期',
+      days30: '30 天',
+      days90: '90 天',
+      days365: '1 年'
+    },
+    createdAt: '建立時間',
+    actions: '操作',
+    revoke: '撤銷',
+    revokeConfirm: '確定撤銷「{name}」嗎？使用此金鑰的外部工具將立即失效。',
+    revokeSuccess: 'API Key 已撤銷',
+    revokeFailed: '撤銷 API Key 失敗',
+    createSuccess: 'API Key 已建立',
+    createFailed: '建立 API Key 失敗',
+    tokenCreatedTitle: 'API Key 已建立，請立即複製保存',
+    tokenShownOnceWarning: '基於安全考量，完整明文金鑰僅在此顯示一次，關閉後將無法再次檢視。',
+    copySuccess: 'API Key 已複製到剪貼簿',
+    copyFailed: '複製 API Key 失敗',
+    scopeHint: '此金鑰即時遵循你的空間讀取權限，僅限已開啟外部 API 檢索的空間，且永久排除個人私密庫。',
+    mcpConfig: {
+      title: '接入外部 AI 智慧體（內建 MCP Server）',
+      description: '將下方任一份即用型 JSON 設定貼上至對應智慧體用戶端，即可透過 Streamable HTTP / SSE 唯讀檢索你可讀且已開啟「允許外部 API 檢索」的空間知識。',
+      endpointUrlLabel: 'MCP 端點位址',
+      endpointCopied: 'MCP 端點位址已複製到剪貼簿',
+      endpointCopyFailed: '複製 MCP 端點位址失敗',
+      toolsLabel: '開放的唯讀檢索工具',
+      tokenAutoFilled: '已自動將剛建立的 API Key 填入下方設定，關閉上方一次性提示後將恢復為預留位置。',
+      placeholderHint: '請將設定中的 <your-api-key> 替換為你上方建立的個人 API Key。',
+      copySnippet: '複製 JSON 設定',
+      copySuccess: 'MCP 設定已複製到剪貼簿',
+      copyFailed: '複製 MCP 設定失敗',
+      agents: {
+        antigravityDesc: '新增至 Antigravity 的 MCP 設定檔 mcpServers 節點下。',
+        codexDesc: '新增至 Codex CLI 設定檔的 mcpServers 節點下。',
+        workbuddyDesc: '新增至 WorkBuddy 的 MCP 設定檔 mcpServers 節點下。',
+        deepseekHarnessDesc: '新增至 DeepSeek Harness 的 MCP 設定檔 mcpServers 節點下。'
+      }
+    }
   }
 }

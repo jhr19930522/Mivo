@@ -56,6 +56,7 @@ import (
 	chatpipeline "github.com/Tencent/WeKnora/internal/application/service/chat_pipeline"
 	"github.com/Tencent/WeKnora/internal/application/service/credential"
 	"github.com/Tencent/WeKnora/internal/application/service/file"
+	"github.com/Tencent/WeKnora/internal/application/service/indexscheduler"
 	"github.com/Tencent/WeKnora/internal/application/service/memory"
 	"github.com/Tencent/WeKnora/internal/application/service/retriever"
 	"github.com/Tencent/WeKnora/internal/application/service/sandboxalloc"
@@ -166,14 +167,17 @@ func BuildContainer(container *dig.Container) *dig.Container {
 	logger.Debugf(ctx, "[Container] Registering repositories...")
 	must(container.Provide(repository.NewTenantRepository))
 	must(container.Provide(repository.NewTenantAPIKeyRepository))
+	must(container.Provide(repository.NewMemberAPIKeyRepository))
 	must(container.Provide(repository.NewTenantMemberRepository))
 	must(container.Provide(repository.NewTenantInvitationRepository))
 	must(container.Provide(repository.NewAuditLogRepository))
 	must(container.Provide(repository.NewKnowledgeBaseRepository))
+	must(container.Provide(repository.NewSpaceMemberRepository))
 	must(container.Provide(repository.NewKnowledgeRepository))
 	must(container.Provide(repository.NewKnowledgeSpanRepository))
 	must(container.Provide(repository.NewChunkRepository))
 	must(container.Provide(repository.NewKnowledgeTagRepository))
+	must(container.Provide(repository.NewGlobalTagDictionaryRepository))
 	must(container.Provide(repository.NewSessionRepository))
 	must(container.Provide(repository.NewMessageRepository))
 	must(container.Provide(repository.NewMessageSuggestionRepository))
@@ -265,6 +269,8 @@ func BuildContainer(container *dig.Container) *dig.Container {
 	must(container.Provide(service.NewTenantInvitationService))
 	must(container.Provide(service.NewAuditLogService))
 	must(container.Provide(service.NewAuditLogRetentionRunner))
+	must(container.Provide(service.NewSpaceMemberService))
+	must(container.Provide(service.NewMemberAPIKeyService))
 	must(container.Provide(service.NewKnowledgeBaseService))
 	must(container.Provide(service.NewGraphSearchService))
 	must(container.Provide(service.NewOrganizationService))
@@ -276,6 +282,7 @@ func BuildContainer(container *dig.Container) *dig.Container {
 	must(container.Provide(service.NewSpanTracker))
 	must(container.Provide(service.NewChunkService))
 	must(container.Provide(service.NewKnowledgeTagService))
+	must(container.Provide(service.NewTagDictionaryService))
 	must(container.Provide(embedding.NewBatchEmbedder))
 	must(container.Provide(service.NewModelService))
 	must(container.Provide(service.NewDatasetService))
@@ -302,6 +309,7 @@ func BuildContainer(container *dig.Container) *dig.Container {
 	must(container.Provide(service.NewImageMultimodalService, dig.Name("imageMultimodal")))
 	must(container.Provide(service.NewKnowledgePostProcessService, dig.Name("knowledgePostProcess")))
 	must(container.Provide(service.NewKnowledgeAutoTagService, dig.Name("knowledgeAutoTag")))
+	must(container.Provide(service.NewSpaceAutoTagBackfillService, dig.Name("spaceAutoTagBackfill")))
 	must(container.Provide(service.NewKnowledgeBaseProfileService))
 	must(container.Provide(func(s *service.KnowledgeBaseProfileService) interfaces.KnowledgeBaseProfileService {
 		return s
@@ -315,12 +323,62 @@ func BuildContainer(container *dig.Container) *dig.Container {
 	must(container.Provide(service.NewMCPToolApprovalService))
 	must(container.Provide(service.NewCustomAgentService))
 	must(container.Provide(service.NewUserResourceFavoriteService))
-	must(container.Provide(service.NewWikiPageService))
+	must(container.Provide(func(
+		repo interfaces.WikiPageRepository,
+		chunkRepo interfaces.ChunkRepository,
+		kbService interfaces.KnowledgeBaseService,
+		taskPendingRepo interfaces.TaskPendingOpsRepository,
+		redisClient *redis.Client,
+		kbShareService interfaces.KBShareService,
+		spaceMemberService interfaces.SpaceMemberService,
+	) interfaces.WikiPageService {
+		return service.NewWikiPageService(
+			repo, chunkRepo, kbService, taskPendingRepo, redisClient, kbShareService, spaceMemberService,
+		)
+	}))
 	must(container.Provide(service.NewWikiIngestService, dig.Name("wikiIngest")))
 	must(container.Provide(service.NewWikiLintService))
 	must(container.Provide(service.NewEmbedChannelService))
 	must(container.Provide(service.NewMCPEndpointService))
-	must(container.Provide(mcpserver.NewServer))
+	must(container.Provide(func(
+		kbService interfaces.KnowledgeBaseService,
+		knowledgeService interfaces.KnowledgeService,
+		chunkService interfaces.ChunkService,
+		wikiService interfaces.WikiPageService,
+		sessionService interfaces.SessionService,
+		messageService interfaces.MessageService,
+		agentService interfaces.CustomAgentService,
+		kbShareService interfaces.KBShareService,
+		tenantService interfaces.TenantService,
+		endpointRepo interfaces.MCPEndpointRepository,
+		db *gorm.DB,
+		cfg *config.Config,
+		redisClient *redis.Client,
+		resourceCatalog interfaces.ResourceCatalog,
+		fileService interfaces.FileService,
+		storageResolver interfaces.StorageBackendResolver,
+		memberAPIKeyService interfaces.MemberAPIKeyService,
+		spaceMemberService interfaces.SpaceMemberService,
+	) *mcpserver.Server {
+		return mcpserver.NewServer(
+			kbService,
+			knowledgeService,
+			chunkService,
+			wikiService,
+			sessionService,
+			messageService,
+			agentService,
+			kbShareService,
+			tenantService,
+			endpointRepo,
+			db,
+			cfg,
+			redisClient,
+			resourceCatalog,
+			fileService,
+			storageResolver,
+		).WithMemberAPIKeyService(memberAPIKeyService).WithSpaceMemberService(spaceMemberService)
+	}))
 
 	// Web search service (needed by AgentService)
 	logger.Debugf(ctx, "[Container] Registering web search registry and providers...")
@@ -566,6 +624,9 @@ func BuildContainer(container *dig.Container) *dig.Container {
 	must(container.Provide(service.NewHousekeepingService))
 	must(container.Invoke(startHousekeepingService))
 	logger.Debugf(ctx, "[Container] Knowledge housekeeping runner registered")
+	must(container.Provide(indexscheduler.NewScheduler))
+	must(container.Invoke(startSpaceIndexScheduler))
+	logger.Debugf(ctx, "[Container] Space Cron indexing scheduler registered")
 	must(container.Provide(chatpipeline.NewEventManager))
 	must(container.Invoke(chatpipeline.NewPluginSearch))
 	must(container.Invoke(chatpipeline.NewPluginRerank))
@@ -688,6 +749,8 @@ func BuildContainer(container *dig.Container) *dig.Container {
 	must(container.Provide(handler.NewTenantHandler))
 	must(container.Provide(handler.NewTenantMemberHandler))
 	must(container.Provide(handler.NewTenantInvitationHandler))
+	must(container.Provide(handler.NewSpaceMemberHandler))
+	must(container.Provide(handler.NewMemberAPIKeyHandler))
 	must(container.Provide(handler.NewAuditLogHandler))
 	must(container.Provide(handler.NewKnowledgeBaseHandler))
 	must(container.Provide(handler.NewGraphSearchHandler))
@@ -695,6 +758,7 @@ func BuildContainer(container *dig.Container) *dig.Container {
 	must(container.Provide(handler.NewChunkHandler))
 	must(container.Provide(handler.NewFAQHandler))
 	must(container.Provide(handler.NewTagHandler))
+	must(container.Provide(handler.NewTagDictionaryHandler))
 	must(container.Provide(session.NewHandler))
 	must(container.Provide(handler.NewMessageHandler))
 	must(container.Provide(handler.NewMessageSuggestionHandler))
@@ -2181,6 +2245,28 @@ func startHousekeepingService(svc *service.HousekeepingService, cleaner interfac
 	}
 	cleaner.RegisterWithName("KnowledgeHousekeeping", func() error {
 		svc.StopWithin(cleanupStepTimeout)
+		return nil
+	})
+}
+
+// startSpaceIndexScheduler wires the per-Space Cron indexing scheduler into
+// KnowledgeBaseService and starts its background minute ticker (ADR-0006, Issue #5).
+func startSpaceIndexScheduler(
+	sched *indexscheduler.Scheduler,
+	kbSvc interfaces.KnowledgeBaseService,
+	cleaner interfaces.ResourceCleaner,
+) {
+	if sched == nil {
+		return
+	}
+	if aware, ok := kbSvc.(interface{ SetIndexScheduler(*indexscheduler.Scheduler) }); ok {
+		aware.SetIndexScheduler(sched)
+	}
+	if err := sched.Start(context.Background()); err != nil {
+		logger.Warnf(context.Background(), "[Container] space index scheduler start failed: %v", err)
+	}
+	cleaner.RegisterWithName("SpaceIndexScheduler", func() error {
+		sched.StopWithin(cleanupStepTimeout)
 		return nil
 	})
 }

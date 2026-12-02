@@ -36,6 +36,9 @@ export const SETTINGS_SECTION_MIN_ROLE: Record<string, SettingsRoleKey> = {
   // Every member fills in their own environment variables; the workspace-wide
   // values stay on the Admin+ skills page.
   envvars: 'viewer',
+  // Every authenticated Member (viewer+) can create, inspect, and revoke their
+  // own personal API Keys for external REST/MCP retrieval (ADR-0005).
+  'member-api-keys': 'viewer',
 }
 
 /**
@@ -50,6 +53,7 @@ export const SETTINGS_MANAGEMENT_SHORTCUT_MIN_ROLE = {
 export const SYSTEM_ADMIN_SETTINGS_SECTIONS = new Set([
   'system-global',
   'model-catalog',
+  'tag-dictionary',
   'runtime-queues',
   'platform-api-keys',
   'system-audit-log',

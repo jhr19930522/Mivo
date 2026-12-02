@@ -244,6 +244,24 @@ test('a poll keeps at most `pollConcurrency` status requests in flight', async (
   assert.equal(byName('g').parseStatus, 'completed')
 })
 
+test('polls Mivo pending_index uploads until completed or failed_index', async () => {
+  const { items, calls, statusRows, queue, batch, byName } = setup()
+  queue.add(batch(), [{ file: file('a', 10) }, { file: file('b', 20) }])
+  calls[0].resolve({ success: true, data: { id: 'k-a', parse_status: 'pending_index' } })
+  calls[1].resolve({ success: true, data: { id: 'k-b', parse_status: 'pending_index' } })
+  await flush()
+
+  statusRows.set('kb1', [
+    { id: 'k-a', parse_status: 'completed' },
+    { id: 'k-b', parse_status: 'failed_index', error_message: 'ocr timeout' },
+  ])
+  await queue.pollNow()
+  assert.equal(byName('a').parseStatus, 'completed')
+  assert.equal(byName('b').parseStatus, 'failed_index')
+  assert.equal(byName('b').parseError, 'ocr timeout')
+  assert.equal(items.filter(item => item.parseStatus === 'completed').length, 1)
+})
+
 test('a row that reappears resets its missing count', async () => {
   const { calls, statusRows, queue, batch, byName } = setup()
   queue.add(batch(), [{ file: file('a') }])

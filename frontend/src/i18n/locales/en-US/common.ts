@@ -588,14 +588,30 @@ export default {
     htmlSource: 'View source',
     audioLoading: 'Loading audio…',
     audioNotSupported: 'Your browser does not support audio playback',
-    videoNotSupported: 'Your browser does not support video playback'
+    videoNotSupported: 'Your browser does not support video playback',
+    officePdfPending: 'Generating PDF preview…',
+    officePdfPendingHint: 'This document is being converted for online reading. You can download the original file now.',
+    officePdfFailed: 'Online PDF preview is unavailable',
+    officePdfFailedHint: 'PDF conversion failed for this document. You can still download and open the original file.',
+    downloadOriginal: 'Download Original',
+    refreshPreview: 'Refresh Preview',
+    scannedPageNoticeTitle: 'Page {page} (scanned image — no selectable text layer)'
+  },
+  searchAnchor: {
+    pageBadge: 'P.{page}',
+    sheetRowBadge: '{sheet} · R{rows}',
+    rowBadge: 'R{rows}',
+    lineBadge: 'L{lines}'
   },
   commandPalette: {
     placeholder: 'Search knowledge bases, files, conversations…',
+    workbenchPlaceholder: 'Search documents by name, pinyin, folder, tag, or content…',
+    streamingBody: 'Searching document content…',
     clearRecent: 'Clear',
     retrieval: 'Retrieval settings',
     untitledSession: 'Untitled conversation',
     errors: {
+      metadata: 'Could not search document metadata. Please try again.',
       knowledge: 'Could not search knowledge bases. Please try again.',
       messages: 'Could not search conversation content. Please try again.'
     },
@@ -604,6 +620,7 @@ export default {
       remove: 'Remove scope (Backspace)'
     },
     group: {
+      metadata: 'Documents (Fast match)',
       chunks: 'Files',
       messages: 'Messages',
       kbs: 'Knowledge bases',

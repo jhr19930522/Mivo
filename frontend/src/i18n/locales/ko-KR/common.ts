@@ -72,10 +72,13 @@ export default {
   },
   commandPalette: {
     placeholder: '지식베이스, 파일, 대화 검색…',
+    workbenchPlaceholder: '문서 이름, 병음, 폴더, 태그 또는 본문 검색…',
+    streamingBody: '문서 본문을 심층 검색하는 중…',
     clearRecent: '지우기',
     retrieval: '검색 설정',
     untitledSession: '제목 없는 대화',
     errors: {
+      metadata: '문서 메타데이터 빠른 검색에 실패했습니다. 다시 시도해 주세요.',
       knowledge: '지식 베이스를 검색하지 못했습니다. 다시 시도해 주세요.',
       messages: '대화 내용을 검색하지 못했습니다. 다시 시도해 주세요.'
     },
@@ -105,6 +108,7 @@ export default {
       keyword: '키워드'
     },
     group: {
+      metadata: '문서 (빠른 일치)',
       chunks: '지식베이스 파일',
       messages: '대화 메시지',
       kbs: '지식베이스',
@@ -134,7 +138,20 @@ export default {
     htmlSource: '원본 보기',
     audioLoading: '오디오 로딩 중…',
     audioNotSupported: '브라우저가 오디오 재생을 지원하지 않습니다',
-    videoNotSupported: '브라우저가 동영상 재생을 지원하지 않습니다'
+    videoNotSupported: '브라우저가 동영상 재생을 지원하지 않습니다',
+    officePdfPending: 'PDF 미리보기를 생성하는 중…',
+    officePdfPendingHint: '온라인 열람을 위해 문서를 변환하고 있습니다. 원본 파일을 바로 다운로드할 수도 있습니다.',
+    officePdfFailed: '온라인 PDF 미리보기를 사용할 수 없습니다',
+    officePdfFailedHint: '이 문서의 PDF 변환에 실패했습니다. 원본 파일을 다운로드하여 로컬 앱에서 열 수 있습니다.',
+    downloadOriginal: '원본 파일 다운로드',
+    refreshPreview: '미리보기 새로고침',
+    scannedPageNoticeTitle: '{page}페이지 (스캔 이미지 — 선택 가능한 텍스트 레이어 없음)'
+  },
+  searchAnchor: {
+    pageBadge: 'P.{page}',
+    sheetRowBadge: '{sheet} · R{rows}',
+    rowBadge: 'R{rows}',
+    lineBadge: 'L{lines}'
   },
   promptTemplate: {
     noTemplates: '아직 템플릿이 없습니다.',

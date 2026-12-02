@@ -6,8 +6,68 @@
     </div>
 
     <div class="settings-group">
-      <!-- Question Generation feature (only useful for RAG indexing) -->
-      <template v-if="ragEnabled !== false">
+      <!-- Space Indexing Schedule Mode (realtime vs cron batch window, ADR-0006) -->
+      <div class="setting-row">
+        <div class="setting-info">
+          <label>{{ $t('knowledgeEditor.advanced.indexSchedule.label') }}</label>
+          <p class="desc">{{ $t('knowledgeEditor.advanced.indexSchedule.description') }}</p>
+        </div>
+        <div class="setting-control">
+          <t-radio-group
+            v-model="localIndexSchedule.mode"
+            variant="default-filled"
+            size="small"
+            @change="emitIndexSchedule"
+          >
+            <t-radio-button value="realtime">
+              {{ $t('knowledgeEditor.advanced.indexSchedule.modeRealtime') }}
+            </t-radio-button>
+            <t-radio-button value="cron">
+              {{ $t('knowledgeEditor.advanced.indexSchedule.modeCron') }}
+            </t-radio-button>
+          </t-radio-group>
+        </div>
+      </div>
+
+      <div v-if="localIndexSchedule.mode === 'cron'" class="subsection">
+        <div class="setting-row setting-row-vertical">
+          <div class="setting-info">
+            <label>{{ $t('knowledgeEditor.advanced.indexSchedule.cronLabel') }} <span class="required">*</span></label>
+            <p class="desc">{{ $t('knowledgeEditor.advanced.indexSchedule.cronDescription') }}</p>
+          </div>
+          <div class="setting-control index-schedule-cron-control">
+            <t-input
+              v-model="localIndexSchedule.cronExpr"
+              :placeholder="$t('knowledgeEditor.advanced.indexSchedule.cronPlaceholder')"
+              :status="cronValidation.valid ? undefined : 'error'"
+              :maxlength="64"
+              @change="emitIndexSchedule"
+            />
+            <div class="index-schedule-presets">
+              <button
+                v-for="preset in INDEX_CRON_PRESETS"
+                :key="preset.key"
+                type="button"
+                class="index-schedule-preset-btn"
+                :class="{ active: localIndexSchedule.cronExpr.trim() === preset.expr }"
+                @click="applyCronPreset(preset.expr)"
+              >
+                {{ $t(`knowledgeEditor.advanced.indexSchedule.presets.${preset.key}`) }}
+              </button>
+            </div>
+            <p v-if="!cronValidation.valid" class="index-schedule-error">
+              {{
+                cronValidation.reason === 'required'
+                  ? $t('knowledgeEditor.advanced.indexSchedule.cronRequired')
+                  : $t('knowledgeEditor.advanced.indexSchedule.cronInvalid')
+              }}
+            </p>
+          </div>
+        </div>
+      </div>
+
+      <!-- Question Generation feature (hidden in Mivo workbench-only mode) -->
+      <template v-if="!workbenchOnly && ragEnabled !== false">
       <div class="setting-row">
         <div class="setting-info">
           <label>{{ $t('knowledgeEditor.advanced.questionGeneration.label') }}</label>
@@ -81,12 +141,19 @@
           <p class="desc">{{ $t('knowledgeEditor.advanced.autoTag.description') }}</p>
         </div>
         <div class="setting-control">
-          <t-switch v-model="localAutoTag.enabled" size="medium" @change="emitAutoTag" />
+          <t-switch
+            :value="localAutoTag.enabled"
+            size="medium"
+            @change="handleAutoTagToggle"
+          />
         </div>
       </div>
 
       <div v-if="localAutoTag.enabled" class="subsection">
-        <div class="setting-row setting-row-vertical">
+        <p v-if="workbenchOnly" class="auto-tag-policy-note">
+          {{ $t('knowledgeEditor.advanced.autoTag.mivoPolicyHint') }}
+        </p>
+        <div v-if="!workbenchOnly" class="setting-row setting-row-vertical">
           <div class="setting-info">
             <label>{{ $t('knowledgeEditor.advanced.autoTag.modelLabel') }}</label>
             <p class="desc">{{ $t('knowledgeEditor.advanced.autoTag.modelDescription') }}</p>
@@ -119,7 +186,7 @@
             />
           </div>
         </div>
-        <div class="setting-row">
+        <div v-if="!workbenchOnly" class="setting-row">
           <div class="setting-info">
             <label>{{ $t('knowledgeEditor.advanced.autoTag.skipIfTaggedLabel') }}</label>
             <p class="desc">{{ $t('knowledgeEditor.advanced.autoTag.skipIfTaggedDescription') }}</p>
@@ -130,6 +197,7 @@
         </div>
       </div>
 
+      <template v-if="!workbenchOnly">
       <div class="setting-row">
         <div class="setting-info">
           <label>{{ $t('knowledgeEditor.advanced.profile.label') }}</label>
@@ -173,6 +241,27 @@
           </div>
         </div>
       </div>
+      </template>
+
+      <t-dialog
+        v-model:visible="autoTagComplianceVisible"
+        :header="$t('knowledgeEditor.advanced.autoTag.complianceDialogTitle')"
+        :confirm-btn="{ content: $t('knowledgeEditor.advanced.autoTag.complianceConfirm'), theme: 'primary' }"
+        :cancel-btn="{ content: $t('common.cancel') }"
+        :close-on-overlay-click="false"
+        @confirm="confirmAutoTagEnable"
+        @cancel="cancelAutoTagEnable"
+        @close="cancelAutoTagEnable"
+      >
+        <div class="auto-tag-compliance-notice">
+          <p>{{ $t('knowledgeEditor.advanced.autoTag.complianceNoticeSummary') }}</p>
+          <ul>
+            <li>{{ $t('knowledgeEditor.advanced.autoTag.complianceBulletPayload') }}</li>
+            <li>{{ $t('knowledgeEditor.advanced.autoTag.complianceBulletBackfill') }}</li>
+            <li>{{ $t('knowledgeEditor.advanced.autoTag.complianceBulletUnionMerge') }}</li>
+          </ul>
+        </div>
+      </t-dialog>
 
       <div class="setting-row setting-row-vertical">
         <div class="setting-info">
@@ -195,21 +284,26 @@
 </template>
 
 <script setup lang="ts">
-import { ref, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import ModelSelector from '@/components/ModelSelector.vue'
+import { isWorkbenchOnlyMode } from '@/config/mivoMode'
+import {
+  createDefaultAutoTagConfig,
+  shouldPromptAutoTagCompliance,
+  type AutoTagConfig,
+} from './autoTagSettings'
+import {
+  INDEX_CRON_PRESETS,
+  normalizeIndexScheduleMode,
+  validateIndexCronExpr,
+  type IndexScheduleConfig,
+} from './indexSchedule'
 
 interface QuestionGenerationConfig {
   modelId?: string
   enabled: boolean
   questionCount: number
   customInstructions?: string
-}
-
-interface AutoTagConfig {
-  enabled: boolean
-  modelId: string
-  maxTags: number
-  skipIfTagged: boolean
 }
 
 interface ProfileConfig {
@@ -219,6 +313,7 @@ interface ProfileConfig {
 }
 
 interface Props {
+  indexSchedule?: IndexScheduleConfig
   questionGeneration?: QuestionGenerationConfig
   autoTag?: AutoTagConfig
   profileConfig?: ProfileConfig
@@ -233,11 +328,46 @@ const props = withDefaults(defineProps<Props>(), {
 })
 
 const emit = defineEmits<{
+  'update:indexSchedule': [value: IndexScheduleConfig]
   'update:questionGeneration': [value: QuestionGenerationConfig]
   'update:autoTag': [value: AutoTagConfig]
   'update:profileConfig': [value: ProfileConfig]
   'update:tableMetadataInstructions': [value: string]
 }>()
+
+const workbenchOnly = isWorkbenchOnlyMode()
+const autoTagComplianceVisible = ref(false)
+
+const localIndexSchedule = ref<IndexScheduleConfig>({
+  mode: normalizeIndexScheduleMode(props.indexSchedule?.mode),
+  cronExpr: props.indexSchedule?.cronExpr || '',
+})
+
+watch(() => props.indexSchedule, (newVal) => {
+  if (newVal) {
+    localIndexSchedule.value = {
+      mode: normalizeIndexScheduleMode(newVal.mode),
+      cronExpr: newVal.cronExpr || '',
+    }
+  }
+}, { deep: true })
+
+const cronValidation = computed(() =>
+  validateIndexCronExpr(localIndexSchedule.value.mode, localIndexSchedule.value.cronExpr)
+)
+
+const emitIndexSchedule = () => {
+  emit('update:indexSchedule', {
+    mode: normalizeIndexScheduleMode(localIndexSchedule.value.mode),
+    cronExpr: localIndexSchedule.value.cronExpr.trim(),
+  })
+}
+
+const applyCronPreset = (expr: string) => {
+  localIndexSchedule.value.mode = 'cron'
+  localIndexSchedule.value.cronExpr = expr
+  emitIndexSchedule()
+}
 
 const localProfile = ref<ProfileConfig>(
   props.profileConfig
@@ -260,7 +390,7 @@ const localQuestionGeneration = ref<QuestionGenerationConfig>(
 )
 
 const localAutoTag = ref<AutoTagConfig>(
-  props.autoTag ? { ...props.autoTag } : { enabled: false, modelId: '', maxTags: 3, skipIfTagged: true }
+  props.autoTag ? { ...createDefaultAutoTagConfig(), ...props.autoTag } : createDefaultAutoTagConfig()
 )
 
 watch(() => props.questionGeneration, (newVal) => {
@@ -270,13 +400,38 @@ watch(() => props.questionGeneration, (newVal) => {
 }, { deep: true })
 
 watch(() => props.autoTag, (newVal) => {
-  if (newVal) localAutoTag.value = { ...newVal }
+  if (newVal) localAutoTag.value = { ...createDefaultAutoTagConfig(), ...newVal }
 }, { deep: true })
 
 const emitAutoTag = () => {
   if (!localAutoTag.value.maxTags) localAutoTag.value.maxTags = 3
   localAutoTag.value.maxTags = Math.min(10, Math.max(1, Math.trunc(localAutoTag.value.maxTags)))
+  if (workbenchOnly) {
+    localAutoTag.value.skipIfTagged = false
+  }
   emit('update:autoTag', { ...localAutoTag.value })
+}
+
+const handleAutoTagToggle = (nextValue: boolean | string | number) => {
+  const nextEnabled = Boolean(nextValue)
+  if (shouldPromptAutoTagCompliance(localAutoTag.value.enabled, nextEnabled)) {
+    autoTagComplianceVisible.value = true
+    return
+  }
+  localAutoTag.value.enabled = nextEnabled
+  emitAutoTag()
+}
+
+const confirmAutoTagEnable = () => {
+  autoTagComplianceVisible.value = false
+  localAutoTag.value.enabled = true
+  localAutoTag.value.skipIfTagged = false
+  emitAutoTag()
+}
+
+const cancelAutoTagEnable = () => {
+  autoTagComplianceVisible.value = false
+  localAutoTag.value.enabled = false
 }
 
 const handleQuestionGenerationToggle = () => {
@@ -296,6 +451,72 @@ const handleQuestionGenerationChange = () => {
   width: 100%;
 }
 
+.auto-tag-policy-note {
+  margin: 0;
+  padding: 12px 0 4px;
+  font-size: var(--app-text-sm);
+  color: var(--td-text-color-secondary);
+  line-height: 1.5;
+}
+
+.auto-tag-compliance-notice {
+  font-size: var(--app-text-md);
+  color: var(--td-text-color-primary);
+  line-height: 1.6;
+  p {
+    margin: 0 0 10px;
+  }
+  ul {
+    margin: 0;
+    padding-left: 18px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    color: var(--td-text-color-secondary);
+  }
+}
+
+.index-schedule-cron-control {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 100%;
+}
+
+.index-schedule-presets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.index-schedule-preset-btn {
+  padding: 3px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--td-component-border);
+  background: var(--td-bg-color-container);
+  color: var(--td-text-color-secondary);
+  font-size: var(--app-text-sm);
+  cursor: pointer;
+  transition: all 0.15s ease;
+
+  &:hover {
+    border-color: var(--td-brand-color);
+    color: var(--td-brand-color);
+  }
+
+  &.active {
+    border-color: var(--td-brand-color);
+    background: var(--td-brand-color-light);
+    color: var(--td-brand-color);
+    font-weight: 500;
+  }
+}
+
+.index-schedule-error {
+  margin: 0;
+  font-size: var(--app-text-sm);
+  color: var(--td-error-color);
+}
 .section-header {
   margin-bottom: 20px;
 

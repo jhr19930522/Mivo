@@ -29,11 +29,13 @@ test('itemPhase folds transfer and parse state into one row status', () => {
   assert.equal(itemPhase(item({ transfer: 'uploading', loaded: 40 })), 'uploading')
   assert.equal(itemPhase(item({ transfer: 'uploading', loaded: 100 })), 'saving')
   assert.equal(itemPhase(item({ transfer: 'uploaded', parseStatus: 'pending' })), 'parsing')
+  assert.equal(itemPhase(item({ transfer: 'uploaded', parseStatus: 'pending_index' })), 'parsing')
   assert.equal(itemPhase(item({ transfer: 'uploaded', parseStatus: 'processing' })), 'parsing')
   // finalizing is already searchable, so it counts as ready.
   assert.equal(itemPhase(item({ transfer: 'uploaded', parseStatus: 'finalizing' })), 'ready')
   assert.equal(itemPhase(item({ transfer: 'uploaded', parseStatus: 'completed' })), 'ready')
   assert.equal(itemPhase(item({ transfer: 'uploaded', parseStatus: 'failed' })), 'failed')
+  assert.equal(itemPhase(item({ transfer: 'uploaded', parseStatus: 'failed_index' })), 'failed')
   assert.equal(itemPhase(item({ transfer: 'uploaded', parseStatus: 'deleted' })), 'cancelled')
   assert.equal(itemPhase(item({ transfer: 'failed' })), 'failed')
   assert.equal(itemPhase(item({ transfer: 'duplicate' })), 'duplicate')
@@ -42,9 +44,12 @@ test('itemPhase folds transfer and parse state into one row status', () => {
 
 test('needsParsePolling keeps watching until the row leaves finalizing', () => {
   assert.equal(needsParsePolling(item({ transfer: 'uploaded', knowledgeId: 'k', parseStatus: 'pending' })), true)
+  assert.equal(needsParsePolling(item({ transfer: 'uploaded', knowledgeId: 'k', parseStatus: 'pending_index' })), true)
   assert.equal(needsParsePolling(item({ transfer: 'uploaded', knowledgeId: 'k', parseStatus: 'finalizing' })), true)
   assert.equal(needsParsePolling(item({ transfer: 'uploaded', knowledgeId: 'k', parseStatus: 'completed' })), false)
+  assert.equal(needsParsePolling(item({ transfer: 'uploaded', knowledgeId: 'k', parseStatus: 'failed_index' })), false)
   assert.equal(needsParsePolling(item({ transfer: 'uploaded', parseStatus: 'pending' })), false)
+  assert.equal(needsParsePolling(item({ transfer: 'uploaded', parseStatus: 'pending_index' })), false)
   assert.equal(needsParsePolling(item({ transfer: 'duplicate', knowledgeId: 'k' })), false)
 })
 

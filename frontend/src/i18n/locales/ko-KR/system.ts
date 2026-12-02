@@ -504,6 +504,8 @@ export default {
             manualProcess: '수동 재처리',
             temporaryDocumentProcess: '채팅 첨부 파일 파싱',
             postProcess: '문서 후처리',
+            autoTag: 'AI 자동 태깅',
+            spaceAutoTagBackfill: '공간 AI 자동 태깅 백필',
             summary: '요약 생성',
             tableSummary: '표 요약 생성',
             question: '질문 생성',
@@ -628,6 +630,63 @@ export default {
     messages: {
       fetchFailed: '시스템 정보 가져오기 실패',
       networkError: '네트워크 오류, 나중에 다시 시도해주세요'
+    }
+  },
+  tagDictionary: {
+    title: '태그 사전 및 AI 자동 태깅',
+    description: '전역 태그 사전과 공간 관리자가 AI 자동 태깅을 활성화할 때 사용하는 전역 외부 OpenAI 호환 LLM 자격 증명을 관리합니다.',
+    llm: {
+      title: '전역 AI 자동 태깅 LLM',
+      description: 'AI 자동 태깅을 명시적으로 활성화한 공간이 공유하는 단일 외부 LLM 엔드포인트입니다 (Google AI Studio / Gemini 네이티브 및 OpenAI 호환 API 지원). API 키는 암호화되어 저장되며 전체 값이 노출되지 않습니다.',
+      presetsLabel: '빠른 프리셋',
+      presetDocsLink: 'Google AI Studio API 키 발급',
+      presets: {
+        googleAiStudio: 'Google AI Studio (Gemini)',
+        googleAiStudioOpenai: 'Google AI Studio (OpenAI 호환)',
+        openai: 'OpenAI',
+        deepseek: 'DeepSeek',
+        aliyun: 'Alibaba Cloud DashScope'
+      },
+      statusConfigured: '구성됨',
+      statusNotConfigured: '미구성',
+      baseUrlLabel: 'API Base URL',
+      baseUrlPlaceholder: 'https://api.openai.com/v1',
+      modelNameLabel: '모델 이름',
+      modelNamePlaceholder: 'gpt-4o-mini',
+      apiKeyLabel: 'API 키',
+      currentKeyLabel: '저장됨: {masked}',
+      apiKeyKeepPlaceholder: '현재 암호화된 키를 유지하려면 비워 두세요',
+      apiKeyPlaceholder: 'sk-...',
+      clearApiKey: '저장된 API 키 삭제',
+      complianceHint: '활성화된 공간에 한해 문서 목차/제목과 처음 약 2,000자만 외부 엔드포인트로 전송됩니다.',
+      saveSuccess: 'AI 자동 태깅 LLM 설정이 저장되었습니다'
+    },
+    dictionary: {
+      title: '전역 태그 사전',
+      description: 'Mivo 전역에서 공유되는 표준 태그입니다. AI 자동 태깅은 이 사전에서 일치하는 항목만 선택합니다.',
+      create: '태그 추가',
+      editTitle: '사전 태그 편집',
+      drawerDesc: '표준 태그의 이름, 카테고리, 색상 및 분류 설명을 설정합니다.',
+      searchPlaceholder: '태그 이름, 카테고리 또는 설명 검색…',
+      allCategories: '전체 카테고리',
+      empty: '등록된 태그 사전 항목이 없습니다.',
+      colName: '태그',
+      colCategory: '카테고리',
+      colColor: '색상',
+      colDescription: '설명',
+      colActions: '작업',
+      namePlaceholder: '예: 아키텍처, 보안 정책',
+      categoryPlaceholder: '예: 엔지니어링, 컴플라이언스',
+      descriptionPlaceholder: '이 태그를 어떤 문서에 적용해야 하는지 설명하세요…',
+      deleteConfirm: '태그 사전 항목 "{name}"을(를) 삭제하시겠습니까?',
+      createSuccess: '사전 태그가 생성되었습니다',
+      updateSuccess: '사전 태그가 업데이트되었습니다',
+      deleteSuccess: '사전 태그가 삭제되었습니다'
+    },
+    errors: {
+      nameRequired: '태그 이름을 입력하세요',
+      nameTooLong: '태그 이름은 128자를 초과할 수 없습니다',
+      invalidBaseUrl: '유효한 http(s) Base URL을 입력하세요'
     }
   }
 }

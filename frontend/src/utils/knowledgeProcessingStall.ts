@@ -6,7 +6,7 @@ export const PROCESSING_STALL_THRESHOLD_MS = 20 * 60 * 1000
 // Once everything in flight looks stalled, poll at this slower interval.
 export const STALLED_POLL_INTERVAL_MS = 15 * 1000
 
-const IN_FLIGHT = new Set(['pending', 'processing', 'finalizing'])
+const IN_FLIGHT = new Set(['pending', 'pending_index', 'processing', 'finalizing'])
 
 export type ProcessingActivity = {
   parse_status?: string

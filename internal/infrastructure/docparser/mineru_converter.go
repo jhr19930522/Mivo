@@ -10,6 +10,7 @@ import (
 	"mime/multipart"
 	"net/http"
 	"net/url"
+	"os"
 	"path"
 	"path/filepath"
 	"regexp"
@@ -50,6 +51,19 @@ type MinerUReader struct {
 	parseMethod string
 }
 
+// ResolveMinerUEndpoint resolves the effective self-hosted MinerU HTTP endpoint,
+// preferring explicit parser engine overrides and falling back to the optional
+// deployment-level MINERU_API_URL environment variable (ADR-0006).
+func ResolveMinerUEndpoint(overrides map[string]string) string {
+	if ep := strings.TrimSpace(overrides["mineru_endpoint"]); ep != "" {
+		return strings.TrimRight(ep, "/")
+	}
+	if ep := strings.TrimSpace(os.Getenv("MINERU_API_URL")); ep != "" {
+		return strings.TrimRight(ep, "/")
+	}
+	return ""
+}
+
 // NewMinerUReader creates a reader from ParserEngineOverrides.
 func NewMinerUReader(overrides map[string]string) *MinerUReader {
 	var legacyOCREnabled *bool
@@ -59,7 +73,7 @@ func NewMinerUReader(overrides map[string]string) *MinerUReader {
 	}
 
 	c := &MinerUReader{
-		endpoint:      strings.TrimRight(overrides["mineru_endpoint"], "/"),
+		endpoint:      ResolveMinerUEndpoint(overrides),
 		timeout:       requestTimeoutFromEnv("WEKNORA_MINERU_TIMEOUT", defaultMinerUTimeout),
 		apiKey:        strings.TrimSpace(overrides["mineru_server_api_key"]),
 		tier:          resolveMinerUTier(overrides["mineru_tier"]),
