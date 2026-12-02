@@ -156,6 +156,7 @@ type sessionService struct {
 	webSearchStateRepo    interfaces.WebSearchStateService       // Service for web search state
 	webSearchProviderRepo interfaces.WebSearchProviderRepository // Repository for web search provider entities
 	kbShareService        interfaces.KBShareService              // Service for KB sharing operations
+	spaceMemberService    interfaces.SpaceMemberService          // Mivo three-tier Space RBAC service
 	suggestionRepo        interfaces.MessageSuggestionRepository
 	sandboxMgr            sandbox.Manager // Default sandbox backend; used to reclaim per-session MicroVMs on delete
 	sandboxResolver       sandbox.TenantSandboxResolver
@@ -210,6 +211,7 @@ func NewSessionService(cfg *config.Config,
 	tenantSkillRepo repository.TenantSkillRepository,
 	busyGate *SessionBusyGate,
 	backgroundWork *BackgroundWork,
+	spaceMemberService interfaces.SpaceMemberService,
 ) interfaces.SessionService {
 	return &sessionService{
 		cfg:                   cfg,
@@ -225,6 +227,7 @@ func NewSessionService(cfg *config.Config,
 		webSearchStateRepo:    webSearchStateRepo,
 		webSearchProviderRepo: webSearchProviderRepo,
 		kbShareService:        kbShareService,
+		spaceMemberService:    spaceMemberService,
 		suggestionRepo:        suggestionRepo,
 		sandboxMgr:            sandboxMgr,
 		sandboxResolver:       sandboxResolver,

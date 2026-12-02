@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/Tencent/WeKnora/internal/agent/tools"
+	"github.com/Tencent/WeKnora/internal/application/access"
 	chatpipeline "github.com/Tencent/WeKnora/internal/application/service/chat_pipeline"
 	"github.com/Tencent/WeKnora/internal/common"
 	apperrors "github.com/Tencent/WeKnora/internal/errors"
@@ -492,7 +493,11 @@ func (s *sessionService) buildSearchTargets(
 		kbTenantMap[kbID] = caller.TenantID
 		if kb != nil {
 			kbTenantMap[kbID] = 0
-			if allowed, err := permissions.Check(kbID, kb.TenantID, types.OrgRoleViewer); err == nil && allowed {
+			if kb.SpaceType == types.SpaceTypePersonalVault || s.spaceMemberService != nil {
+				if access.AuthorizeSpaceKBAccess(ctx, s.kbShareService, s.spaceMemberService, []*types.KnowledgeBase{kb}) == nil {
+					kbTenantMap[kbID] = kb.TenantID
+				}
+			} else if allowed, err := permissions.Check(kbID, kb.TenantID, types.OrgRoleViewer); err == nil && allowed {
 				kbTenantMap[kbID] = kb.TenantID
 			}
 		}

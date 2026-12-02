@@ -37,6 +37,7 @@ func (s *knowledgeService) checkKnowledgeForCreation(ctx context.Context, tenant
 func (s *knowledgeService) persistKnowledgeForCreation(ctx context.Context, knowledge *types.Knowledge,
 	replacement *knowledgeReplacement,
 ) error {
+	knowledge.RefreshPinyin()
 	if replacement == nil {
 		return s.repo.CreateKnowledge(ctx, knowledge)
 	}

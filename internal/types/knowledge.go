@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Tencent/WeKnora/internal/utils/pinyin"
 	"github.com/google/uuid"
 	"gorm.io/gorm"
 )
@@ -85,6 +86,38 @@ const (
 	// SummaryStatusFailed indicates the summary generation failed
 	SummaryStatusFailed = "failed"
 )
+
+// Preview PDF status constants for Word/PowerPoint-to-PDF conversion (ADR-0004).
+const (
+	// PreviewStatusPending indicates an Office Document is queued or converting to preview PDF.
+	PreviewStatusPending = "pending"
+	// PreviewStatusReady indicates the cached preview PDF is stored and ready to stream.
+	PreviewStatusReady = "ready"
+	// PreviewStatusFailed indicates preview PDF conversion failed; original download remains available.
+	PreviewStatusFailed = "failed"
+	// PreviewStatusNotApplicable indicates the Document format does not use Office-to-PDF conversion.
+	PreviewStatusNotApplicable = "not_applicable"
+)
+
+// NeedsPreviewPDF reports whether a Document file type requires asynchronous
+// LibreOffice conversion to a cached preview PDF for unified PDF.js rendering.
+func NeedsPreviewPDF(fileType string) bool {
+	switch strings.ToLower(strings.TrimPrefix(strings.TrimSpace(fileType), ".")) {
+	case "doc", "docx", "ppt", "pptx":
+		return true
+	default:
+		return false
+	}
+}
+
+// InitialPreviewStatus returns the initial preview_status persisted when a
+// Document is uploaded or replaced.
+func InitialPreviewStatus(fileType string) string {
+	if NeedsPreviewPDF(fileType) {
+		return PreviewStatusPending
+	}
+	return PreviewStatusNotApplicable
+}
 
 // ManualKnowledgeFormat represents the format of the manual knowledge
 const (
@@ -214,6 +247,12 @@ type Knowledge struct {
 	// display/navigation concern only: it never affects where the file is
 	// physically stored (see FilePath).
 	FolderPath string `json:"folder_path"        gorm:"type:varchar(1024);not null;default:''" extensions:"x-agent"`
+	// Pinyin stores pre-computed lowercase full Chinese pinyin across file_name,
+	// title, and folder_path for sub-20ms PostgreSQL pg_trgm metadata search (ADR-0003).
+	Pinyin string `json:"pinyin"             gorm:"type:text;not null;default:''"`
+	// PinyinInitials stores pre-computed lowercase Chinese pinyin initials (e.g.
+	// "zpzd" for "招聘制度.pdf") for Everything-style lookup (ADR-0003).
+	PinyinInitials string `json:"pinyin_initials"    gorm:"type:varchar(255);not null;default:''"`
 	// File type of the knowledge
 	FileType string `json:"file_type" extensions:"x-agent"`
 	// File size of the knowledge
@@ -222,6 +261,11 @@ type Knowledge struct {
 	FileHash string `json:"file_hash"`
 	// File path of the knowledge
 	FilePath string `json:"file_path"`
+	// PreviewPDFPath stores the object-storage path of the cached preview PDF
+	// converted asynchronously from Word/PowerPoint Documents (ADR-0004).
+	PreviewPDFPath string `json:"preview_pdf_path" gorm:"type:text;not null;default:''"`
+	// PreviewStatus tracks preview PDF availability: pending | ready | failed | not_applicable.
+	PreviewStatus string `json:"preview_status" gorm:"type:varchar(32);not null;default:''" extensions:"x-agent"`
 	// Storage size of the knowledge
 	StorageSize int64 `json:"storage_size"`
 	// Metadata of the knowledge
@@ -243,6 +287,8 @@ type Knowledge struct {
 	DeletedAt gorm.DeletedAt `json:"deleted_at"         gorm:"index"`
 	// Knowledge base name (not stored in database, populated on query)
 	KnowledgeBaseName string `json:"knowledge_base_name" gorm:"-" extensions:"x-agent"`
+	// SpaceType of the owning Space (not stored in knowledges, populated on metadata search queries)
+	SpaceType SpaceType `json:"space_type,omitempty" gorm:"-"`
 	// Most recent processing progress (row or span write) for an in-flight
 	// row, so clients can tell a slow stage from a stalled one. Not stored.
 	LastActivityAt *time.Time `json:"last_activity_at,omitempty" gorm:"-" extensions:"x-agent"`
@@ -567,4 +613,13 @@ type KnowledgeCheckParams struct {
 	Passages []string
 	// Knowledge type
 	Type string
+}
+
+// RefreshPinyin recomputes full Chinese pinyin and pinyin initials from the
+// Document's FileName, Title, and FolderPath (ADR-0003).
+func (k *Knowledge) RefreshPinyin() {
+	if k == nil {
+		return
+	}
+	k.Pinyin, k.PinyinInitials = pinyin.ForDocument(k.FileName, k.Title, k.FolderPath)
 }

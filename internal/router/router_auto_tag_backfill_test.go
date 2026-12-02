@@ -133,7 +133,7 @@ func newAutoTagBackfillEnv(t *testing.T) *autoTagBackfillEnv {
 	require.NoError(t, err)
 	kgSvc, err := service.NewKnowledgeService(
 		cfg, kgRepo, nil, kbSvc, nil, nil, nil, chunkRepo, tagRepo, tagSvc,
-		nil, nil, nil, nil, queue, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil,
+		nil, nil, nil, nil, queue, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, spaceSvc,
 	)
 	require.NoError(t, err)
 

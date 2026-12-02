@@ -932,6 +932,11 @@ func (h *Handler) setupSSEStream(reqCtx *qaRequestContext, generateTitle bool, m
 // @Router       /knowledge-search [post]
 func (h *Handler) SearchKnowledge(c *gin.Context) {
 	ctx := logger.CloneContext(c.Request.Context())
+	if userID, ok := c.Get(types.UserIDContextKey.String()); ok {
+		if _, exists := types.UserIDFromContext(ctx); !exists {
+			ctx = context.WithValue(ctx, types.UserIDContextKey, userID)
+		}
+	}
 	logger.Info(ctx, "Start processing knowledge search request")
 
 	// Parse request body
@@ -992,12 +997,65 @@ func (h *Handler) SearchKnowledge(c *gin.Context) {
 	}
 	tagScopes := mergeTagScopesFromRequestIDs(mentionScopes, requestTagIDs, secutils.SanitizeForLogArray(knowledgeBaseIDs))
 
-	if len(knowledgeBaseIDs) == 0 && len(request.KnowledgeIDs) == 0 && len(tagScopes) == 0 {
+	knowledgeIDs := request.KnowledgeIDs
+	if h.spaceMemberService != nil && h.knowledgebaseService != nil {
+		if _, isAPIKey := types.TenantAPIKeyScopeFromContext(ctx); !isAPIKey {
+			readableIDs, readableSet, listErr := h.resolveReadableSpaceIDs(ctx)
+			if listErr != nil {
+				logger.ErrorWithFields(ctx, listErr, nil)
+				c.Error(errors.NewInternalServerError("Failed to resolve authorized spaces").WithDetails(listErr.Error()))
+				return
+			}
+			// If caller passed no scope at all, default cross-Space hybrid search
+			// to all Spaces readable by the authenticated Member.
+			if len(knowledgeBaseIDs) == 0 && len(knowledgeIDs) == 0 && len(tagScopes) == 0 {
+				knowledgeBaseIDs = readableIDs
+			} else {
+				if len(knowledgeBaseIDs) > 0 {
+					filtered := make([]string, 0, len(knowledgeBaseIDs))
+					for _, id := range knowledgeBaseIDs {
+						if readableSet[id] {
+							filtered = append(filtered, id)
+						}
+					}
+					knowledgeBaseIDs = filtered
+				}
+				if len(tagScopes) > 0 {
+					filteredTags := make([]types.TagScope, 0, len(tagScopes))
+					for _, ts := range tagScopes {
+						if readableSet[ts.KnowledgeBaseID] {
+							filteredTags = append(filteredTags, ts)
+						}
+					}
+					tagScopes = filteredTags
+				}
+				if len(knowledgeIDs) > 0 && h.knowledgeService != nil {
+					filteredDocs := make([]string, 0, len(knowledgeIDs))
+					for _, docID := range knowledgeIDs {
+						if doc, docErr := h.knowledgeService.GetKnowledgeByIDOnly(ctx, docID); docErr == nil && doc != nil && readableSet[doc.KnowledgeBaseID] {
+							filteredDocs = append(filteredDocs, docID)
+						}
+					}
+					knowledgeIDs = filteredDocs
+				}
+			}
+			if len(knowledgeBaseIDs) == 0 && len(knowledgeIDs) == 0 && len(tagScopes) == 0 {
+				c.JSON(http.StatusOK, gin.H{
+					"success": true,
+					"data":    []*types.SearchResult{},
+					"meta":    types.RetrievalMeta{},
+				})
+				return
+			}
+		}
+	}
+
+	if len(knowledgeBaseIDs) == 0 && len(knowledgeIDs) == 0 && len(tagScopes) == 0 {
 		logger.Error(ctx, "No knowledge base IDs, knowledge IDs, or tag scopes provided")
 		c.Error(errors.NewBadRequestError("At least one knowledge_base_id, knowledge_base_ids, knowledge_ids, or scoped tag must be provided"))
 		return
 	}
-	if err := types.AuthorizeTenantAPIKeyKnowledgeTargets(ctx, knowledgeBaseIDs, request.KnowledgeIDs); err != nil {
+	if err := types.AuthorizeTenantAPIKeyKnowledgeTargets(ctx, knowledgeBaseIDs, knowledgeIDs); err != nil {
 		c.Error(err)
 		return
 	}
@@ -1021,14 +1079,14 @@ func (h *Handler) SearchKnowledge(c *gin.Context) {
 		ctx,
 		"Knowledge search request, knowledge base IDs: %v, knowledge IDs: %v, tag scopes: %d, query: %s",
 		secutils.SanitizeForLogArray(knowledgeBaseIDs),
-		secutils.SanitizeForLogArray(request.KnowledgeIDs),
+		secutils.SanitizeForLogArray(knowledgeIDs),
 		len(tagScopes),
 		secutils.SanitizeForLog(request.Query),
 	)
 
 	// Directly call knowledge retrieval service without LLM summarization
 	retrieval, err := h.sessionService.SearchKnowledge(
-		ctx, knowledgeBaseIDs, request.KnowledgeIDs, tagScopes, request.Query, opts,
+		ctx, knowledgeBaseIDs, knowledgeIDs, tagScopes, request.Query, opts,
 	)
 	if err != nil {
 		// Typed AppErrors (e.g. an unknown rerank model_id) keep their code.
@@ -1047,6 +1105,43 @@ func (h *Handler) SearchKnowledge(c *gin.Context) {
 		"data":    rewriter.CopyReferences(ctx, retrieval.Results),
 		"meta":    retrieval.Meta,
 	})
+}
+
+// resolveReadableSpaceIDs returns all Space IDs the authenticated Member is
+// authorized to read (own tenant readable Spaces plus non-Personal-Vault
+// organization-shared KBs).
+func (h *Handler) resolveReadableSpaceIDs(ctx context.Context) ([]string, map[string]bool, error) {
+	readableKBs, err := h.knowledgebaseService.ListKnowledgeBases(ctx)
+	if err != nil {
+		return nil, nil, err
+	}
+	ids := make([]string, 0, len(readableKBs))
+	set := make(map[string]bool, len(readableKBs))
+	for _, kb := range readableKBs {
+		if kb == nil || kb.ID == "" || set[kb.ID] {
+			continue
+		}
+		set[kb.ID] = true
+		ids = append(ids, kb.ID)
+	}
+	if h.kbShareService != nil {
+		caller := types.CallerFromContext(ctx)
+		if caller.UserID != "" && caller.TenantID != 0 {
+			if sharedList, shareErr := h.kbShareService.ListSharedKnowledgeBases(ctx, caller.TenantID, caller.Role); shareErr == nil {
+				for _, info := range sharedList {
+					if info == nil || info.KnowledgeBase == nil || info.KnowledgeBase.ID == "" {
+						continue
+					}
+					if info.KnowledgeBase.SpaceType == types.SpaceTypePersonalVault || set[info.KnowledgeBase.ID] {
+						continue
+					}
+					set[info.KnowledgeBase.ID] = true
+					ids = append(ids, info.KnowledgeBase.ID)
+				}
+			}
+		}
+	}
+	return ids, set, nil
 }
 
 // maxQueryImageBytes bounds a query image so one request cannot turn into a

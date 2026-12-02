@@ -198,13 +198,13 @@ func classifyFactoryError(
 	}
 }
 
-// authorizeKBAccess is a service wrapper around access.AuthorizeKBAccess
-// so HybridSearch and its tests keep calling through knowledgeBaseService.
+// authorizeKBAccess is a service wrapper around access.AuthorizeSpaceKBAccess
+// so HybridSearch and its tests enforce three-tier Space read boundaries.
 func (s *knowledgeBaseService) authorizeKBAccess(
 	ctx context.Context,
 	kbs []*types.KnowledgeBase,
 ) error {
-	return access.AuthorizeKBAccess(ctx, s.kbShareService, kbs)
+	return access.AuthorizeSpaceKBAccess(ctx, s.kbShareService, s.spaceMemberService, kbs)
 }
 
 // validateSameEmbeddingModel rejects multi-KB searches that span more than

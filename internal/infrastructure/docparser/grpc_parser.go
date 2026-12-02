@@ -1,6 +1,7 @@
 package docparser
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"io"
@@ -302,4 +303,42 @@ func (p *GRPCDocumentReader) PreprocessImage(ctx context.Context, image []byte) 
 		return nil, true, nil
 	}
 	return resp.GetImage(), false, nil
+}
+
+// ConvertToPDF implements interfaces.PDFConverter over DocReader's gRPC
+// ConvertToPDF RPC (ADR-0004).
+func (p *GRPCDocumentReader) ConvertToPDF(
+	ctx context.Context, content []byte, fileName, fileType string,
+) ([]byte, int, error) {
+	p.mu.RLock()
+	client := p.client
+	p.mu.RUnlock()
+	if client == nil {
+		return nil, 0, errNotConnected
+	}
+
+	maxFileSize := getMaxFileSize()
+	if len(content) > maxFileSize {
+		return nil, 0, status.Errorf(codes.ResourceExhausted,
+			"docreader file content size %d exceeds maximum %d", len(content), maxFileSize)
+	}
+
+	requestID, _ := ctx.Value(types.RequestIDContextKey).(string)
+	resp, err := client.ConvertToPDF(ctx, &proto.ConvertToPDFRequest{
+		FileContent: content,
+		FileName:    fileName,
+		FileType:    fileType,
+		RequestId:   requestID,
+	})
+	if err != nil {
+		return nil, 0, fmt.Errorf("gRPC ConvertToPDF failed: %w", err)
+	}
+	if errMsg := resp.GetError(); errMsg != "" {
+		return nil, 0, fmt.Errorf("docreader ConvertToPDF failed: %s", errMsg)
+	}
+	pdfBytes := resp.GetPdfContent()
+	if len(pdfBytes) == 0 || !bytes.HasPrefix(pdfBytes, []byte("%PDF-")) {
+		return nil, 0, fmt.Errorf("docreader ConvertToPDF did not return a valid PDF document")
+	}
+	return pdfBytes, int(resp.GetPageCount()), nil
 }

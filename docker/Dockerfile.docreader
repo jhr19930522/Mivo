@@ -111,8 +111,12 @@ RUN apt-get update && apt-get install -y \
     libcups2 \
     libglu1-mesa \
     libsm6 \
+    fontconfig \
+    fonts-noto-cjk \
+    fonts-wqy-zenhei \
     libreoffice \
     curl \
+    && fc-cache -fv \
     && rm -rf /var/lib/apt/lists/*
 
 # 安装 grpc_health_probe

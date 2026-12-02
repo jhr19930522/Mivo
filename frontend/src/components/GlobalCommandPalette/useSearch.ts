@@ -1,5 +1,5 @@
 import { ref, watch, onMounted, onBeforeUnmount, computed } from 'vue'
-import { knowledgeSemanticSearch } from '@/api/knowledge-base'
+import { fastMetadataSearch, knowledgeSemanticSearch } from '@/api/knowledge-base'
 import { searchMessages, type MessageSearchGroupItem } from '@/api/chat-history'
 import { useOrganizationStore } from '@/stores/organization'
 import { useChatResourcesStore } from '@/stores/chatResources'
@@ -25,6 +25,26 @@ export interface CmdkAgent {
 export interface CmdkSessionItem {
   id: string
   title: string
+}
+
+export interface CmdkMetadataTag {
+  id: string
+  name: string
+  color?: string
+}
+
+export interface CmdkMetadataHit {
+  id: string
+  kbId: string
+  kbName: string
+  spaceType?: string
+  title: string
+  fileName: string
+  fileType: string
+  folderPath: string
+  parseStatus?: string
+  tags: CmdkMetadataTag[]
+  updatedAt?: string
 }
 
 export interface CmdkChunk {
@@ -54,52 +74,63 @@ export interface CmdkMsgGroup {
   items: MessageSearchGroupItem[]
 }
 
+export type CmdkSearchEngine = 'metadata' | 'knowledge' | 'messages'
+
 /**
- * useCmdkSearch — debounced, cancellable search that fans out to
- *   • /api/v1/knowledge-search (chunks / files)
- *   • /api/v1/messages/search  (chat history)
- * and produces three client-side groups: kbs / files / messages.
+ * useCmdkSearch — 80ms-debounced, cancellable dual-engine search that issues
+ * independent concurrent queries to:
+ *   • GET  /api/v1/knowledge/fast-search (sub-20ms PostgreSQL pinyin/metadata)
+ *   • POST /api/v1/knowledge-search      (hybrid semantic + BM25 + rerank body)
+ *   • (non-workbench mode only) /api/v1/messages/search (chat history)
  *
- * Cancellation is implemented with a monotonically-increasing request id so
- * that stale responses are dropped (AbortController is not used to keep the
- * backend API untouched).
+ * Each engine updates its reactive result list and loading flag independently
+ * as soon as its response settles so fast metadata hits render immediately
+ * above streaming hybrid body hits without being blocked by slow reranking.
  *
- * `lockedKbIds` is a getter returning the current scope. When it returns a
- * non-empty array, chunk search is limited to those KBs and message search
- * is skipped. Changes to the getter's return value re-trigger the search.
+ * Cancellation uses a monotonic request id (`requestSeq`) so stale responses
+ * from any engine are dropped cleanly.
  */
 export function useCmdkSearch(options: {
-  /** When set, scopes knowledge search to these KBs. Re-evaluated on each search. */
+  /** When set, scopes knowledge search to these Spaces. Re-evaluated on each search. */
   lockedKbIds?: () => string[]
   /** Whether the palette may search; closing it invalidates pending work. */
   enabled?: () => boolean
+  /** How many fast metadata hits to request; defaults to 12. */
+  metadataLimit?: number
   /** How many knowledge chunks to keep after grouping; default no-cap. */
   chunkLimit?: number
-  /** Debounce delay in ms. */
+  /** Debounce delay in ms. Defaults to 80ms (Mivo Phase 1 dual-engine Cmd+K). */
   debounceMs?: number
   /** 当前部署是否提供智能体路由；不提供时不发起预加载请求。 */
   agentsEnabled?: () => boolean
 }) {
-  const debounceMs = options.debounceMs ?? 350
+  const debounceMs = options.debounceMs ?? 80
+  const metadataLimit = options.metadataLimit ?? 12
   const workbenchOnly = isWorkbenchOnlyMode()
   let disposed = false
   const isEnabled = () => options.enabled?.() !== false
-  const query = ref('')
-  const loading = ref(false)
-  const hasSearched = ref(false)
-  const searchFailures = ref<Array<'knowledge' | 'messages'>>([])
 
-  // All KBs the current user can see (own + shared). Loaded lazily & cached.
+  const query = ref('')
+  const metadataLoading = ref(false)
+  const bodyLoading = ref(false)
+  const messagesLoading = ref(false)
+  const loading = computed(() => metadataLoading.value || bodyLoading.value || messagesLoading.value)
+  const hasSearched = ref(false)
+  const searchFailures = ref<CmdkSearchEngine[]>([])
+
+  // All Spaces/KBs the current Member can read (own + shared). Loaded lazily & cached.
   const knowledgeBases = ref<CmdkKb[]>([])
   const kbsLoaded = ref(false)
   let kbsLoadingPromise: Promise<boolean> | null = null
 
+  const metadataHits = ref<CmdkMetadataHit[]>([])
+  const totalMetadata = ref(0)
   const fileGroups = ref<CmdkFileGroup[]>([])
   const messageGroups = ref<CmdkMsgGroup[]>([])
   const totalChunks = ref(0)
   const totalMessages = ref(0)
 
-  // Agents the current user can access (own + builtin + shared via orgs).
+  // Agents (disabled in Mivo workbench-only mode).
   const agents = ref<CmdkAgent[]>([])
   const agentsLoaded = ref(false)
   let agentsLoadingPromise: Promise<void> | null = null
@@ -143,14 +174,14 @@ export function useCmdkSearch(options: {
     return kbsLoadingPromise
   }
 
-  // Derived: KB name lookup
+  // Derived: Space/KB name lookup
   const getKbName = (kbId: string): string => {
     if (!kbId) return ''
     const kb = knowledgeBases.value.find(k => k.id === kbId)
     return kb?.name || ''
   }
 
-  // KB name hits (client-side, works even before a remote search returns).
+  // Space name hits (client-side, works even before remote search returns).
   const kbMatches = computed<CmdkKb[]>(() => {
     const q = query.value.trim().toLowerCase()
     if (!q) return []
@@ -159,8 +190,6 @@ export function useCmdkSearch(options: {
       .slice(0, 4)
   })
 
-  // Agents (own + shared). Lazily loaded & cached; no backend search endpoint
-  // exists so we always filter client-side.
   const ensureAgents = async (): Promise<void> => {
     if (disposed || workbenchOnly || options.agentsEnabled?.() === false) return
     if (agentsLoaded.value) return
@@ -215,10 +244,8 @@ export function useCmdkSearch(options: {
       .slice(0, 5)
   })
 
-  // Sessions: no dedicated list API; we re-use whatever menuStore already has
-  // cached (the sidebar already paginates them). Good enough for "jump to a
-  // session I've seen recently" — not a substitute for message-content search.
   const sessionList = computed<CmdkSessionItem[]>(() => {
+    if (workbenchOnly) return []
     const chatMenu = (menuStore.menuArr as any[]).find((m: any) => m.path === 'creatChat')
     const children = (chatMenu?.children as any[]) || []
     return children.map((c: any) => ({
@@ -231,10 +258,6 @@ export function useCmdkSearch(options: {
     if (workbenchOnly) return []
     const q = query.value.trim().toLowerCase()
     if (!q) return []
-    // If a session already appears in the message-content group, suppress it
-    // here — showing the same session title twice (once with a message hit,
-    // once by title match) is noise. The message-group entry is strictly
-    // more informative (it shows which message matched), so it wins.
     const coveredBySession = new Set(messageGroups.value.map(g => g.sessionId))
     return sessionList.value
       .filter(s => s.title && s.title.toLowerCase().includes(q))
@@ -248,6 +271,8 @@ export function useCmdkSearch(options: {
 
   const clearResults = () => {
     searchFailures.value = []
+    metadataHits.value = []
+    totalMetadata.value = 0
     fileGroups.value = []
     messageGroups.value = []
     totalChunks.value = 0
@@ -260,124 +285,212 @@ export function useCmdkSearch(options: {
     requestSeq++
     if (debounceTimer !== null) clearTimeout(debounceTimer)
     debounceTimer = null
-    loading.value = false
+    metadataLoading.value = false
+    bodyLoading.value = false
+    messagesLoading.value = false
     clearResults()
     return requestSeq
   }
 
   const isCurrent = (seq: number) => !disposed && isEnabled() && seq === requestSeq
 
-  const runSearch = async (q: string, seq: number) => {
+  const recordFailure = (engine: CmdkSearchEngine) => {
+    if (!searchFailures.value.includes(engine)) {
+      searchFailures.value = [...searchFailures.value, engine]
+    }
+  }
+
+  const runMetadataEngine = async (q: string, seq: number, scoped: boolean, locked: string[]) => {
     if (!isCurrent(seq)) return
-    loading.value = true
+    if (typeof fastMetadataSearch !== 'function') {
+      metadataLoading.value = false
+      return
+    }
+    try {
+      const res: any = await fastMetadataSearch({
+        q,
+        knowledge_base_ids: scoped ? locked : undefined,
+        limit: metadataLimit,
+      })
+      if (!isCurrent(seq)) return
+      if (!res?.success || (res.data !== null && !Array.isArray(res.data))) {
+        throw new Error('Invalid fast metadata search response')
+      }
+      const rows = (res.data || []) as any[]
+      metadataHits.value = rows.map((item) => ({
+        id: String(item.id || ''),
+        kbId: String(item.knowledge_base_id || ''),
+        kbName: item.knowledge_base_name || getKbName(String(item.knowledge_base_id || '')),
+        spaceType: item.space_type || '',
+        title: item.title || item.file_name || String(item.id || ''),
+        fileName: item.file_name || item.title || '',
+        fileType: item.file_type || '',
+        folderPath: item.folder_path || '',
+        parseStatus: item.parse_status || '',
+        tags: Array.isArray(item.tags)
+          ? item.tags.map((t: any) => ({
+              id: String(t.id || ''),
+              name: String(t.name || ''),
+              color: t.color,
+            }))
+          : [],
+        updatedAt: item.updated_at || '',
+      }))
+      totalMetadata.value = typeof res.total === 'number' ? res.total : metadataHits.value.length
+    } catch (err) {
+      if (!isCurrent(seq)) return
+      metadataHits.value = []
+      totalMetadata.value = 0
+      recordFailure('metadata')
+      console.error('[cmdk] fast metadata search failed', err)
+    } finally {
+      if (isCurrent(seq)) {
+        metadataLoading.value = false
+      }
+    }
+  }
+
+  const runBodyEngine = async (q: string, seq: number, scoped: boolean, locked: string[]) => {
+    if (!isCurrent(seq)) return
+    try {
+      let knowledgeAvailable = true
+      let kbIds: string[]
+      if (scoped) {
+        kbIds = locked
+      } else {
+        knowledgeAvailable = await ensureKbs()
+        if (!isCurrent(seq)) return
+        kbIds = knowledgeBases.value.map(k => k.id)
+      }
+      if (!knowledgeAvailable) {
+        throw new Error('Knowledge base discovery failed')
+      }
+
+      const chunks: any[] = kbIds.length > 0
+        ? await knowledgeSemanticSearch({ query: q, knowledge_base_ids: kbIds }).then((res: any) => {
+            // A nil Go slice is serialized as null, which is a valid empty result.
+            if (!res?.success || (res.data !== null && !Array.isArray(res.data))) {
+              throw new Error('Invalid knowledge search response')
+            }
+            return res.data || []
+          })
+        : []
+
+      if (!isCurrent(seq)) return
+
+      const fmap = new Map<string, CmdkFileGroup>()
+      for (const item of chunks) {
+        const kid = item.knowledge_id || 'unknown'
+        if (!fmap.has(kid)) {
+          fmap.set(kid, {
+            knowledgeId: kid,
+            kbId: item.knowledge_base_id || '',
+            title: item.knowledge_title || item.knowledge_filename || kid,
+            kbName: getKbName(item.knowledge_base_id),
+            chunks: [],
+          })
+        }
+        fmap.get(kid)!.chunks.push({
+          id: item.id,
+          chunk_index: item.chunk_index,
+          knowledge_id: kid,
+          knowledge_base_id: item.knowledge_base_id || '',
+          knowledge_title: item.knowledge_title || '',
+          kb_name: getKbName(item.knowledge_base_id),
+          content: item.content || '',
+          matched_content: item.matched_content,
+          match_type: item.match_type || 'vector',
+          score: item.score || 0,
+        })
+      }
+      fileGroups.value = Array.from(fmap.values())
+      totalChunks.value = chunks.length
+    } catch (err) {
+      if (!isCurrent(seq)) return
+      fileGroups.value = []
+      totalChunks.value = 0
+      recordFailure('knowledge')
+      console.error('[cmdk] knowledge search failed', err)
+    } finally {
+      if (isCurrent(seq)) {
+        bodyLoading.value = false
+      }
+    }
+  }
+
+  const runMessagesEngine = async (q: string, seq: number, scoped: boolean) => {
+    if (!isCurrent(seq)) return
+    if (scoped || workbenchOnly) {
+      messageGroups.value = []
+      totalMessages.value = 0
+      messagesLoading.value = false
+      return
+    }
+    // Wait for initial KB discovery settlement before firing legacy message
+    // search so closing/unmounting while preload is pending never dispatches
+    // obsolete message requests; ignore discovery failure so message hits
+    // still succeed independently.
+    await ensureKbs()
+    if (!isCurrent(seq)) return
+    try {
+      const msgRes: any = await searchMessages({ query: q, mode: 'hybrid', limit: 30 }).then((res: any) => {
+        if (!res?.success || !res.data || (res.data.items !== null && !Array.isArray(res.data.items))) {
+          throw new Error('Invalid message search response')
+        }
+        return { ...res.data, items: res.data.items || [] }
+      })
+      if (!isCurrent(seq)) return
+
+      const mmap = new Map<string, CmdkMsgGroup>()
+      const items: MessageSearchGroupItem[] = msgRes.items || []
+      for (const m of items) {
+        const sid = m.session_id || 'unknown'
+        if (!mmap.has(sid)) {
+          mmap.set(sid, {
+            sessionId: sid,
+            sessionTitle: m.session_title || '',
+            items: [],
+          })
+        }
+        mmap.get(sid)!.items.push(m)
+      }
+      messageGroups.value = Array.from(mmap.values())
+      totalMessages.value = msgRes.total || items.length
+    } catch (err) {
+      if (!isCurrent(seq)) return
+      messageGroups.value = []
+      totalMessages.value = 0
+      recordFailure('messages')
+      console.error('[cmdk] message search failed', err)
+    } finally {
+      if (isCurrent(seq)) {
+        messagesLoading.value = false
+      }
+    }
+  }
+
+  const runSearch = (q: string, seq: number) => {
+    if (!isCurrent(seq)) return
     hasSearched.value = true
     searchFailures.value = []
 
-    // Determine knowledge_base_ids for chunk search. A non-empty lockedKbIds
-    // narrows the scope and also disables message search (out of scope).
     const locked = (options.lockedKbIds?.() || []).slice()
     const scoped = locked.length > 0
-    let knowledgeAvailable = true
-    let kbIds: string[]
-    if (scoped) {
-      kbIds = locked
-    } else {
-      knowledgeAvailable = await ensureKbs()
-      kbIds = knowledgeBases.value.map(k => k.id)
+
+    // Fire all active engines independently in parallel without Promise.allSettled
+    // blocking so sub-20ms metadata hits render immediately above streaming body hits.
+    metadataLoading.value = typeof fastMetadataSearch === 'function'
+    bodyLoading.value = true
+    messagesLoading.value = !scoped && !workbenchOnly
+
+    void runMetadataEngine(q, seq, scoped, locked)
+    void runBodyEngine(q, seq, scoped, locked)
+    if (!scoped && !workbenchOnly) {
+      void runMessagesEngine(q, seq, scoped)
     }
-    if (!isCurrent(seq)) return
-
-    const knowledgePromise = !knowledgeAvailable
-      ? Promise.reject(new Error('Knowledge base discovery failed'))
-      : kbIds.length > 0
-        ? knowledgeSemanticSearch({ query: q, knowledge_base_ids: kbIds })
-            .then((res: any) => {
-              // A nil Go slice is serialized as null, which is a valid empty result.
-              if (!res?.success || (res.data !== null && !Array.isArray(res.data))) {
-                throw new Error('Invalid knowledge search response')
-              }
-              return res.data || []
-            })
-        : Promise.resolve([])
-
-    const messagesPromise = scoped || workbenchOnly
-      ? Promise.resolve({ items: [], total: 0 })
-      : searchMessages({ query: q, mode: 'hybrid', limit: 30 })
-          .then((res: any) => {
-            if (!res?.success || !res.data || (res.data.items !== null && !Array.isArray(res.data.items))) {
-              throw new Error('Invalid message search response')
-            }
-            return { ...res.data, items: res.data.items || [] }
-          })
-
-    const [knowledgeResult, messageResult] = await Promise.allSettled([knowledgePromise, messagesPromise])
-
-    // Stale response guard.
-    if (!isCurrent(seq)) return
-
-    if (knowledgeResult.status === 'rejected') {
-      searchFailures.value.push('knowledge')
-      console.error('[cmdk] knowledge search failed', knowledgeResult.reason)
-    }
-    if (messageResult.status === 'rejected') {
-      searchFailures.value.push('messages')
-      console.error('[cmdk] message search failed', messageResult.reason)
-    }
-    const chunks = knowledgeResult.status === 'fulfilled' ? knowledgeResult.value : []
-    const msgRes = messageResult.status === 'fulfilled' ? messageResult.value : { items: [], total: 0 }
-
-    // Group chunks by knowledge_id.
-    const fmap = new Map<string, CmdkFileGroup>()
-    for (const item of chunks as any[]) {
-      const kid = item.knowledge_id || 'unknown'
-      if (!fmap.has(kid)) {
-        fmap.set(kid, {
-          knowledgeId: kid,
-          kbId: item.knowledge_base_id || '',
-          title: item.knowledge_title || item.knowledge_filename || kid,
-          kbName: getKbName(item.knowledge_base_id),
-          chunks: [],
-        })
-      }
-      fmap.get(kid)!.chunks.push({
-        id: item.id,
-        chunk_index: item.chunk_index,
-        knowledge_id: kid,
-        knowledge_base_id: item.knowledge_base_id || '',
-        knowledge_title: item.knowledge_title || '',
-        kb_name: getKbName(item.knowledge_base_id),
-        content: item.content || '',
-        matched_content: item.matched_content,
-        match_type: item.match_type || 'vector',
-        score: item.score || 0,
-      })
-    }
-    fileGroups.value = Array.from(fmap.values())
-    totalChunks.value = (chunks as any[]).length
-
-    // Group messages by session_id.
-    const mmap = new Map<string, CmdkMsgGroup>()
-    const items: MessageSearchGroupItem[] = (msgRes as any).items || []
-    for (const m of items) {
-      const sid = m.session_id || 'unknown'
-      if (!mmap.has(sid)) {
-        mmap.set(sid, {
-          sessionId: sid,
-          sessionTitle: m.session_title || '',
-          items: [],
-        })
-      }
-      mmap.get(sid)!.items.push(m)
-    }
-    messageGroups.value = Array.from(mmap.values())
-    totalMessages.value = (msgRes as any).total || items.length
-
-    loading.value = false
   }
 
-  // Compare complete scope snapshots independent of order. The sync watcher
-  // still sees intermediate values from in-place multi-KB mutations; callers
-  // should replace the array atomically when reordering the same set of IDs.
+  // Compare complete scope snapshots independent of order.
   const lockedSignature = () =>
     (options.lockedKbIds?.() || []).slice().sort().join(',')
 
@@ -386,7 +499,7 @@ export function useCmdkSearch(options: {
     if (disposed || !isEnabled() || !trimmed || loading.value) return
     if (debounceTimer) clearTimeout(debounceTimer)
     debounceTimer = null
-    void runSearch(trimmed, ++requestSeq)
+    runSearch(trimmed, ++requestSeq)
   }
 
   watch([query, lockedSignature, isEnabled], ([val]) => {
@@ -395,7 +508,7 @@ export function useCmdkSearch(options: {
     if (!trimmed || !isCurrent(seq)) return
     debounceTimer = setTimeout(() => {
       debounceTimer = null
-      void runSearch(trimmed, seq)
+      runSearch(trimmed, seq)
     }, debounceMs)
   }, { flush: 'sync' })
 
@@ -405,11 +518,9 @@ export function useCmdkSearch(options: {
   })
 
   onMounted(() => {
-    // Preload KB and agent lists so name matches show up instantly on first
-    // keystroke. Sessions come from the menuStore (already populated by the
-    // sidebar) so no extra fetch needed here.
+    // Preload Space list so Space name matches & body scope are ready immediately.
     ensureKbs()
-    if (options.agentsEnabled?.() !== false) {
+    if (!workbenchOnly && options.agentsEnabled?.() !== false) {
       ensureAgents()
     }
   })
@@ -417,10 +528,14 @@ export function useCmdkSearch(options: {
   return {
     query,
     loading,
+    metadataLoading,
+    bodyLoading,
     hasSearched,
     searchFailures,
     retrySearch,
     knowledgeBases,
+    metadataHits,
+    totalMetadata,
     fileGroups,
     messageGroups,
     kbMatches,
