@@ -1368,6 +1368,20 @@ export default {
     }
   },
   knowledgeBase: {
+    workbench: {
+      spacesHeading: '空间',
+      createSpace: '新建空间',
+      emptySpaces: '暂无空间',
+      selectSpaceHint: '选择或创建一个空间以浏览文档',
+      spaceTypePublicPlaza: '公共广场',
+      spaceTypeDepartmentProject: '部门与项目空间',
+      spaceTypePersonalVault: '个人保险箱',
+      tagsHeading: '标签',
+      clearTagFilter: '清除',
+      collapseLeftPane: '收起导航栏',
+      expandLeftPane: '展开导航栏',
+      closeReader: '关闭阅读抽屉 (Esc)'
+    },
     tagAddAction: '添加标签',
     documentCount: '{count} 个文档',
     filters: '筛选',

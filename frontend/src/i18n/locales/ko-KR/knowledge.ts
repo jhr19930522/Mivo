@@ -1368,6 +1368,20 @@ export default {
     }
   },
   knowledgeBase: {
+    workbench: {
+      spacesHeading: '스페이스',
+      createSpace: '새 스페이스',
+      emptySpaces: '스페이스가 없습니다',
+      selectSpaceHint: '문서를 탐색할 스페이스를 선택하거나 만드세요',
+      spaceTypePublicPlaza: '공개 광장',
+      spaceTypeDepartmentProject: '부서·프로젝트 스페이스',
+      spaceTypePersonalVault: '개인 보관함',
+      tagsHeading: '태그',
+      clearTagFilter: '초기화',
+      collapseLeftPane: '탐색 패널 접기',
+      expandLeftPane: '탐색 패널 펼치기',
+      closeReader: '읽기 창 닫기 (Esc)'
+    },
     tagAddAction: '태그 추가',
     documentCount: '문서 {count}개',
     filters: '필터',

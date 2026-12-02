@@ -1368,6 +1368,20 @@ export default {
     }
   },
   knowledgeBase: {
+    workbench: {
+      spacesHeading: '空間',
+      createSpace: '新增空間',
+      emptySpaces: '暫無空間',
+      selectSpaceHint: '選擇或建立一個空間以瀏覽文件',
+      spaceTypePublicPlaza: '公共廣場',
+      spaceTypeDepartmentProject: '部門與專案空間',
+      spaceTypePersonalVault: '個人保險箱',
+      tagsHeading: '標籤',
+      clearTagFilter: '清除',
+      collapseLeftPane: '收合導覽列',
+      expandLeftPane: '展開導覽列',
+      closeReader: '關閉閱讀抽屜 (Esc)'
+    },
     tagAddAction: '新增標籤',
     documentCount: '{count} 個文件',
     filters: '篩選',

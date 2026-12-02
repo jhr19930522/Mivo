@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
+import { RecycleScroller } from 'vue-virtual-scroller';
 import { formatFileSize } from '@/utils/files';
 import KnowledgeTagPopover from './KnowledgeTagPopover.vue';
 import DocumentFileIcon from './DocumentFileIcon.vue';
@@ -40,12 +41,16 @@ const props = defineProps<{
   items: KnowledgeItem[];
   kbId: string;
   selectedIds: Set<string>;
+  /** Currently open Document in the docked right reading drawer. */
+  activeDocumentId?: string;
   canEdit: boolean;
   canDownload: boolean;
   canMutateKnowledge: boolean;
   canMutateDocument?: (item: KnowledgeItem) => boolean;
   traceVisibleIds: Record<string, boolean>;
   loading?: boolean;
+  /** Optional optimistic tag save handler delegated from parent workbench. */
+  saveTags?: (knowledgeId: string, tagIds: string[], tags: Tag[]) => Promise<void> | void;
   /** Every folder of the knowledge base, for the "move to folder" picker. */
   folderOptions?: FolderOption[];
   /**
@@ -89,6 +94,7 @@ const emit = defineEmits<{
 const { t } = useI18n();
 const tagEditorId = ref<string | null>(null);
 const subFolderRows = computed(() => props.subFolders || []);
+const virtualRowHeight = computed(() => (props.showFolderPath ? 92 : 70));
 const openFolder = (folder: FolderEntry) => emit('open-folder', folder.path);
 const canMutateRow = (item: KnowledgeItem): boolean =>
   props.canMutateDocument ? props.canMutateDocument(item) : props.canMutateKnowledge;
@@ -323,8 +329,21 @@ const handleAction = (action: 'download' | 'edit' | 'reparse' | 'cancel-parse' |
     </div>
 
     <div class="doc-list-body" role="rowgroup">
-      <div v-for="item in items" :key="item.id" class="doc-list-row"
-        :class="{ selected: selectedIds.has(item.id), 'menu-open': moreOpen === item.id }" :data-select-id="item.id"
+      <RecycleScroller
+        class="doc-list-scroller"
+        :items="items"
+        :item-size="virtualRowHeight"
+        key-field="id"
+        :buffer="360"
+        page-mode
+        v-slot="{ item }"
+      >
+      <div class="doc-list-row"
+        :class="{
+          selected: selectedIds.has(item.id),
+          'is-reading': activeDocumentId === item.id,
+          'menu-open': moreOpen === item.id,
+        }" :data-select-id="item.id"
         role="row" @click="emit('open', item)">
         <div class="cell cell-check" role="cell" @click.stop>
           <t-checkbox v-if="canEdit || canDownload" class="doc-list-check" size="small" :checked="selectedIds.has(item.id)" :title="item.file_name"
@@ -359,6 +378,7 @@ const handleAction = (action: 'download' | 'edit' | 'reparse' | 'cancel-parse' |
         <div class="cell cell-tags" role="cell">
           <KnowledgeTagPopover :kb-id="kbId" :knowledge-id="item.id" :tags="item.tags || []" :disabled="!canMutateRow(item)"
             :visible="tagEditorId === item.id"
+            :save-tags="saveTags"
             @update:visible="(visible: boolean) => { if (visible) tagEditorId = item.id; else if (tagEditorId === item.id) tagEditorId = null }"
             @changed="emit('tags-changed', $event)">
             <div class="row-tag-trigger">
@@ -495,6 +515,7 @@ const handleAction = (action: 'download' | 'edit' | 'reparse' | 'cancel-parse' |
           </t-popup>
         </div>
       </div>
+      </RecycleScroller>
     </div>
     </section>
   </div>
@@ -563,8 +584,15 @@ const handleAction = (action: 'download' | 'edit' | 'reparse' | 'cancel-parse' |
 .doc-list-body {
   display: flex;
   flex-direction: column;
-  gap: 2px;
   padding: 6px 0 72px;
+}
+
+.doc-list-scroller {
+  width: 100%;
+}
+
+.doc-list-row.is-reading:not(.selected) {
+  background: var(--app-selection-bg);
 }
 
 .doc-section + .doc-section {

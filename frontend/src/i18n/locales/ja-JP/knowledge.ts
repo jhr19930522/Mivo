@@ -55,6 +55,20 @@ export default {
     closeConfirmKeep: 'アップロードを続ける'
   },
   knowledgeBase: {
+    workbench: {
+      spacesHeading: 'スペース',
+      createSpace: '新規スペース',
+      emptySpaces: 'スペースがありません',
+      selectSpaceHint: 'ドキュメントを閲覧するスペースを選択または作成してください',
+      spaceTypePublicPlaza: 'パブリック広場',
+      spaceTypeDepartmentProject: '部門・プロジェクト',
+      spaceTypePersonalVault: '個人ボルト',
+      tagsHeading: 'タグ',
+      clearTagFilter: 'クリア',
+      collapseLeftPane: 'ナビゲーションを折りたたむ',
+      expandLeftPane: 'ナビゲーションを展開',
+      closeReader: '閲覧パネルを閉じる (Esc)'
+    },
     tagAddAction: 'タグを追加',
     documentCount: '{count} 件のドキュメント',
     filters: '絞り込み',

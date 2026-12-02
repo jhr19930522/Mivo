@@ -1,6 +1,7 @@
 import type { Router } from 'vue-router'
 import type { Composer } from 'vue-i18n'
 import { openNewUserGuide } from '@/config/contextualGuides'
+import { isWorkbenchHiddenCommand } from '@/config/mivoMode'
 import { useAssistantStore } from '@/stores/assistant'
 import { useSettingsStore } from '@/stores/settings'
 
@@ -38,7 +39,7 @@ function assistantName(t: Composer['t']): string {
  */
 export function buildCommands(ctx: CommandContext): CmdkCommand[] {
   const { router, t, close } = ctx
-  return [
+  const commands: CmdkCommand[] = [
     {
       id: 'open-assistant',
       label: t('commandPalette.quick.assistant', { name: assistantName(t) }),
@@ -112,6 +113,7 @@ export function buildCommands(ctx: CommandContext): CmdkCommand[] {
       },
     },
   ]
+  return commands.filter((cmd) => !isWorkbenchHiddenCommand(cmd.id))
 }
 
 /**

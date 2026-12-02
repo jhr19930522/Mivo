@@ -1368,6 +1368,20 @@ export default {
     }
   },
   knowledgeBase: {
+    workbench: {
+      spacesHeading: 'Пространства',
+      createSpace: 'Новое пространство',
+      emptySpaces: 'Пространств пока нет',
+      selectSpaceHint: 'Выберите или создайте пространство для просмотра документов',
+      spaceTypePublicPlaza: 'Общая площадь',
+      spaceTypeDepartmentProject: 'Отделы и проекты',
+      spaceTypePersonalVault: 'Личное хранилище',
+      tagsHeading: 'Теги',
+      clearTagFilter: 'Сбросить',
+      collapseLeftPane: 'Свернуть панель навигации',
+      expandLeftPane: 'Развернуть панель навигации',
+      closeReader: 'Закрыть панель чтения (Esc)'
+    },
     tagAddAction: 'Добавить теги',
     documentCount: 'Документов: {count}',
     filters: 'Фильтры',
