@@ -478,19 +478,12 @@ const openMetadataHit = (item: CmdkMetadataHit) => {
   commandPaletteStore.pushRecent(query.value)
   commandPaletteStore.closePalette()
   if (!item.kbId || !item.id) return
-  const currentKbId = typeof route.params.kbId === 'string' ? route.params.kbId : ''
-  if (currentKbId === item.kbId) {
-    window.dispatchEvent(
-      new CustomEvent('weknora:open-knowledge', {
-        detail: { kbId: item.kbId, knowledgeId: item.id },
-      }),
-    )
-    return
+  sourceTarget.value = {
+    knowledgeId: item.id,
+    knowledgeBaseId: item.kbId,
+    title: item.title,
+    fileName: item.fileName || item.title,
   }
-  router.push({
-    path: `/platform/knowledge-bases/${item.kbId}`,
-    query: { knowledge_id: item.id },
-  })
 }
 
 const chunkAnchorLabel = (chunk: CmdkChunk) => formatSearchHitAnchorLabel(chunk, t)

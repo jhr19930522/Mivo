@@ -1400,7 +1400,7 @@ export default {
       selectSpaceHint: '选择或创建一个空间以浏览文档',
       spaceTypePublicPlaza: '公共广场',
       spaceTypeDepartmentProject: '部门与项目空间',
-      spaceTypePersonalVault: '个人保险箱',
+      spaceTypePersonalVault: '个人私密库',
       tagsHeading: '标签',
       clearTagFilter: '清除',
       collapseLeftPane: '收起导航栏',
@@ -1916,7 +1916,7 @@ export default {
     tier: {
       publicPlaza: '公共广场',
       departmentProject: '部门 / 项目空间',
-      personalVault: '个人空间'
+      personalVault: '个人私密库'
     },
     role: {
       space_admin: '空间管理员',
@@ -1928,7 +1928,7 @@ export default {
       navLabel: '成员与角色',
       title: '空间成员与角色',
       description: '为本空间成员分配空间管理员、编辑者、贡献者或查看者角色。',
-      personalVaultNotice: '个人空间仅对创建者本人可见，不支持添加其他成员。',
+      personalVaultNotice: '个人私密库仅对创建者本人可见，不支持添加其他成员。',
       identifierPlaceholder: '输入成员邮箱或成员 ID',
       addButton: '分配角色',
       empty: '当前空间暂无成员',
@@ -1944,7 +1944,7 @@ export default {
     externalApi: {
       title: '允许外部 API 检索',
       description: '开启后，拥有本空间读取权限的成员可通过个人 API Key 经外部 REST 或 MCP 工具只读检索本空间内容（默认关闭）。',
-      personalVaultDisabledDesc: '个人空间始终严格私有，永久禁止通过外部 API 或 MCP 访问。',
+      personalVaultDisabledDesc: '个人私密库始终严格私有，永久禁止通过外部 API 或 MCP 访问。',
       adminOnlyHint: '仅空间管理员可修改本空间的外部 API 检索开关。'
     }
   }

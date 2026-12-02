@@ -46,12 +46,13 @@ type wikiPageRawReadKey struct{}
 
 // wikiPageService implements the WikiPageService interface
 type wikiPageService struct {
-	repo            interfaces.WikiPageRepository
-	chunkRepo       interfaces.ChunkRepository
-	kbService       interfaces.KnowledgeBaseService
-	kbShareService  interfaces.KBShareService
-	taskPendingRepo interfaces.TaskPendingOpsRepository
-	redisClient     *redis.Client
+	repo               interfaces.WikiPageRepository
+	chunkRepo          interfaces.ChunkRepository
+	kbService          interfaces.KnowledgeBaseService
+	kbShareService     interfaces.KBShareService
+	spaceMemberService interfaces.SpaceMemberService
+	taskPendingRepo    interfaces.TaskPendingOpsRepository
+	redisClient        *redis.Client
 }
 
 const maxWikiSearchKnowledgeBases = 32
@@ -64,14 +65,20 @@ func NewWikiPageService(
 	taskPendingRepo interfaces.TaskPendingOpsRepository,
 	redisClient *redis.Client,
 	kbShareService interfaces.KBShareService,
+	spaceMemberService ...interfaces.SpaceMemberService,
 ) interfaces.WikiPageService {
+	var spaceSvc interfaces.SpaceMemberService
+	if len(spaceMemberService) > 0 {
+		spaceSvc = spaceMemberService[0]
+	}
 	return &wikiPageService{
-		repo:            repo,
-		chunkRepo:       chunkRepo,
-		kbService:       kbService,
-		kbShareService:  kbShareService,
-		taskPendingRepo: taskPendingRepo,
-		redisClient:     redisClient,
+		repo:               repo,
+		chunkRepo:          chunkRepo,
+		kbService:          kbService,
+		kbShareService:     kbShareService,
+		spaceMemberService: spaceSvc,
+		taskPendingRepo:    taskPendingRepo,
+		redisClient:        redisClient,
 	}
 }
 
@@ -1361,8 +1368,8 @@ func (s *wikiPageService) SearchPagesAcross(
 		return nil, apperrors.NewUnauthorizedError("tenant id is required")
 	}
 	// Authorize before inspecting KB settings so an unauthorized caller gets
-	// the same NotFound for a foreign KB regardless of its wiki setting.
-	if err := access.AuthorizeKBAccess(ctx, s.kbShareService, authorized); err != nil {
+	// the same NotFound for a foreign or unjoined Space regardless of its wiki setting.
+	if err := access.AuthorizeSpaceKBAccess(ctx, s.kbShareService, s.spaceMemberService, authorized); err != nil {
 		return nil, err
 	}
 	for _, kb := range authorized {

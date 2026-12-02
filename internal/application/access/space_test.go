@@ -188,6 +188,42 @@ func TestResolveKB_PublicPlazaDefaultContributorAndOverrides(t *testing.T) {
 	); !errors.Is(err, ErrForbidden) {
 		t.Fatalf("expected viewer override to be denied write in Public Plaza, got %v", err)
 	}
+
+	// Workspace Owner & System Admin hold SpaceAdmin on an unowned default Public Plaza
+	// so it is never orphaned, while regular Members stay Contributor.
+	ownerGrant, err := ResolveKB(
+		context.Background(),
+		KBRequest{
+			Caller:     types.Caller{TenantID: 1, UserID: "workspace-owner", Role: types.TenantRoleOwner},
+			SpaceRoles: roles,
+		},
+		plaza,
+		types.OrgRoleAdmin,
+		nil,
+		nil,
+	)
+	if err != nil || ownerGrant.SpaceRole != types.SpaceRoleSpaceAdmin {
+		t.Fatalf("expected workspace owner to hold space_admin on default Public Plaza, got grant=%+v err=%v", ownerGrant, err)
+	}
+
+	sysCtx := context.WithValue(context.Background(), types.UserContextKey, &types.User{
+		ID:                  "sys-admin",
+		CanAccessAllTenants: true,
+	})
+	sysGrant, err := ResolveKB(
+		sysCtx,
+		KBRequest{
+			Caller:     types.Caller{TenantID: 1, UserID: "sys-admin", Role: types.TenantRoleViewer},
+			SpaceRoles: roles,
+		},
+		plaza,
+		types.OrgRoleAdmin,
+		nil,
+		nil,
+	)
+	if err != nil || sysGrant.SpaceRole != types.SpaceRoleSpaceAdmin {
+		t.Fatalf("expected System Admin to hold space_admin on default Public Plaza, got grant=%+v err=%v", sysGrant, err)
+	}
 }
 
 func TestResolveKB_DepartmentProjectSpaceEnforcesMembershipAndRoles(t *testing.T) {

@@ -18,14 +18,15 @@ test('inferSpaceType honors explicit Mivo space_type values and falls back clean
     inferSpaceType({ id: 's3', name: 'My Vault', space_type: 'personal_vault' }),
     'personal_vault',
   )
-  // Legacy records without space_type
+  // Legacy records without space_type follow the single canonical fallback
+  // ('department_project'), matching spaceGrouping.normalizeSpaceType and backend DefaultSpaceType.
   assert.equal(
     inferSpaceType({ id: 's4', name: 'Shared Team', isMine: false }, 'member-1'),
     'department_project',
   )
   assert.equal(
-    inferSpaceType({ id: 's5', name: 'My Drafts', isMine: true, creator_id: 'member-1' }, 'member-1'),
-    'personal_vault',
+    inferSpaceType({ id: 's5', name: 'Legacy Own Space', isMine: true, creator_id: 'member-1' }, 'member-1'),
+    'department_project',
   )
   assert.equal(
     inferSpaceType({ id: 's6', name: 'Colleague KB', isMine: true, creator_id: 'member-2' }, 'member-1'),

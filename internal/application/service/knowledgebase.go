@@ -450,34 +450,18 @@ func (s *knowledgeBaseService) ListKnowledgeBases(ctx context.Context) ([]*types
 				})
 				return nil, roleErr
 			}
+			privilegedPlazaAdmin := types.IsPublicPlazaWorkspaceAdmin(ctx, types.CallerFromContext(ctx))
 			visible := make([]*types.KnowledgeBase, 0, len(kbs))
 			for _, kb := range kbs {
 				if kb == nil {
 					continue
 				}
-				switch kb.SpaceType {
-				case types.SpaceTypePersonalVault:
-					if kb.CreatorID != "" && kb.CreatorID == userID {
-						kb.MyRole = types.SpaceRoleSpaceAdmin
-						visible = append(visible, kb)
-					}
-				case types.SpaceTypePublicPlaza:
-					role := types.SpaceRoleContributor
-					if r, ok := roleMap[kb.ID]; ok && r.IsValid() {
-						role = r
-					} else if kb.CreatorID != "" && kb.CreatorID == userID {
-						role = types.SpaceRoleSpaceAdmin
-					}
+				explicitRole, hasExplicit := roleMap[kb.ID]
+				if role, allowed := types.ResolveSpaceMemberRole(
+					kb, userID, explicitRole, hasExplicit, privilegedPlazaAdmin,
+				); allowed {
 					kb.MyRole = role
 					visible = append(visible, kb)
-				default:
-					if r, ok := roleMap[kb.ID]; ok && r.IsValid() {
-						kb.MyRole = r
-						visible = append(visible, kb)
-					} else if kb.CreatorID != "" && kb.CreatorID == userID {
-						kb.MyRole = types.SpaceRoleSpaceAdmin
-						visible = append(visible, kb)
-					}
 				}
 			}
 			kbs = visible
@@ -1001,7 +985,7 @@ func (s *knowledgeBaseService) rejectEmbeddingModelChange(
 		return err
 	}
 	if total > 0 {
-		return apperrors.NewBadRequestError("知识库中已有文件，无法修改Embedding模型")
+		return apperrors.NewBadRequestError("空间中已有文档，无法修改Embedding模型")
 	}
 	if s.chunkRepo != nil {
 		chunkCount, chunkErr := s.chunkRepo.CountChunksByKnowledgeBaseID(ctx, kb.TenantID, kb.ID)
@@ -1009,7 +993,7 @@ func (s *knowledgeBaseService) rejectEmbeddingModelChange(
 			return chunkErr
 		}
 		if chunkCount > 0 {
-			return apperrors.NewBadRequestError("知识库中已有向量索引，无法修改Embedding模型")
+			return apperrors.NewBadRequestError("空间中已有向量索引，无法修改Embedding模型")
 		}
 	}
 	return nil

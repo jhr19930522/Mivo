@@ -21,9 +21,10 @@ const (
 )
 
 type spaceMemberService struct {
-	repo     interfaces.SpaceMemberRepository
-	kbRepo   interfaces.KnowledgeBaseRepository
-	userRepo interfaces.UserRepository
+	repo             interfaces.SpaceMemberRepository
+	kbRepo           interfaces.KnowledgeBaseRepository
+	userRepo         interfaces.UserRepository
+	tenantMemberRepo interfaces.TenantMemberRepository
 
 	provisionMu sync.Mutex
 }
@@ -34,11 +35,13 @@ func NewSpaceMemberService(
 	repo interfaces.SpaceMemberRepository,
 	kbRepo interfaces.KnowledgeBaseRepository,
 	userRepo interfaces.UserRepository,
+	tenantMemberRepo interfaces.TenantMemberRepository,
 ) interfaces.SpaceMemberService {
 	return &spaceMemberService{
-		repo:     repo,
-		kbRepo:   kbRepo,
-		userRepo: userRepo,
+		repo:             repo,
+		kbRepo:           kbRepo,
+		userRepo:         userRepo,
+		tenantMemberRepo: tenantMemberRepo,
 	}
 }
 
@@ -64,37 +67,53 @@ func (s *spaceMemberService) ResolveEffectiveRole(
 	if kb == nil || userID == "" || types.IsSyntheticUserID(userID) {
 		return "", false, nil
 	}
-	switch kb.SpaceType {
-	case types.SpaceTypePersonalVault:
-		if kb.CreatorID != "" && kb.CreatorID == userID {
-			return types.SpaceRoleSpaceAdmin, true, nil
-		}
-		return "", false, nil
-	case types.SpaceTypePublicPlaza:
-		role, found, err := s.GetMemberRole(ctx, kb.ID, userID)
+	var explicitRole types.SpaceRole
+	var hasExplicit bool
+	if kb.SpaceType != types.SpaceTypePersonalVault {
+		var err error
+		explicitRole, hasExplicit, err = s.GetMemberRole(ctx, kb.ID, userID)
 		if err != nil {
 			return "", false, err
 		}
-		if found && role.IsValid() {
-			return role, true, nil
-		}
-		if kb.CreatorID != "" && kb.CreatorID == userID {
-			return types.SpaceRoleSpaceAdmin, true, nil
-		}
-		return types.SpaceRoleContributor, true, nil
-	default:
-		role, found, err := s.GetMemberRole(ctx, kb.ID, userID)
-		if err != nil {
-			return "", false, err
-		}
-		if found && role.IsValid() {
-			return role, true, nil
-		}
-		if kb.CreatorID != "" && kb.CreatorID == userID {
-			return types.SpaceRoleSpaceAdmin, true, nil
-		}
-		return "", false, nil
 	}
+	privilegedPlazaAdmin := false
+	if kb.SpaceType == types.SpaceTypePublicPlaza {
+		caller := types.CallerFromContext(ctx)
+		if caller.UserID == userID && types.IsPublicPlazaWorkspaceAdmin(ctx, caller) {
+			privilegedPlazaAdmin = true
+		} else if !types.IsMemberAPIKeyContext(ctx) {
+			privilegedPlazaAdmin = s.isPublicPlazaAdminUser(ctx, userID, kb.TenantID)
+		}
+	}
+	role, ok := types.ResolveSpaceMemberRole(kb, userID, explicitRole, hasExplicit, privilegedPlazaAdmin)
+	return role, ok, nil
+}
+
+// isPublicPlazaAdminUser reports whether userID is a System Admin
+// (IsSystemAdmin / CanAccessAllTenants) or holds workspace Owner/Admin role in
+// tenantID. This applies ONLY to default Public Plaza governance and never
+// bypasses Personal Vault or Department/Project Space isolation.
+func (s *spaceMemberService) isPublicPlazaAdminUser(
+	ctx context.Context, userID string, tenantID uint64,
+) bool {
+	if s == nil || userID == "" || types.IsSyntheticUserID(userID) {
+		return false
+	}
+	if s.userRepo != nil {
+		if u, err := s.userRepo.GetUserByID(ctx, userID); err == nil && u != nil && u.IsActive {
+			if u.IsSystemAdmin || u.CanAccessAllTenants {
+				return true
+			}
+		}
+	}
+	if s.tenantMemberRepo != nil && tenantID > 0 {
+		if tm, err := s.tenantMemberRepo.Get(ctx, userID, tenantID); err == nil && tm != nil &&
+			tm.Status == types.TenantMemberStatusActive &&
+			(tm.Role == types.TenantRoleOwner || tm.Role == types.TenantRoleAdmin) {
+			return true
+		}
+	}
+	return false
 }
 
 func (s *spaceMemberService) EnsureMemberDefaultSpaces(
@@ -145,8 +164,33 @@ func (s *spaceMemberService) EnsureMemberDefaultSpaces(
 			return err
 		}
 	}
-	if _, err := s.repo.EnsureRoleIfAbsent(ctx, plaza.ID, userID, types.SpaceRoleContributor); err != nil {
-		return err
+	defaultPlazaRole := types.SpaceRoleContributor
+	if s.isPublicPlazaAdminUser(ctx, userID, tenantID) ||
+		(types.CallerFromContext(ctx).UserID == userID && types.IsPublicPlazaWorkspaceAdmin(ctx, types.CallerFromContext(ctx))) {
+		defaultPlazaRole = types.SpaceRoleSpaceAdmin
+	}
+	if defaultPlazaRole == types.SpaceRoleSpaceAdmin {
+		adminCount, countErr := s.repo.CountBySpaceAndRole(ctx, plaza.ID, types.SpaceRoleSpaceAdmin)
+		if countErr != nil {
+			return countErr
+		}
+		if adminCount == 0 {
+			// Heal an orphaned Public Plaza that has zero Space Admins (e.g., if
+			// an Owner was previously enrolled as Contributor).
+			if err := s.repo.Upsert(ctx, &types.SpaceMember{
+				SpaceID: plaza.ID,
+				UserID:  userID,
+				Role:    types.SpaceRoleSpaceAdmin,
+			}); err != nil {
+				return err
+			}
+		} else if _, err := s.repo.EnsureRoleIfAbsent(ctx, plaza.ID, userID, types.SpaceRoleSpaceAdmin); err != nil {
+			return err
+		}
+	} else {
+		if _, err := s.repo.EnsureRoleIfAbsent(ctx, plaza.ID, userID, types.SpaceRoleContributor); err != nil {
+			return err
+		}
 	}
 
 	if vault == nil {
@@ -261,13 +305,19 @@ func (s *spaceMemberService) UpsertSpaceMember(
 	var targetUser *types.User
 	if s.userRepo != nil {
 		u, uErr := s.userRepo.GetUserByID(ctx, userID)
-		if uErr != nil || u == nil {
-			if errors.Is(uErr, gorm.ErrRecordNotFound) || u == nil {
+		if uErr != nil {
+			if errors.Is(uErr, apprepo.ErrUserNotFound) || errors.Is(uErr, gorm.ErrRecordNotFound) {
 				return nil, apperrors.NewNotFoundError("member not found")
 			}
 			return nil, uErr
 		}
+		if u == nil || !u.IsActive {
+			return nil, apperrors.NewNotFoundError("member not found")
+		}
 		targetUser = u
+	}
+	if err := s.requireActiveTenantMember(ctx, userID, kb.TenantID, targetUser); err != nil {
+		return nil, err
 	}
 
 	// Guard against demoting the last Space Admin via upsert.
@@ -293,6 +343,9 @@ func (s *spaceMemberService) UpsertSpaceMember(
 func (s *spaceMemberService) UpsertSpaceMemberByEmail(
 	ctx context.Context, spaceID, email string, role types.SpaceRole,
 ) (*types.SpaceMemberResponse, error) {
+	if !role.IsValid() {
+		return nil, apperrors.NewBadRequestError("invalid space role: must be space_admin, editor, contributor, or viewer")
+	}
 	email = strings.TrimSpace(email)
 	if email == "" {
 		return nil, apperrors.NewBadRequestError("email or user_id is required")
@@ -300,14 +353,53 @@ func (s *spaceMemberService) UpsertSpaceMemberByEmail(
 	if s.userRepo == nil {
 		return nil, apperrors.NewInternalServerError("user lookup unavailable")
 	}
+	kb, err := s.requireSpace(ctx, spaceID)
+	if err != nil {
+		return nil, err
+	}
+	if kb.SpaceType == types.SpaceTypePersonalVault {
+		return nil, apperrors.NewBadRequestError("Personal Vault cannot have additional members")
+	}
 	user, err := s.userRepo.GetUserByEmail(ctx, email)
-	if err != nil || user == nil {
-		if errors.Is(err, gorm.ErrRecordNotFound) || user == nil {
-			return nil, apperrors.NewNotFoundError("member not found for email")
+	if err != nil {
+		if errors.Is(err, apprepo.ErrUserNotFound) || errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, apperrors.NewNotFoundError("member not found")
 		}
 		return nil, err
 	}
+	if user == nil || !user.IsActive {
+		return nil, apperrors.NewNotFoundError("member not found")
+	}
+	if err := s.requireActiveTenantMember(ctx, user.ID, kb.TenantID, user); err != nil {
+		return nil, err
+	}
 	return s.UpsertSpaceMember(ctx, spaceID, user.ID, role)
+}
+
+// requireActiveTenantMember verifies that userID holds an active membership in
+// tenantID before allowing Space Role assignment, returning a uniform
+// "member not found" error so foreign-tenant accounts or emails cannot be
+// enumerated or inserted into another tenant's Space (GLOSSARY.md, ADR-0002).
+func (s *spaceMemberService) requireActiveTenantMember(
+	ctx context.Context, userID string, tenantID uint64, user *types.User,
+) error {
+	if tenantID == 0 {
+		return apperrors.NewNotFoundError("member not found")
+	}
+	if s.tenantMemberRepo != nil {
+		tm, err := s.tenantMemberRepo.Get(ctx, userID, tenantID)
+		if err != nil {
+			return err
+		}
+		if tm == nil || tm.Status != types.TenantMemberStatusActive {
+			return apperrors.NewNotFoundError("member not found")
+		}
+		return nil
+	}
+	if user != nil && user.TenantID != tenantID {
+		return apperrors.NewNotFoundError("member not found")
+	}
+	return nil
 }
 
 func (s *spaceMemberService) UpdateSpaceMemberRole(

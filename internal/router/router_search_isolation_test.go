@@ -149,7 +149,7 @@ func newSearchIsolationEnv(t *testing.T) *searchIsolationEnv {
 	kgRepo := apprepo.NewKnowledgeRepository(db)
 	spaceMemberRepo := apprepo.NewSpaceMemberRepository(db)
 	userRepo := apprepo.NewUserRepository(db)
-	spaceSvc := service.NewSpaceMemberService(spaceMemberRepo, kbRepo, userRepo)
+	spaceSvc := service.NewSpaceMemberService(spaceMemberRepo, kbRepo, userRepo, nil)
 	kbSvc := service.NewKnowledgeBaseService(
 		kbRepo, kgRepo, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil,
 		spaceRBACNoopEnqueuer{}, nil, nil, nil, nil, nil, nil, nil, nil, spaceSvc,

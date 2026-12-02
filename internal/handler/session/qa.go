@@ -1116,38 +1116,18 @@ func (h *Handler) SearchKnowledge(c *gin.Context) {
 // authorized to read (own tenant readable Spaces plus non-Personal-Vault
 // organization-shared KBs).
 func (h *Handler) resolveReadableSpaceIDs(ctx context.Context) ([]string, map[string]bool, error) {
-	readableKBs, err := h.knowledgebaseService.ListKnowledgeBases(ctx)
+	scopes, err := access.ResolveReadableSearchScopes(ctx, h.knowledgebaseService, h.kbShareService, access.ReadableScopeOptions{})
 	if err != nil {
 		return nil, nil, err
 	}
-	ids := make([]string, 0, len(readableKBs))
-	set := make(map[string]bool, len(readableKBs))
-	for _, kb := range readableKBs {
-		if kb == nil || kb.ID == "" || set[kb.ID] {
+	ids := make([]string, 0, len(scopes))
+	set := make(map[string]bool, len(scopes))
+	for _, s := range scopes {
+		if s.KBID == "" || set[s.KBID] {
 			continue
 		}
-		set[kb.ID] = true
-		ids = append(ids, kb.ID)
-	}
-	if h.kbShareService != nil {
-		caller := types.CallerFromContext(ctx)
-		if caller.UserID != "" && caller.TenantID != 0 {
-			if sharedList, shareErr := h.kbShareService.ListSharedKnowledgeBases(ctx, caller.TenantID, caller.Role); shareErr == nil {
-				for _, info := range sharedList {
-					if info == nil || info.KnowledgeBase == nil || info.KnowledgeBase.ID == "" {
-						continue
-					}
-					if info.KnowledgeBase.SpaceType == types.SpaceTypePersonalVault || set[info.KnowledgeBase.ID] {
-						continue
-					}
-					if types.IsMemberAPIKeyContext(ctx) && !info.KnowledgeBase.ExternalAPIEnabled {
-						continue
-					}
-					set[info.KnowledgeBase.ID] = true
-					ids = append(ids, info.KnowledgeBase.ID)
-				}
-			}
-		}
+		set[s.KBID] = true
+		ids = append(ids, s.KBID)
 	}
 	return ids, set, nil
 }

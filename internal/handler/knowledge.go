@@ -3415,65 +3415,13 @@ func (h *KnowledgeHandler) resolveReadableSearchScopes(
 		return filterScopesByRequestedSet(scopes, requestedKBSet), nil
 	}
 
-	if h.kbService == nil {
-		return nil, nil
-	}
-	readableKBs, err := h.kbService.ListKnowledgeBases(ctx)
+	scopes, err := access.ResolveReadableSearchScopes(ctx, h.kbService, h.kbShareService, access.ReadableScopeOptions{
+		DocumentOnly:   true,
+		RequestedKBSet: requestedKBSet,
+	})
 	if err != nil {
 		return nil, err
 	}
-
-	seen := make(map[string]struct{}, len(readableKBs))
-	scopes := make([]types.KnowledgeSearchScope, 0, len(readableKBs))
-	for _, kb := range readableKBs {
-		if kb == nil || kb.Type != types.KnowledgeBaseTypeDocument {
-			continue
-		}
-		if requestedKBSet != nil && !requestedKBSet[kb.ID] {
-			continue
-		}
-		key := fmt.Sprintf("%d:%s", kb.TenantID, kb.ID)
-		if _, dup := seen[key]; dup {
-			continue
-		}
-		seen[key] = struct{}{}
-		scopes = append(scopes, types.KnowledgeSearchScope{
-			TenantID: kb.TenantID,
-			KBID:     kb.ID,
-		})
-	}
-
-	if h.kbShareService != nil {
-		caller := types.CallerFromContext(ctx)
-		if caller.UserID != "" && caller.TenantID != 0 {
-			if sharedList, shareErr := h.kbShareService.ListSharedKnowledgeBases(ctx, caller.TenantID, caller.Role); shareErr == nil {
-				for _, info := range sharedList {
-					if info == nil || info.KnowledgeBase == nil || info.KnowledgeBase.Type != types.KnowledgeBaseTypeDocument {
-						continue
-					}
-					if info.KnowledgeBase.SpaceType == types.SpaceTypePersonalVault {
-						continue
-					}
-					if types.IsMemberAPIKeyContext(ctx) && !info.KnowledgeBase.ExternalAPIEnabled {
-						continue
-					}
-					if requestedKBSet != nil && !requestedKBSet[info.KnowledgeBase.ID] {
-						continue
-					}
-					key := fmt.Sprintf("%d:%s", info.SourceTenantID, info.KnowledgeBase.ID)
-					if _, dup := seen[key]; dup {
-						continue
-					}
-					seen[key] = struct{}{}
-					scopes = append(scopes, types.KnowledgeSearchScope{
-						TenantID: info.SourceTenantID,
-						KBID:     info.KnowledgeBase.ID,
-					})
-				}
-			}
-		}
-	}
-
 	return filterKnowledgeSearchScopesForAPIKey(ctx, scopes), nil
 }
 

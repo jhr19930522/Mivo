@@ -1,6 +1,7 @@
 package types
 
 import (
+	"context"
 	"time"
 
 	"gorm.io/gorm"
@@ -131,6 +132,69 @@ func (r SpaceRole) ToOrgMemberRole() OrgMemberRole {
 	default:
 		return ""
 	}
+}
+
+// ResolveSpaceMemberRole is the single canonical Space-tier role resolver for
+// Mivo's three-tier Space taxonomy (ADR-0002):
+//
+//   - Personal Vault: strictly creator-only (SpaceRoleSpaceAdmin for creator;
+//     denied for everyone else regardless of explicit rows or workspace role).
+//   - Public Plaza: valid explicit Space Role takes precedence; otherwise the
+//     creator or a workspace Owner / System Admin (privilegedPublicPlazaAdmin)
+//     receives SpaceRoleSpaceAdmin so default Public Plaza is never orphaned,
+//     while all other authenticated Members receive SpaceRoleContributor.
+//   - Department/Project Space (and legacy empty SpaceType): valid explicit
+//     Space Role takes precedence; otherwise creator receives SpaceRoleSpaceAdmin;
+//     non-members have no access (never bypassed by workspace role or System Admin).
+func ResolveSpaceMemberRole(
+	kb *KnowledgeBase,
+	userID string,
+	explicitRole SpaceRole,
+	hasExplicitRole bool,
+	privilegedPublicPlazaAdmin bool,
+) (SpaceRole, bool) {
+	if kb == nil || userID == "" || IsSyntheticUserID(userID) {
+		return "", false
+	}
+	switch kb.SpaceType {
+	case SpaceTypePersonalVault:
+		if kb.CreatorID != "" && kb.CreatorID == userID {
+			return SpaceRoleSpaceAdmin, true
+		}
+		return "", false
+	case SpaceTypePublicPlaza:
+		if hasExplicitRole && explicitRole.IsValid() {
+			return explicitRole, true
+		}
+		if (kb.CreatorID != "" && kb.CreatorID == userID) || privilegedPublicPlazaAdmin {
+			return SpaceRoleSpaceAdmin, true
+		}
+		return SpaceRoleContributor, true
+	default:
+		if hasExplicitRole && explicitRole.IsValid() {
+			return explicitRole, true
+		}
+		if kb.CreatorID != "" && kb.CreatorID == userID {
+			return SpaceRoleSpaceAdmin, true
+		}
+		return "", false
+	}
+}
+
+// IsPublicPlazaWorkspaceAdmin reports whether the authenticated caller holds
+// workspace Owner or System Admin privileges eligible to administer an unowned
+// default Public Plaza. Member API Keys never escalate.
+func IsPublicPlazaWorkspaceAdmin(ctx context.Context, caller Caller) bool {
+	if IsMemberAPIKeyContext(ctx) {
+		return false
+	}
+	if caller.Role == TenantRoleOwner || IsSystemAdminFromContext(ctx) {
+		return true
+	}
+	if user, ok := ctx.Value(UserContextKey).(*User); ok && user != nil {
+		return user.IsSystemAdmin || user.CanAccessAllTenants
+	}
+	return false
 }
 
 // SpaceMember records a Member's Role assignment within a specific Space

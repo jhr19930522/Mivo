@@ -1368,7 +1368,7 @@ export default {
   memberApiKeys: {
     navLabel: '我的 API Key',
     title: '個人 API Key 管理',
-    description: '簽發供外部 REST 檢索或 MCP 智慧體使用的唯讀個人 API Key。權限即時限縮為你可讀且已開啟「允許外部 API 檢索」的空間，個人空間始終不可存取。',
+    description: '簽發供外部 REST 檢索或 MCP 智慧體使用的唯讀個人 API Key。權限即時限縮為你可讀且已開啟「允許外部 API 檢索」的空間，個人私密庫始終不可存取。',
     create: '建立 API Key',
     loading: '正在載入 API Key…',
     loadFailed: '載入 API Key 失敗',
@@ -1406,7 +1406,7 @@ export default {
     tokenShownOnceWarning: '基於安全考量，完整明文金鑰僅在此顯示一次，關閉後將無法再次檢視。',
     copySuccess: 'API Key 已複製到剪貼簿',
     copyFailed: '複製 API Key 失敗',
-    scopeHint: '此金鑰即時遵循你的空間讀取權限，僅限已開啟外部 API 檢索的空間，且永久排除個人空間。',
+    scopeHint: '此金鑰即時遵循你的空間讀取權限，僅限已開啟外部 API 檢索的空間，且永久排除個人私密庫。',
     mcpConfig: {
       title: '接入外部 AI 智慧體（內建 MCP Server）',
       description: '將下方任一份即用型 JSON 設定貼上至對應智慧體用戶端，即可透過 Streamable HTTP / SSE 唯讀檢索你可讀且已開啟「允許外部 API 檢索」的空間知識。',

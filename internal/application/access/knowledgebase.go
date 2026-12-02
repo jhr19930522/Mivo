@@ -164,43 +164,31 @@ func ResolveKB(ctx context.Context, request KBRequest, kb *types.KnowledgeBase, 
 			return grant(types.OrgRoleAdmin, types.SpaceRoleSpaceAdmin)
 		}
 
-		// Public Plaza: every authenticated Member holds default Contributor Role
-		// unless granted an explicit Role in space_members (or created the Space).
-		if kb.SpaceType == types.SpaceTypePublicPlaza {
-			role := types.SpaceRoleContributor
-			if request.SpaceRoles != nil && request.Caller.UserID != "" {
-				explicitRole, found, err := request.SpaceRoles.GetMemberRole(ctx, kb.ID, request.Caller.UserID)
+		// Evaluate Mivo Space Role via the single canonical Space-tier resolver
+		// whenever the target is a Public Plaza or SpaceRoles is wired for a human Member.
+		hasHumanCaller := request.Caller.UserID != "" && !types.IsSyntheticUserID(request.Caller.UserID)
+		if kb.SpaceType == types.SpaceTypePublicPlaza || (request.SpaceRoles != nil && hasHumanCaller) {
+			var explicitRole types.SpaceRole
+			var hasExplicit bool
+			if request.SpaceRoles != nil && hasHumanCaller {
+				var err error
+				explicitRole, hasExplicit, err = request.SpaceRoles.GetMemberRole(ctx, kb.ID, request.Caller.UserID)
 				if err != nil {
 					return nil, err
 				}
-				if found && explicitRole.IsValid() {
-					role = explicitRole
-				} else if kb.CreatorID != "" && kb.CreatorID == request.Caller.UserID {
-					role = types.SpaceRoleSpaceAdmin
-				}
-			} else if kb.CreatorID != "" && kb.CreatorID == request.Caller.UserID {
-				role = types.SpaceRoleSpaceAdmin
 			}
-			perm := role.ToOrgMemberRole()
-			if !perm.HasPermission(required) {
+			var role types.SpaceRole
+			var allowed bool
+			if !hasHumanCaller && kb.SpaceType == types.SpaceTypePublicPlaza {
+				role, allowed = types.SpaceRoleContributor, true
+			} else {
+				privilegedPlazaAdmin := types.IsPublicPlazaWorkspaceAdmin(ctx, request.Caller)
+				role, allowed = types.ResolveSpaceMemberRole(
+					kb, request.Caller.UserID, explicitRole, hasExplicit, privilegedPlazaAdmin,
+				)
+			}
+			if !allowed {
 				return nil, ErrForbidden
-			}
-			return grantForCaller(perm, role)
-		}
-
-		// Department/Project Space (or legacy empty SpaceType): when SpaceRoles
-		// is wired, strictly require Space membership (or Space creator).
-		if request.SpaceRoles != nil && request.Caller.UserID != "" && !types.IsSyntheticUserID(request.Caller.UserID) {
-			role, found, err := request.SpaceRoles.GetMemberRole(ctx, kb.ID, request.Caller.UserID)
-			if err != nil {
-				return nil, err
-			}
-			if !found || !role.IsValid() {
-				if kb.CreatorID != "" && kb.CreatorID == request.Caller.UserID {
-					role = types.SpaceRoleSpaceAdmin
-				} else {
-					return nil, ErrForbidden
-				}
 			}
 			perm := role.ToOrgMemberRole()
 			if !perm.HasPermission(required) {

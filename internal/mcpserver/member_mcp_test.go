@@ -663,4 +663,19 @@ func TestMemberMCPSearchGrepListReadAndDynamicRevocation(t *testing.T) {
 	resultsAfter := searchedAfter["result"].(map[string]any)["structuredContent"].(map[string]any)["results"].([]any)
 	require.Len(t, resultsAfter, 1)
 	require.Equal(t, "doc-public", resultsAfter[0].(map[string]any)["document_id"])
+
+	// 8. Missing selector errors use Mivo domain terminology (GLOSSARY.md).
+	missingSpace := memberRPC(t, f.engine, "tools/call", map[string]any{
+		"name":      types.MCPEndpointToolListDocuments,
+		"arguments": map[string]any{},
+	})
+	missingSpaceText := missingSpace["result"].(map[string]any)["content"].([]any)[0].(map[string]any)["text"].(string)
+	require.Equal(t, "space_id is required", missingSpaceText)
+
+	missingDoc := memberRPC(t, f.engine, "tools/call", map[string]any{
+		"name":      types.MCPEndpointToolReadDocument,
+		"arguments": map[string]any{},
+	})
+	missingDocText := missingDoc["result"].(map[string]any)["content"].([]any)[0].(map[string]any)["text"].(string)
+	require.Equal(t, "document_id is required", missingDocText)
 }

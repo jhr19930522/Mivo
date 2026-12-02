@@ -64,6 +64,10 @@ func (r *replaceFileRepo) apply(values map[string]interface{}) {
 			r.row.FileName = value.(string)
 		case "folder_path":
 			r.row.FolderPath = value.(string)
+		case "pinyin":
+			r.row.Pinyin = value.(string)
+		case "pinyin_initials":
+			r.row.PinyinInitials = value.(string)
 		case "file_type":
 			r.row.FileType = value.(string)
 		case "file_size":
@@ -245,7 +249,7 @@ func TestReplaceKnowledgeFilePreservesIDAndReparsesNewContent(t *testing.T) {
 	assert.Equal(t, "b.md", row.FileName)
 	assert.Equal(t, "b.md", row.Title, "a title that mirrored the file name follows the rename")
 	assert.Equal(t, "notes/sub", row.FolderPath)
-	assert.Equal(t, types.ParseStatusPending, row.ParseStatus)
+	assert.Equal(t, types.ParseStatusPendingIndex, row.ParseStatus)
 
 	metadata, err := row.Metadata.Map()
 	require.NoError(t, err)
@@ -310,7 +314,7 @@ func TestReplaceKnowledgeFileCommittedUpdateReportedAsFailedContinuesReparse(t *
 	require.NoError(t, err)
 	require.Equal(t, h.original.ID, got.ID)
 	assert.Equal(t, "new/file.md", h.repo.row.FilePath)
-	assert.Equal(t, types.ParseStatusPending, h.repo.row.ParseStatus)
+	assert.Equal(t, types.ParseStatusPendingIndex, h.repo.row.ParseStatus)
 	assert.Equal(t, []string{"old/file.md"}, h.store.deleted)
 	require.Len(t, h.tasks.payloads, 1)
 }
@@ -331,7 +335,7 @@ func TestReplaceKnowledgeFileReparseFailureRestoresPreviousSource(t *testing.T) 
 	assert.Equal(t, h.original.Title, row.Title)
 	assert.Equal(t, h.original.FolderPath, row.FolderPath)
 	assert.JSONEq(t, string(h.original.Metadata), string(row.Metadata))
-	assert.Equal(t, types.ParseStatusFailed, row.ParseStatus, "the old index may already be cleaned up")
+	assert.Equal(t, types.ParseStatusFailedIndex, row.ParseStatus, "the old index may already be cleaned up")
 	assert.Equal(t, []string{"new/file.md"}, h.store.deleted)
 }
 
@@ -397,7 +401,7 @@ func TestReplaceKnowledgeFileIgnoresStorageQuota(t *testing.T) {
 
 	require.NoError(t, err)
 	require.Equal(t, h.original.ID, got.ID)
-	assert.Equal(t, types.ParseStatusPending, h.repo.row.ParseStatus)
+	assert.Equal(t, types.ParseStatusPendingIndex, h.repo.row.ParseStatus)
 }
 
 func TestReplaceKnowledgeFileDequeuesInProgressParse(t *testing.T) {
@@ -409,7 +413,7 @@ func TestReplaceKnowledgeFileDequeuesInProgressParse(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, h.original.ID, got.ID)
 	assert.Contains(t, h.events, "dequeue:knowledge-1")
-	assert.Equal(t, types.ParseStatusPending, h.repo.row.ParseStatus)
+	assert.Equal(t, types.ParseStatusPendingIndex, h.repo.row.ParseStatus)
 	assert.Equal(t, "disabled", h.repo.row.EnableStatus)
 }
 

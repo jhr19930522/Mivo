@@ -1368,7 +1368,7 @@ export default {
   memberApiKeys: {
     navLabel: '我的 API Key',
     title: '个人 API Key 管理',
-    description: '签发供外部 REST 检索或 MCP 智能体使用的只读个人 API Key。权限实时收敛为你可读且已开启「允许外部 API 检索」的空间，个人空间始终不可访问。',
+    description: '签发供外部 REST 检索或 MCP 智能体使用的只读个人 API Key。权限实时收敛为你可读且已开启「允许外部 API 检索」的空间，个人私密库始终不可访问。',
     create: '创建 API Key',
     loading: '正在加载 API Key…',
     loadFailed: '加载 API Key 失败',
@@ -1406,7 +1406,7 @@ export default {
     tokenShownOnceWarning: '出于安全原因，完整明文密钥仅在此处展示一次，关闭后将无法再次查看。',
     copySuccess: 'API Key 已复制到剪贴板',
     copyFailed: '复制 API Key 失败',
-    scopeHint: '该密钥实时遵循你的空间读取权限，仅限已开启外部 API 检索的空间，且永久排除个人空间。',
+    scopeHint: '该密钥实时遵循你的空间读取权限，仅限已开启外部 API 检索的空间，且永久排除个人私密库。',
     mcpConfig: {
       title: '接入外部 AI 智能体（内置 MCP Server）',
       description: '将下方任意一份即用型 JSON 配置粘贴到对应智能体客户端，即可通过 Streamable HTTP / SSE 只读检索你可读且已开启「允许外部 API 检索」的空间知识。',

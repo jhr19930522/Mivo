@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Tencent/WeKnora/internal/application/access"
 	apprepo "github.com/Tencent/WeKnora/internal/application/repository"
 	"github.com/Tencent/WeKnora/internal/application/service"
 	"github.com/Tencent/WeKnora/internal/application/service/file"
@@ -22,6 +23,7 @@ import (
 	"github.com/Tencent/WeKnora/internal/middleware"
 	"github.com/Tencent/WeKnora/internal/types"
 	"github.com/Tencent/WeKnora/internal/types/interfaces"
+	"github.com/Tencent/WeKnora/internal/utils/pinyin"
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
 	"github.com/hibiken/asynq"
@@ -32,13 +34,17 @@ import (
 )
 
 type recordingIndexingQueue struct {
-	mu    sync.Mutex
-	tasks []*asynq.Task
+	mu         sync.Mutex
+	tasks      []*asynq.Task
+	enqueueErr error
 }
 
 func (q *recordingIndexingQueue) Enqueue(task *asynq.Task, _ ...asynq.Option) (*asynq.TaskInfo, error) {
 	q.mu.Lock()
 	defer q.mu.Unlock()
+	if q.enqueueErr != nil {
+		return nil, q.enqueueErr
+	}
 	q.tasks = append(q.tasks, task)
 	return &asynq.TaskInfo{ID: "task-" + uuid.NewString(), Queue: types.QueueDefault, Type: task.Type()}, nil
 }
@@ -87,6 +93,31 @@ func (r *indexingTestChunkRepo) CountChunksByKnowledgeBaseID(_ context.Context, 
 	return r.counts[kbID], nil
 }
 
+func (r *indexingTestChunkRepo) ListImageInfoByKnowledgeIDs(context.Context, uint64, []string) ([]interfaces.ChunkImageInfo, error) {
+	return nil, nil
+}
+
+func (r *indexingTestChunkRepo) DeleteChunksByKnowledgeID(context.Context, uint64, string) error {
+	return nil
+}
+
+type indexingTestChunkService struct {
+	interfaces.ChunkService
+	repo interfaces.ChunkRepository
+}
+
+func (s *indexingTestChunkService) GetRepository() interfaces.ChunkRepository {
+	return s.repo
+}
+
+type indexingTestGraphEngine struct {
+	interfaces.RetrieveGraphRepository
+}
+
+func (indexingTestGraphEngine) DelGraph(context.Context, []types.NameSpace) error {
+	return nil
+}
+
 type indexingTestEnv struct {
 	engine       *gin.Engine
 	db           *gorm.DB
@@ -129,7 +160,7 @@ func newIndexingTestEnv(t *testing.T) *indexingTestEnv {
 	kgRepo := apprepo.NewKnowledgeRepository(db)
 	spaceMemberRepo := apprepo.NewSpaceMemberRepository(db)
 	userRepo := apprepo.NewUserRepository(db)
-	spaceSvc := service.NewSpaceMemberService(spaceMemberRepo, kbRepo, userRepo)
+	spaceSvc := service.NewSpaceMemberService(spaceMemberRepo, kbRepo, userRepo, nil)
 
 	modelSvc := &indexingTestModelService{
 		models: map[string]*types.Model{
@@ -184,8 +215,8 @@ func newIndexingTestEnv(t *testing.T) *indexingTestEnv {
 	}
 
 	kgSvc, err := service.NewKnowledgeService(
-		cfg, kgRepo, nil, kbSvc, nil, nil, nil, chunkRepo, nil, nil, fileSvc, nil, nil,
-		modelSvc, queue, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, spaceSvc,
+		cfg, kgRepo, nil, kbSvc, nil, nil, &indexingTestChunkService{repo: chunkRepo}, chunkRepo, nil, nil, fileSvc, nil, nil,
+		modelSvc, queue, nil, indexingTestGraphEngine{}, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, spaceSvc,
 	)
 	require.NoError(t, err)
 
@@ -518,6 +549,8 @@ func TestIndexingLifecycle_ZeroSecondPendingRealtimeCronAndRetry(t *testing.T) {
 		},
 	})
 	require.Equal(t, http.StatusBadRequest, w.Code, "non-empty Space must reject embedding model change via PUT /knowledge-bases/:id")
+	assert.Contains(t, w.Body.String(), "空间中已有文档", "error message must use Mivo Space/Document terminology (GLOSSARY.md)")
+	assert.NotContains(t, w.Body.String(), "知识库", "error message must avoid legacy 知识库 terminology")
 
 	w = env.doJSON("admin", types.TenantRoleOwner, http.MethodPut, "/api/v1/initialization/config/"+rtSpaceID, map[string]any{
 		"llmModelId":       "",
@@ -530,4 +563,131 @@ func TestIndexingLifecycle_ZeroSecondPendingRealtimeCronAndRetry(t *testing.T) {
 		"embeddingModelId": "embed-1024-a",
 	})
 	require.Equal(t, http.StatusOK, w.Code, "Mivo Space without LLM model must save config cleanly when embedding model is unchanged: %s", w.Body.String())
+}
+
+func buildMultipartFileHeader(t *testing.T, filename, content string) *multipart.FileHeader {
+	t.Helper()
+	var buf bytes.Buffer
+	mw := multipart.NewWriter(&buf)
+	part, err := mw.CreateFormFile("file", filename)
+	require.NoError(t, err)
+	_, err = io.WriteString(part, content)
+	require.NoError(t, err)
+	require.NoError(t, mw.Close())
+
+	req := httptest.NewRequest(http.MethodPost, "/", &buf)
+	req.Header.Set("Content-Type", mw.FormDataContentType())
+	require.NoError(t, req.ParseMultipartForm(1<<20))
+	return req.MultipartForm.File["file"][0]
+}
+
+func TestReplaceKnowledgeFileRefreshesPinyinRespectsPendingIndexAndCronSchedule(t *testing.T) {
+	env := newIndexingTestEnv(t)
+	ctx := context.Background()
+
+	// Create a realtime Space and a cron-scheduled Space.
+	rtRec := env.doJSON("admin", types.TenantRoleOwner, http.MethodPost, "/api/v1/knowledge-bases", map[string]any{
+		"name":                "Realtime Space",
+		"space_type":          "department_project",
+		"index_schedule_mode": "realtime",
+	})
+	require.Equal(t, http.StatusCreated, rtRec.Code, rtRec.Body.String())
+	var rtResp struct {
+		Data struct {
+			ID string `json:"id"`
+		} `json:"data"`
+	}
+	require.NoError(t, json.Unmarshal(rtRec.Body.Bytes(), &rtResp))
+	rtSpaceID := rtResp.Data.ID
+
+	cronRec := env.doJSON("admin", types.TenantRoleOwner, http.MethodPost, "/api/v1/knowledge-bases", map[string]any{
+		"name":                "Cron Space",
+		"space_type":          "department_project",
+		"index_schedule_mode": "cron",
+		"index_cron_expr":     "0 2 * * *",
+	})
+	require.Equal(t, http.StatusCreated, cronRec.Code, cronRec.Body.String())
+	var cronResp struct {
+		Data struct {
+			ID string `json:"id"`
+		} `json:"data"`
+	}
+	require.NoError(t, json.Unmarshal(cronRec.Body.Bytes(), &cronResp))
+	cronSpaceID := cronResp.Data.ID
+
+	// Upload initial Chinese-named files to both Spaces.
+	rtUpload := env.uploadFile(t, "admin", rtSpaceID, "旧制度.md", "# v1 realtime")
+	require.Equal(t, http.StatusOK, rtUpload.Code, rtUpload.Body.String())
+	var rtDocResp struct {
+		Data struct {
+			ID string `json:"id"`
+		} `json:"data"`
+	}
+	require.NoError(t, json.Unmarshal(rtUpload.Body.Bytes(), &rtDocResp))
+	rtDocID := rtDocResp.Data.ID
+
+	cronUpload := env.uploadFile(t, "admin", cronSpaceID, "旧规范.md", "# v1 cron")
+	require.Equal(t, http.StatusOK, cronUpload.Code, cronUpload.Body.String())
+	var cronDocResp struct {
+		Data struct {
+			ID string `json:"id"`
+		} `json:"data"`
+	}
+	require.NoError(t, json.Unmarshal(cronUpload.Body.Bytes(), &cronDocResp))
+	cronDocID := cronDocResp.Data.ID
+
+	adminCtx := types.WithCaller(ctx, types.Caller{TenantID: 1, UserID: "admin", Role: types.TenantRoleOwner})
+	adminCtx = types.WithExecutionTenant(adminCtx, 1)
+	adminCtx = context.WithValue(adminCtx, types.TenantInfoContextKey, &types.Tenant{ID: 1, Name: "Mivo Org", StorageQuota: 100 * 1024 * 1024})
+	rtKB, err := env.kbSvc.GetKnowledgeBaseByID(adminCtx, rtSpaceID)
+	require.NoError(t, err)
+	cronKB, err := env.kbSvc.GetKnowledgeBaseByID(adminCtx, cronSpaceID)
+	require.NoError(t, err)
+	rtWriteCtx, err := access.WithKBTaskWrite(adminCtx, rtKB, 1)
+	require.NoError(t, err)
+	cronWriteCtx, err := access.WithKBTaskWrite(adminCtx, cronKB, 1)
+	require.NoError(t, err)
+
+	// 1. Realtime replace refreshes pinyin/pinyin_initials, sets pending_index, and enqueues Asynq task.
+	env.queue.reset()
+	fhRT := buildMultipartFileHeader(t, "招聘手册.md", "# v2 realtime")
+	_, err = env.kgSvc.ReplaceKnowledgeFile(rtWriteCtx, rtDocID, fhRT, "人事部/招聘手册.md", nil)
+	require.NoError(t, err)
+
+	var rtRow types.Knowledge
+	require.NoError(t, env.db.Where("id = ?", rtDocID).First(&rtRow).Error)
+	wantRTPinyin, wantRTInitials := pinyin.ForDocument("招聘手册.md", "招聘手册.md", "人事部")
+	assert.Equal(t, types.ParseStatusPendingIndex, rtRow.ParseStatus)
+	assert.Equal(t, wantRTPinyin, rtRow.Pinyin, "pinyin must be refreshed after ReplaceKnowledgeFile")
+	assert.Equal(t, wantRTInitials, rtRow.PinyinInitials, "pinyin_initials must be refreshed after ReplaceKnowledgeFile")
+	require.Len(t, env.queue.documentProcessPayloads(t), 1, "realtime space must enqueue parse task on replace")
+
+	// 2. Rollback on enqueue failure restores previous filename AND previous pinyin/pinyin_initials.
+	env.queue.reset()
+	env.queue.enqueueErr = errors.New("redis unavailable")
+	fhFail := buildMultipartFileHeader(t, "财务审计.md", "# v3 fail")
+	_, err = env.kgSvc.ReplaceKnowledgeFile(rtWriteCtx, rtDocID, fhFail, "财务部/财务审计.md", nil)
+	require.Error(t, err)
+	env.queue.enqueueErr = nil
+
+	var rolledBack types.Knowledge
+	require.NoError(t, env.db.Where("id = ?", rtDocID).First(&rolledBack).Error)
+	assert.Equal(t, "招聘手册.md", rolledBack.FileName)
+	assert.Equal(t, wantRTPinyin, rolledBack.Pinyin, "rollback must restore previous pinyin")
+	assert.Equal(t, wantRTInitials, rolledBack.PinyinInitials, "rollback must restore previous pinyin_initials")
+
+	// 3. Cron-scheduled Space replace refreshes pinyin/pinyin_initials, sets pending_index,
+	//    and enqueues ZERO immediate Asynq tasks (waiting for Cron window).
+	env.queue.reset()
+	fhCron := buildMultipartFileHeader(t, "研发规范.md", "# v2 cron")
+	_, err = env.kgSvc.ReplaceKnowledgeFile(cronWriteCtx, cronDocID, fhCron, "研发部/研发规范.md", nil)
+	require.NoError(t, err)
+
+	var cronRow types.Knowledge
+	require.NoError(t, env.db.Where("id = ?", cronDocID).First(&cronRow).Error)
+	wantCronPinyin, wantCronInitials := pinyin.ForDocument("研发规范.md", "研发规范.md", "研发部")
+	assert.Equal(t, types.ParseStatusPendingIndex, cronRow.ParseStatus)
+	assert.Equal(t, wantCronPinyin, cronRow.Pinyin, "cron space replace must refresh pinyin")
+	assert.Equal(t, wantCronInitials, cronRow.PinyinInitials, "cron space replace must refresh pinyin_initials")
+	assert.Empty(t, env.queue.documentProcessPayloads(t), "cron-scheduled Space must NOT enqueue immediate Asynq task on ReplaceKnowledgeFile")
 }

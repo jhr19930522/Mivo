@@ -325,3 +325,96 @@ func TestNormalizeRoutePath(t *testing.T) {
 		}
 	}
 }
+
+func runMemberAPIKeyGate(t *testing.T, a *APIKeyRouteAuthorizer, method, fullPath, concrete string) int {
+	t.Helper()
+	gin.SetMode(gin.TestMode)
+	engine := gin.New()
+	engine.Use(func(c *gin.Context) {
+		ctx := types.WithMemberAPIKeyScope(c.Request.Context(), types.MemberAPIKeyScope{
+			KeyID: 1, TenantID: 1, UserID: "alice", Name: "Agent",
+		})
+		c.Request = c.Request.WithContext(ctx)
+		c.Next()
+	})
+	engine.Use(a.Middleware())
+	engine.Handle(method, fullPath, func(c *gin.Context) {
+		c.Status(http.StatusOK)
+	})
+	w := httptest.NewRecorder()
+	engine.ServeHTTP(w, httptest.NewRequest(method, concrete, nil))
+	return w.Code
+}
+
+func TestMemberAPIKeyGateRestrictsStrictlyToPhase1RetrievalRoutes(t *testing.T) {
+	retrieve := APIKeyRoutePolicy{RequireFullAccess: true}.WithCapability(types.APIKeyCapabilityRetrieve)
+	anyPolicy := APIKeyRoutePolicy{}
+
+	a := NewAPIKeyRouteAuthorizer()
+	allowed := []struct {
+		method   string
+		tmpl     string
+		concrete string
+		policy   APIKeyRoutePolicy
+	}{
+		{http.MethodGet, "/api/v1/auth/me", "/api/v1/auth/me", anyPolicy},
+		{http.MethodGet, "/api/v1/knowledge-bases", "/api/v1/knowledge-bases", retrieve},
+		{http.MethodGet, "/api/v1/knowledge-bases/:id", "/api/v1/knowledge-bases/sp-1", retrieve},
+		{http.MethodGet, "/api/v1/knowledge/fast-search", "/api/v1/knowledge/fast-search", retrieve},
+		{http.MethodGet, "/api/v1/knowledge/search", "/api/v1/knowledge/search", retrieve},
+		{http.MethodPost, "/api/v1/knowledge-search", "/api/v1/knowledge-search", retrieve},
+		{http.MethodPost, "/api/v1/knowledge-bases/:id/hybrid-search", "/api/v1/knowledge-bases/sp-1/hybrid-search", retrieve},
+		{http.MethodGet, "/api/v1/knowledge-bases/:id/hybrid-search", "/api/v1/knowledge-bases/sp-1/hybrid-search", retrieve},
+		{http.MethodGet, "/api/v1/knowledge-bases/:id/knowledge", "/api/v1/knowledge-bases/sp-1/knowledge", retrieve},
+		{http.MethodGet, "/api/v1/knowledge/:id", "/api/v1/knowledge/doc-1", retrieve},
+		{http.MethodGet, "/api/v1/knowledge/batch", "/api/v1/knowledge/batch", retrieve},
+		{http.MethodGet, "/api/v1/chunks/:knowledge_id", "/api/v1/chunks/doc-1", retrieve},
+		{http.MethodGet, "/api/v1/chunks/by-id/:id", "/api/v1/chunks/by-id/ch-1", retrieve},
+		{http.MethodGet, "/api/v1/knowledge/:id/download", "/api/v1/knowledge/doc-1/download", retrieve},
+		{http.MethodPost, "/api/v1/knowledge-bases/:id/knowledge/batch-download", "/api/v1/knowledge-bases/sp-1/knowledge/batch-download", retrieve},
+		{http.MethodGet, "/api/v1/knowledge/:id/preview-pdf", "/api/v1/knowledge/doc-1/preview-pdf", retrieve},
+	}
+
+	denied := []struct {
+		method   string
+		tmpl     string
+		concrete string
+		policy   APIKeyRoutePolicy
+	}{
+		{http.MethodPost, "/api/v1/wiki-search", "/api/v1/wiki-search", retrieve},
+		{http.MethodGet, "/api/v1/knowledgebase/:kb_id/wiki/pages", "/api/v1/knowledgebase/sp-1/wiki/pages", retrieve},
+		{http.MethodGet, "/api/v1/knowledgebase/:kb_id/wiki/search", "/api/v1/knowledgebase/sp-1/wiki/search", retrieve},
+		{http.MethodPost, "/api/v1/knowledge-bases/:id/graph-search", "/api/v1/knowledge-bases/sp-1/graph-search", retrieve},
+		{http.MethodPost, "/api/v1/chunker/preview", "/api/v1/chunker/preview", retrieve},
+		{http.MethodGet, "/api/v1/faq/import/progress/:task_id", "/api/v1/faq/import/progress/t-1", retrieve},
+		{http.MethodGet, "/api/v1/knowledge/move/progress/:task_id", "/api/v1/knowledge/move/progress/t-1", retrieve},
+		{http.MethodGet, "/api/v1/knowledge-bases/copy/progress/:task_id", "/api/v1/knowledge-bases/copy/progress/t-1", retrieve},
+		{http.MethodGet, "/api/v1/organizations/:id/shared-knowledge-bases", "/api/v1/organizations/org-1/shared-knowledge-bases", retrieve},
+		{http.MethodGet, "/api/v1/shared-knowledge-bases", "/api/v1/shared-knowledge-bases", retrieve},
+		{http.MethodGet, "/api/v1/initialization/config/:kbId", "/api/v1/initialization/config/sp-1", retrieve},
+		{http.MethodGet, "/api/v1/system/capabilities", "/api/v1/system/capabilities", anyPolicy},
+		{http.MethodPut, "/api/v1/knowledge-bases/:id", "/api/v1/knowledge-bases/sp-1", retrieve},
+	}
+
+	for _, tc := range allowed {
+		a.Register(tc.method, tc.tmpl, tc.policy)
+	}
+	for _, tc := range denied {
+		a.Register(tc.method, tc.tmpl, tc.policy)
+	}
+
+	for _, tc := range allowed {
+		t.Run("allow "+tc.method+" "+tc.tmpl, func(t *testing.T) {
+			if code := runMemberAPIKeyGate(t, a, tc.method, tc.tmpl, tc.concrete); code != http.StatusOK {
+				t.Fatalf("expected 200 for Member API Key on %s %s, got %d", tc.method, tc.tmpl, code)
+			}
+		})
+	}
+	for _, tc := range denied {
+		t.Run("deny "+tc.method+" "+tc.tmpl, func(t *testing.T) {
+			if code := runMemberAPIKeyGate(t, a, tc.method, tc.tmpl, tc.concrete); code != http.StatusForbidden {
+				t.Fatalf("expected 403 for Member API Key on out-of-scope route %s %s, got %d", tc.method, tc.tmpl, code)
+			}
+		})
+	}
+}

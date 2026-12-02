@@ -118,7 +118,17 @@ async function mountWorkbenchPalette(options: { kbId?: string } = {}) {
   })
 
   const router = { push: (target: unknown) => pushed.push(target), resolve: () => ({ href: '/knowledge' }) }
-  const windowObj = { addEventListener() {}, removeEventListener() {}, dispatchEvent: (event: any) => events.push(event) }
+  const keyListeners: Array<(e: any) => void> = []
+  const windowObj = {
+    addEventListener(type: string, fn: any) { if (type === 'keydown') keyListeners.push(fn) },
+    removeEventListener(type: string, fn: any) {
+      if (type === 'keydown') {
+        const idx = keyListeners.indexOf(fn)
+        if (idx >= 0) keyListeners.splice(idx, 1)
+      }
+    },
+    dispatchEvent: (event: any) => events.push(event),
+  }
   class CustomEvent {
     type: string
     detail: unknown
@@ -218,10 +228,21 @@ async function mountWorkbenchPalette(options: { kbId?: string } = {}) {
 
   return {
     root, store, route, query, metadataHits, fileGroups, metadataLoading, bodyLoading,
-    pushed, events, chats, recent,
+    pushed, events, chats, recent, keyListeners,
     descendants: () => descendants(root),
     allText: () => allText(root),
     press,
+    pressGlobalEscape: async () => {
+      for (const listener of [...keyListeners]) {
+        listener({
+          key: 'Escape',
+          isComposing: false,
+          preventDefault() {},
+          stopImmediatePropagation() {},
+        })
+      }
+      await flush()
+    },
     preview: () => preview,
     hasDrawer: () => descendants(root).some(el => el.tag === 'drawer'),
     dispose: () => app.unmount(),
@@ -283,13 +304,18 @@ test('keyboard navigation preserves identity-based selection while body hits str
   ]
   await flush()
 
-  // Pressing Enter MUST activate doc-2 (selection did NOT jump!)
+  // Pressing Enter MUST activate doc-2 (selection did NOT jump!) and open it in the
+  // in-place slide-over drawer WITHOUT calling router.push (preserving Space & scroll position).
   await f.press('Enter')
   assert.equal(f.store.open, false)
-  assert.equal(f.pushed.length, 1)
-  const navTarget = f.pushed[0] as any
-  assert.equal(navTarget.path, '/platform/knowledge-bases/space-eng')
-  assert.equal(navTarget.query.knowledge_id, 'doc-2')
+  assert.equal(f.pushed.length, 0, 'cross-Space metadata hit must NOT navigate away via router.push')
+  assert.equal(f.hasDrawer(), true, 'cross-Space metadata hit must open in-place slide-over drawer')
+  assert.equal(f.preview().knowledgeId, 'doc-2')
+
+  // Pressing Esc closes the slide-over reader drawer cleanly without navigating away.
+  await f.pressGlobalEscape()
+  assert.equal(f.hasDrawer(), false, 'Esc must close the in-place metadata reader drawer cleanly')
+  assert.equal(f.pushed.length, 0)
 
   // Reopen, navigate down twice to chunk-1 (index 2), and press Cmd+Enter -> opens source preview, NEVER starts chat!
   f.store.openPalette('zp')
@@ -308,15 +334,33 @@ test('keyboard navigation preserves identity-based selection while body hits str
   assert.equal(f.store.open, false)
 })
 
-test('selecting a metadata hit in the currently active Space dispatches in-place weknora:open-knowledge event', async t => {
+test('selecting a metadata hit from the same Space or a different Space opens in-place reader drawer without losing current Space', async t => {
   const f = await mountWorkbenchPalette({ kbId: 'space-public' })
   t.after(f.dispose)
 
+  // Same Space (space-public -> doc-1)
   await f.press('Enter')
   assert.equal(f.store.open, false)
-  assert.equal(f.pushed.length, 0)
-  assert.equal(f.events.length, 1)
-  assert.equal(f.events[0].type, 'weknora:open-knowledge')
-  assert.equal(f.events[0].detail.kbId, 'space-public')
-  assert.equal(f.events[0].detail.knowledgeId, 'doc-1')
+  assert.equal(f.pushed.length, 0, 'same-Space metadata hit must not navigate')
+  assert.equal(f.hasDrawer(), true)
+  assert.equal(f.preview().knowledgeId, 'doc-1')
+  assert.equal(f.route.params.kbId, 'space-public')
+
+  await f.pressGlobalEscape()
+  assert.equal(f.hasDrawer(), false)
+
+  // Different Space (space-eng -> doc-2) while still on space-public
+  f.store.openPalette('zp')
+  await flush()
+  await f.press('ArrowDown')
+  await f.press('Enter')
+  assert.equal(f.store.open, false)
+  assert.equal(f.pushed.length, 0, 'cross-Space metadata hit must not navigate away from space-public')
+  assert.equal(f.hasDrawer(), true)
+  assert.equal(f.preview().knowledgeId, 'doc-2')
+  assert.equal(f.route.params.kbId, 'space-public', 'active Space must remain unchanged')
+
+  await f.pressGlobalEscape()
+  assert.equal(f.hasDrawer(), false)
+  assert.equal(f.route.params.kbId, 'space-public')
 })

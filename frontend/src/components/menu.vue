@@ -120,7 +120,7 @@
                         </div>
                     </div>
                 </t-tooltip>
-                <SpaceSidebarGroups v-if="item.path === 'knowledge-bases'" :collapsed="uiStore.sidebarCollapsed" />
+                <SpaceSidebarGroups v-if="!workbenchOnly && item.path === 'knowledge-bases'" :collapsed="uiStore.sidebarCollapsed" />
             </div>
 
             <!-- 历史会话：按来源筛选后统一按日期分组展示 -->

@@ -1,14 +1,22 @@
 /**
- * Pure domain helpers for Mivo's three-tier Space switcher in the left
- * workbench pane:
+ * Workbench Space helpers backed by the single canonical Space tier resolver
+ * and grouper in `spaceGrouping.ts`:
  *   1. Public Plaza (`public_plaza`)
  *   2. Department/Project Space (`department_project`)
  *   3. Personal Vault (`personal_vault`)
  */
 
-export type SpaceType = 'public_plaza' | 'department_project' | 'personal_vault'
+import {
+  groupSpacesByTier as groupCanonicalSpacesByTier,
+  isSpaceType,
+  normalizeSpaceType,
+  type SpaceTierItem,
+  type SpaceType,
+} from './spaceGrouping'
 
-export interface WorkbenchSpaceItem {
+export { isSpaceType, normalizeSpaceType, type SpaceType }
+
+export interface WorkbenchSpaceItem extends SpaceTierItem {
   id: string
   name: string
   type?: string
@@ -26,57 +34,22 @@ export interface SpaceGroup {
   spaces: WorkbenchSpaceItem[]
 }
 
-const SPACE_TIER_ORDER: SpaceType[] = [
-  'public_plaza',
-  'department_project',
-  'personal_vault',
-]
-
-export function isSpaceType(value: unknown): value is SpaceType {
-  return (
-    value === 'public_plaza' ||
-    value === 'department_project' ||
-    value === 'personal_vault'
-  )
-}
-
 export function inferSpaceType(
   space: WorkbenchSpaceItem,
-  currentUserId?: string,
+  _currentUserId?: string,
 ): SpaceType {
-  if (isSpaceType(space.space_type)) {
-    return space.space_type
-  }
-  if (space.isMine === false) {
-    return 'department_project'
-  }
-  if (currentUserId && space.creator_id && space.creator_id === currentUserId) {
-    return 'personal_vault'
-  }
-  return 'department_project'
+  return normalizeSpaceType(space.space_type)
 }
 
 export function groupSpacesByTier(
   spaces: WorkbenchSpaceItem[],
-  currentUserId?: string,
+  _currentUserId?: string,
   options?: { includeEmpty?: boolean },
 ): SpaceGroup[] {
-  const buckets: Record<SpaceType, WorkbenchSpaceItem[]> = {
-    public_plaza: [],
-    department_project: [],
-    personal_vault: [],
-  }
-  const seen = new Set<string>()
-  for (const space of spaces) {
-    if (!space?.id || seen.has(space.id)) continue
-    seen.add(space.id)
-    const tier = inferSpaceType(space, currentUserId)
-    buckets[tier].push(space)
-  }
-
-  return SPACE_TIER_ORDER
-    .map((key) => ({ key, spaces: buckets[key] }))
-    .filter((group) => options?.includeEmpty || group.spaces.length > 0)
+  return groupCanonicalSpacesByTier(spaces, options).map((group) => ({
+    key: group.spaceType,
+    spaces: group.items,
+  }))
 }
 
 export function pickDefaultSpaceId(
