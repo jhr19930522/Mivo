@@ -364,10 +364,12 @@ const columns = computed(() => [
 
 function stateLabel(state: string) {
   const labels: Record<string, string> = {
-    pending: t('documentProgress.states.pending'), processing: t('documentProgress.states.processing'),
+    pending: t('documentProgress.states.pending'), pending_index: t('documentProgress.states.pending'),
+    processing: t('documentProgress.states.processing'),
     running: t('documentProgress.states.processing'), finalizing: t('documentProgress.states.finalizing'),
     completed: t('documentProgress.states.completed'), done: t('documentProgress.states.completed'),
-    failed: t('documentProgress.states.failed'), skipped: t('documentProgress.states.skipped'),
+    failed: t('documentProgress.states.failed'), failed_index: t('documentProgress.states.failed'),
+    skipped: t('documentProgress.states.skipped'),
     cancelled: t('documentProgress.states.cancelled'), deleting: t('documentProgress.states.deleting'),
     queued: t('documentProgress.states.queued'), retrying: t('documentProgress.states.retrying'),
     disabled: t('documentProgress.states.disabled'), not_started: t('documentProgress.states.notStarted'),
@@ -388,10 +390,12 @@ function stateTone(state: string): string {
       return 'working'
     case 'queued':
     case 'pending':
+    case 'pending_index':
       return 'waiting'
     case 'retrying':
       return 'attention'
     case 'failed':
+    case 'failed_index':
       return 'danger'
     default:
       return 'idle'

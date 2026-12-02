@@ -503,10 +503,12 @@ const traceEntryTheme = computed(() => {
     case 'completed':
       return 'success';
     case 'failed':
+    case 'failed_index':
       return 'danger';
     case 'running':
     case 'processing':
     case 'pending':
+    case 'pending_index':
       return 'warning';
     default:
       return 'default';

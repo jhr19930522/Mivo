@@ -49,6 +49,7 @@ const resolveManualKnowledgeStatus = (
   if (
     parseStatus === 'completed' ||
     parseStatus === 'pending' ||
+    parseStatus === 'pending_index' ||
     parseStatus === 'processing' ||
     parseStatus === 'finalizing'
   ) {
