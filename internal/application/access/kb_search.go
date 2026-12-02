@@ -53,15 +53,29 @@ func AuthorizeSpaceKBAccess(
 	requestTenantID := caller.TenantID
 	permissions := NewKBPermissions(ctx, shares)
 
+	isMemberAPIKey := types.IsMemberAPIKeyContext(ctx)
+
 	for _, kb := range kbs {
 		if kb == nil {
 			continue
 		}
-		// Enforce Mivo three-tier Space boundaries whenever SpaceRoles is wired
-		// OR the target Space is a Personal Vault (which is unconditionally
-		// restricted to its owning Member).
-		if kb.SpaceType == types.SpaceTypePersonalVault || (spaceRoles != nil && kb.TenantID == requestTenantID) {
-			if HasKBGrant(ctx, kb.ID, kb.TenantID, types.OrgRoleViewer) && kb.SpaceType != types.SpaceTypePersonalVault {
+		// Member API Keys (ADR-0005) can NEVER query Personal Vaults or Spaces
+		// with External API Exposure disabled.
+		if isMemberAPIKey && (!kb.ExternalAPIEnabled || kb.SpaceType == types.SpaceTypePersonalVault) {
+			logger.WarnWithFields(ctx, logger.Fields{
+				"caller_tenant_id":     requestTenantID,
+				"caller_user_id":       caller.UserID,
+				"kb_id":                kb.ID,
+				"space_type":           string(kb.SpaceType),
+				"external_api_enabled": kb.ExternalAPIEnabled,
+				"reason":               "member api key blocked on unexposed or personal vault space",
+			}, "search scope rejected: external api boundary")
+			return apperrors.NewNotFoundError("knowledge base not found")
+		}
+		// Enforce Mivo three-tier Space boundaries whenever SpaceRoles is wired,
+		// the caller uses a Member API Key, OR the target Space is a Personal Vault.
+		if isMemberAPIKey || kb.SpaceType == types.SpaceTypePersonalVault || (spaceRoles != nil && kb.TenantID == requestTenantID) {
+			if !isMemberAPIKey && HasKBGrant(ctx, kb.ID, kb.TenantID, types.OrgRoleViewer) && kb.SpaceType != types.SpaceTypePersonalVault {
 				continue
 			}
 			_, err := ResolveKB(ctx, KBRequest{

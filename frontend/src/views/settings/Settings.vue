@@ -62,7 +62,7 @@
     </template>
     <div class="content-wrapper" :class="{
       'content-wrapper--wide': currentSection === 'members',
-      'content-wrapper--resource-list': ['models', 'mymemory', 'platform-api-keys', 'model-catalog', 'tag-dictionary', 'members', 'sandbox'].includes(currentSection),
+      'content-wrapper--resource-list': ['models', 'mymemory', 'platform-api-keys', 'member-api-keys', 'model-catalog', 'tag-dictionary', 'members', 'sandbox'].includes(currentSection),
       'content-wrapper--full': SYSTEM_ADMIN_SECTIONS.has(currentSection) || isIntegrationSection(currentSection),
     }">
       <!-- 角色不允许访问当前 section（deep-link 进来 / 跨空间切换后角色降级）—— 优先于具体 section 渲染。
@@ -192,6 +192,11 @@
           <UserProfile />
         </div>
 
+        <!-- 个人 API Key 管理（所有已登录成员可见，ADR-0005） -->
+        <div v-if="currentSection === 'member-api-keys'" class="section">
+          <MemberAPIKeysSettings />
+        </div>
+
         <!-- 空间信息 -->
         <div v-if="currentSection === 'tenant'" class="section">
           <TenantInfo />
@@ -227,6 +232,7 @@ import ResourceIcon from '@/components/icons/ResourceIcon.vue'
 import SystemInfo from './SystemInfo.vue'
 import TenantInfo from './TenantInfo.vue'
 import UserProfile from './UserProfile.vue'
+import MemberAPIKeysSettings from './MemberAPIKeysSettings.vue'
 import GeneralSettings from './GeneralSettings.vue'
 import ModelSettings from './ModelSettings.vue'
 import ModelCatalog from '../system/ModelCatalog.vue'
@@ -397,6 +403,7 @@ const navItems = computed(() => {
     { key: 'platform-api-keys', icon: 'secured', label: t('platformApiKeys.title') },
     { key: 'system-audit-log', icon: 'history', label: t('system.globalSettings.audit.tabLabel') },
     { key: 'userprofile', icon: 'user', label: t('userProfile.title') },
+    { key: 'member-api-keys', icon: 'secured', label: t('memberApiKeys.navLabel') },
     { key: 'mymemory', icon: 'bookmark', label: t('memorySettings.title') },
     { key: 'assistant', icon: 'assistant', label: t('assistantSettings.title') },
     { key: 'envvars', icon: 'key', label: envNavLabel() },
@@ -425,7 +432,7 @@ const navGroups = computed<NavGroup[]>(() => {
     {
       key: 'account',
       label: t('settings.navGroups.account'),
-      items: pickItems(['general', 'userprofile', 'assistant', 'mymemory', 'envvars', 'credentialvault']),
+      items: pickItems(['general', 'userprofile', 'member-api-keys', 'assistant', 'mymemory', 'envvars', 'credentialvault']),
     },
     {
       key: 'workspace',

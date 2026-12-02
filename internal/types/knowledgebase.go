@@ -66,6 +66,10 @@ type KnowledgeBase struct {
 	// SpaceType classifies this Space into one of Mivo's three tiers:
 	// public_plaza, department_project, or personal_vault.
 	SpaceType SpaceType `yaml:"space_type"              json:"space_type"              gorm:"type:varchar(32);not null;default:'department_project'" enums:"public_plaza,department_project,personal_vault" extensions:"x-agent"`
+	// ExternalAPIEnabled controls whether this Space may be queried via external
+	// REST/MCP APIs using Member API Keys (ADR-0005). Defaults to false and is
+	// permanently forbidden on Personal Vaults.
+	ExternalAPIEnabled bool `yaml:"external_api_enabled"    json:"external_api_enabled"    gorm:"not null;default:false" extensions:"x-agent"`
 	// IndexScheduleMode controls whether newly uploaded Documents in this Space
 	// dispatch indexing immediately ("realtime", default) or wait for the Space's
 	// scheduled Cron batch window ("cron") (ADR-0006, Issue #5).
@@ -206,6 +210,9 @@ type KnowledgeBaseConfig struct {
 	ExtractConfig *ExtractConfig `json:"extract_config,omitempty"`
 	// QuestionGenerationConfig replaces generated-question settings when set. nil means no change.
 	QuestionGenerationConfig *QuestionGenerationConfig `json:"question_generation_config,omitempty"`
+	// ExternalAPIEnabled toggles Space External API Exposure when set (nil means no change).
+	// Attempting to set this to true on a Personal Vault is rejected.
+	ExternalAPIEnabled *bool `json:"external_api_enabled,omitempty"`
 	// IndexScheduleMode changes the Space's indexing schedule mode ("realtime" or "cron"). nil means no change.
 	IndexScheduleMode *IndexScheduleMode `json:"index_schedule_mode,omitempty"`
 	// IndexCronExpr changes the Space's Cron expression for batch indexing. nil means no change.

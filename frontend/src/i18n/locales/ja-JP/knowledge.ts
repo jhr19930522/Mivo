@@ -1940,6 +1940,12 @@ export default {
       removeConfirm: '{name} をこのスペースから削除しますか？',
       removeSuccess: 'メンバーをスペースから削除しました',
       removeFailed: 'メンバーの削除に失敗しました'
+    },
+    externalApi: {
+      title: '外部 API 公開',
+      description: '有効にすると、このスペースの閲覧権限を持つメンバーが個人 API キーを使用して外部 REST または MCP ツールから読み取り専用で検索できます（既定はオフ）。',
+      personalVaultDisabledDesc: 'パーソナル保管庫は厳格に非公開であり、外部 API および MCP アクセスから恒久的に除外されます。',
+      adminOnlyHint: 'このスペースの外部 API 公開を変更できるのはスペース管理者のみです。'
     }
   }
 }

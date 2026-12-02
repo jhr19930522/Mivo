@@ -110,7 +110,18 @@ func (a *APIKeyRouteAuthorizer) RegisteredRoutes() map[string][]string {
 // from the declared policy table.
 func (a *APIKeyRouteAuthorizer) Middleware() gin.HandlerFunc {
 	return func(c *gin.Context) {
-		scope, ok := types.TenantAPIKeyScopeFromContext(c.Request.Context())
+		ctx := c.Request.Context()
+		if types.IsMemberAPIKeyContext(ctx) {
+			if err := a.authorizeMemberAPIKey(c.Request.Method, c.FullPath()); err != nil {
+				c.AbortWithStatusJSON(http.StatusForbidden, gin.H{
+					"error": "Forbidden: Member API key is restricted to read-only external retrieval endpoints",
+				})
+				return
+			}
+			c.Next()
+			return
+		}
+		scope, ok := types.TenantAPIKeyScopeFromContext(ctx)
 		if !ok {
 			c.Next()
 			return
@@ -123,6 +134,31 @@ func (a *APIKeyRouteAuthorizer) Middleware() gin.HandlerFunc {
 		}
 		c.Next()
 	}
+}
+
+// authorizeMemberAPIKey restricts personal Member API Keys (ADR-0005) strictly
+// to declared read-only retrieval endpoints (and identity/capability probes).
+// PUT, PATCH, DELETE, and any undeclared or non-retrieve route are denied.
+func (a *APIKeyRouteAuthorizer) authorizeMemberAPIKey(method, fullPath string) error {
+	method = strings.ToUpper(strings.TrimSpace(method))
+	switch method {
+	case http.MethodGet, http.MethodHead, http.MethodPost:
+	default:
+		return errTenantAPIKeyScopeForbidden
+	}
+	policy, ok := a.Lookup(method, fullPath)
+	if !ok || policy.PlatformOnly {
+		return errTenantAPIKeyScopeForbidden
+	}
+	if !policy.RequireFullAccess && len(policy.Capabilities) == 0 {
+		return nil
+	}
+	for _, cap := range policy.Capabilities {
+		if cap == types.APIKeyCapabilityRetrieve {
+			return nil
+		}
+	}
+	return errTenantAPIKeyScopeForbidden
 }
 
 // authorize applies the declared policy to an API-key scope. Absent policy =>
@@ -161,7 +197,8 @@ func (a *APIKeyRouteAuthorizer) authorize(scope types.TenantAPIKeyScope, method,
 // otherwise let any valid key through. JWT sessions pass straight through.
 func DenyAPIKeyPrincipal() gin.HandlerFunc {
 	return func(c *gin.Context) {
-		if _, ok := types.TenantAPIKeyScopeFromContext(c.Request.Context()); ok {
+		ctx := c.Request.Context()
+		if _, ok := types.TenantAPIKeyScopeFromContext(ctx); ok || types.IsMemberAPIKeyContext(ctx) {
 			c.AbortWithStatusJSON(http.StatusForbidden, gin.H{
 				"error": "Forbidden: API keys cannot access this endpoint",
 			})
@@ -185,7 +222,14 @@ func DenyAPIKeyPrincipal() gin.HandlerFunc {
 // sessions carry no API-key scope and pass straight through.
 func AllowFileServeAPIKey() gin.HandlerFunc {
 	return func(c *gin.Context) {
-		scope, ok := types.TenantAPIKeyScopeFromContext(c.Request.Context())
+		ctx := c.Request.Context()
+		if types.IsMemberAPIKeyContext(ctx) {
+			c.AbortWithStatusJSON(http.StatusForbidden, gin.H{
+				"error": "Forbidden: Member API keys must access files through Space-scoped document endpoints",
+			})
+			return
+		}
+		scope, ok := types.TenantAPIKeyScopeFromContext(ctx)
 		if !ok {
 			c.Next()
 			return

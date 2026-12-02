@@ -1940,6 +1940,12 @@ export default {
       removeConfirm: '{name} 님을 이 스페이스에서 제거하시겠습니까?',
       removeSuccess: '멤버가 스페이스에서 제거되었습니다',
       removeFailed: '멤버 제거에 실패했습니다'
+    },
+    externalApi: {
+      title: '외부 API 노출',
+      description: '활성화하면 이 스페이스에 읽기 권한이 있는 멤버가 개인 API 키를 통해 외부 REST 또는 MCP 도구에서 읽기 전용으로 검색할 수 있습니다(기본값 꺼짐).',
+      personalVaultDisabledDesc: '개인 보관함은 엄격하게 비공개로 유지되며 외부 API 및 MCP 접근에서 영구적으로 제외됩니다.',
+      adminOnlyHint: '스페이스 관리자만 이 스페이스의 외부 API 노출 설정을 변경할 수 있습니다.'
     }
   }
 }

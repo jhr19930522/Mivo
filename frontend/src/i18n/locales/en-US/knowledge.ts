@@ -1940,6 +1940,12 @@ export default {
       removeConfirm: 'Remove {name} from this Space?',
       removeSuccess: 'Member removed from Space',
       removeFailed: 'Failed to remove member'
+    },
+    externalApi: {
+      title: 'External API Exposure',
+      description: 'Allow authorized Space members to query this Space via external REST or MCP tools using their personal API keys (read-only, disabled by default).',
+      personalVaultDisabledDesc: 'Personal Vaults are strictly private and permanently excluded from External API and MCP access.',
+      adminOnlyHint: 'Only a Space Admin can change External API Exposure for this Space.'
     }
   }
 }

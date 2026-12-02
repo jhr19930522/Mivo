@@ -507,6 +507,10 @@ func (h *KnowledgeBaseHandler) CreateKnowledgeBase(c *gin.Context) {
 		_ = c.Error(apperrors.NewBadRequestError("space_type is required and must be one of public_plaza, department_project, personal_vault"))
 		return
 	}
+	if req.SpaceType == types.SpaceTypePersonalVault && req.ExternalAPIEnabled {
+		_ = c.Error(apperrors.NewBadRequestError("Personal Vault cannot enable External API Exposure"))
+		return
+	}
 	if err := types.ValidateIndexSchedule(req.IndexScheduleMode, req.IndexCronExpr); err != nil {
 		_ = c.Error(apperrors.NewBadRequestError(err.Error()))
 		return
@@ -657,6 +661,15 @@ func (h *KnowledgeBaseHandler) ListKnowledgeBases(c *gin.Context) {
 		}
 		kbs = filterKnowledgeBasesForSharedAgent(kbs, agent)
 		kbs = filterKnowledgeBasesForAPIKeyScope(ctx, kbs)
+		if types.IsMemberAPIKeyContext(ctx) {
+			exposed := make([]*types.KnowledgeBase, 0, len(kbs))
+			for _, kb := range kbs {
+				if kb != nil && kb.ExternalAPIEnabled && kb.SpaceType != types.SpaceTypePersonalVault {
+					exposed = append(exposed, kb)
+				}
+			}
+			kbs = exposed
+		}
 
 		c.JSON(http.StatusOK, gin.H{
 			"success": true,
@@ -840,6 +853,9 @@ type UpdateKnowledgeBaseRequest struct {
 	Name        string                     `json:"name"        binding:"required"`
 	Description string                     `json:"description"`
 	Config      *types.KnowledgeBaseConfig `json:"config"`
+	// ExternalAPIEnabled toggles Mivo Space External API Exposure (ADR-0005).
+	// Optional: nil means "no change". Forbidden (400) when true on Personal Vaults.
+	ExternalAPIEnabled *bool `json:"external_api_enabled,omitempty"`
 	// IndexScheduleMode / IndexCronExpr allow updating Space indexing schedule
 	// either at top level or inside config.
 	IndexScheduleMode *types.IndexScheduleMode `json:"index_schedule_mode,omitempty"`
@@ -928,6 +944,19 @@ func (h *KnowledgeBaseHandler) UpdateKnowledgeBase(c *gin.Context) {
 	if !req.questionModelProvided && req.Config != nil && req.Config.QuestionGenerationConfig != nil &&
 		currentKB.QuestionGenerationConfig != nil {
 		req.Config.QuestionGenerationConfig.ModelID = currentKB.QuestionGenerationConfig.ModelID
+	}
+	if req.ExternalAPIEnabled != nil {
+		if req.Config == nil {
+			req.Config = &types.KnowledgeBaseConfig{ChunkingConfig: currentKB.ChunkingConfig}
+		}
+		if req.Config.ExternalAPIEnabled == nil {
+			req.Config.ExternalAPIEnabled = req.ExternalAPIEnabled
+		}
+	}
+	if req.Config != nil && req.Config.ExternalAPIEnabled != nil && *req.Config.ExternalAPIEnabled &&
+		currentKB.SpaceType == types.SpaceTypePersonalVault {
+		_ = c.Error(apperrors.NewBadRequestError("Personal Vault cannot enable External API Exposure"))
+		return
 	}
 	if err := validateKnowledgeBaseSettingsUpdate(c, currentKB, req.Config, req.VLMConfig); err != nil {
 		_ = c.Error(err)
@@ -1050,6 +1079,8 @@ type PatchKnowledgeBaseRequest struct {
 	Extract *types.ExtractConfig `json:"extract_config"`
 	// Generated questions for each chunk.
 	Questions *types.QuestionGenerationConfig `json:"question_generation_config"`
+	// ExternalAPIEnabled toggles Mivo Space External API Exposure (ADR-0005).
+	ExternalAPIEnabled *bool `json:"external_api_enabled,omitempty" extensions:"x-agent"`
 	// Space indexing schedule mode ("realtime" or "cron").
 	IndexScheduleMode *types.IndexScheduleMode `json:"index_schedule_mode,omitempty" extensions:"x-agent"`
 	// Space Cron expression evaluated when index_schedule_mode is "cron".
@@ -1247,6 +1278,13 @@ func applyKnowledgeBasePatch(
 	}
 	if patch.StorageBackendID != nil {
 		cfg.StorageBackendID = patch.StorageBackendID
+		used = true
+	}
+	if patch.ExternalAPIEnabled != nil {
+		if *patch.ExternalAPIEnabled && kb.SpaceType == types.SpaceTypePersonalVault {
+			return out, apperrors.NewBadRequestError("Personal Vault cannot enable External API Exposure")
+		}
+		cfg.ExternalAPIEnabled = patch.ExternalAPIEnabled
 		used = true
 	}
 	if patch.IndexScheduleMode != nil {

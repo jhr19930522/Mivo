@@ -31,6 +31,9 @@ const (
 	PrincipalAuthSourceContextKey ContextKey = "PrincipalAuthSource"
 	// TenantAPIKeyScopeContextKey carries per-API-key operation and KB scopes.
 	TenantAPIKeyScopeContextKey ContextKey = "TenantAPIKeyScope"
+	// MemberAPIKeyScopeContextKey carries the authenticated Member API Key scope
+	// for Mivo's external REST/MCP retrieval boundary (ADR-0005).
+	MemberAPIKeyScopeContextKey ContextKey = "MemberAPIKeyScope"
 	// AuditAPIKeyContextKey carries the API key id/name for activity
 	// attribution only. It is not an authorization grant.
 	AuditAPIKeyContextKey ContextKey = "AuditAPIKey"

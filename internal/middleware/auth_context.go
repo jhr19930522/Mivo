@@ -32,6 +32,9 @@ type authSession struct {
 	// APIKeyScope marks machine principals; the APIKeyGate authorizes them
 	// per-route from this scope.
 	APIKeyScope *types.TenantAPIKeyScope
+	// MemberAPIKeyScope marks Mivo Member-issued API Key requests (ADR-0005),
+	// enforcing read-only access and External API Space intersection pre-filtering.
+	MemberAPIKeyScope *types.MemberAPIKeyScope
 	// Extra carries surface-specific context values (e.g. the authenticated
 	// embed channel) that must be visible on both surfaces like the rest.
 	Extra map[types.ContextKey]any
@@ -78,6 +81,13 @@ func applyAuthSession(c *gin.Context, s authSession) {
 	set(types.SystemAdminContextKey, s.SystemAdmin)
 	if s.APIKeyScope != nil {
 		ctx = types.WithTenantAPIKeyScope(ctx, *s.APIKeyScope)
+	}
+	if s.MemberAPIKeyScope != nil {
+		ctx = types.WithMemberAPIKeyScope(ctx, *s.MemberAPIKeyScope)
+		ctx = types.WithAuditAPIKey(ctx, types.AuditAPIKey{
+			ID:   s.MemberAPIKeyScope.KeyID,
+			Name: s.MemberAPIKeyScope.Name,
+		})
 	}
 	for key, v := range s.Extra {
 		set(key, v)

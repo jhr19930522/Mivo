@@ -1364,5 +1364,48 @@ export default {
       title: '默认执行权限审批',
       description: '智能体要删除文件，或写入工作区以外时，用这里决定是每次问你，还是由模型替你审批。新会话按这个开始；当前会话可在输入框左侧切换。'
     }
+  },
+  memberApiKeys: {
+    navLabel: '我的 API Key',
+    title: '个人 API Key 管理',
+    description: '签发供外部 REST 检索或 MCP 智能体使用的只读个人 API Key。权限实时收敛为你可读且已开启「允许外部 API 检索」的空间，个人空间始终不可访问。',
+    create: '创建 API Key',
+    loading: '正在加载 API Key…',
+    loadFailed: '加载 API Key 失败',
+    empty: '暂未创建个人 API Key',
+    name: '名称',
+    namePlaceholder: '例如：Antigravity 智能体、Codex CLI',
+    nameRequired: '请输入 API Key 名称',
+    prefix: '密钥前缀',
+    status: '状态',
+    statusLabels: {
+      active: '生效中',
+      expired: '已过期',
+      revoked: '已吊销'
+    },
+    lastUsed: '最近使用',
+    neverUsed: '从未使用',
+    expiresAt: '过期时间',
+    expiration: '有效期',
+    neverExpires: '永不过期',
+    expiryOptions: {
+      never: '永不过期',
+      days30: '30 天',
+      days90: '90 天',
+      days365: '1 年'
+    },
+    createdAt: '创建时间',
+    actions: '操作',
+    revoke: '吊销',
+    revokeConfirm: '确定吊销「{name}」吗？使用该密钥的外部工具将立即失效。',
+    revokeSuccess: 'API Key 已吊销',
+    revokeFailed: '吊销 API Key 失败',
+    createSuccess: 'API Key 已创建',
+    createFailed: '创建 API Key 失败',
+    tokenCreatedTitle: 'API Key 已创建，请立即复制保存',
+    tokenShownOnceWarning: '出于安全原因，完整明文密钥仅在此处展示一次，关闭后将无法再次查看。',
+    copySuccess: 'API Key 已复制到剪贴板',
+    copyFailed: '复制 API Key 失败',
+    scopeHint: '该密钥实时遵循你的空间读取权限，仅限已开启外部 API 检索的空间，且永久排除个人空间。'
   }
 }

@@ -1940,6 +1940,12 @@ export default {
       removeConfirm: '確定將 {name} 移出此空間嗎？',
       removeSuccess: '已將成員移出空間',
       removeFailed: '移除成員失敗'
+    },
+    externalApi: {
+      title: '允許外部 API 檢索',
+      description: '開啟後，擁有此空間讀取權限的成員可透過個人 API Key 經由外部 REST 或 MCP 工具唯讀檢索此空間內容（預設關閉）。',
+      personalVaultDisabledDesc: '個人空間始終嚴格私有，永久禁止透過外部 API 或 MCP 存取。',
+      adminOnlyHint: '僅空間管理員可修改此空間的外部 API 檢索開關。'
     }
   }
 }
