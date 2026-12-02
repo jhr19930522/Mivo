@@ -36,6 +36,8 @@ CREATE TABLE IF NOT EXISTS knowledges (
     error_message   TEXT,
     title           TEXT,
     file_type       TEXT,
+    preview_pdf_path TEXT NOT NULL DEFAULT '',
+    preview_status  VARCHAR(32) NOT NULL DEFAULT '',
     enable_status   TEXT NOT NULL DEFAULT 'enabled',
     type            TEXT NOT NULL DEFAULT 'document',
     embedding_model_id TEXT NOT NULL DEFAULT '',

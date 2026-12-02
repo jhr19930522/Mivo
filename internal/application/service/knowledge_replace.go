@@ -151,18 +151,20 @@ func (s *knowledgeService) ReplaceKnowledgeFile(ctx context.Context,
 	s.dequeueKnowledgeTasks(cleanupCtx, existing.ID)
 
 	sourceColumns := map[string]interface{}{
-		"title":         title,
-		"file_name":     safeFileName,
-		"folder_path":   folderPath,
-		"file_type":     fileType,
-		"file_size":     file.Size,
-		"file_hash":     hash,
-		"file_path":     newPath,
-		"metadata":      newMetadata,
-		"parse_status":  types.ParseStatusPending,
-		"enable_status": "disabled",
-		"error_message": "",
-		"updated_at":    time.Now(),
+		"title":            title,
+		"file_name":        safeFileName,
+		"folder_path":      folderPath,
+		"file_type":        fileType,
+		"file_size":        file.Size,
+		"file_hash":        hash,
+		"file_path":        newPath,
+		"preview_pdf_path": "",
+		"preview_status":   types.InitialPreviewStatus(fileType),
+		"metadata":         newMetadata,
+		"parse_status":     types.ParseStatusPending,
+		"enable_status":    "disabled",
+		"error_message":    "",
+		"updated_at":       time.Now(),
 	}
 	if err := s.repo.UpdateKnowledgeColumns(ctx, existing.ID, sourceColumns); err != nil {
 		current, readErr := s.repo.GetKnowledgeByID(cleanupCtx, existing.TenantID, existing.ID)
@@ -180,17 +182,19 @@ func (s *knowledgeService) ReplaceKnowledgeFile(ctx context.Context,
 		logger.Errorf(ctx, "Reparse after replacing the file of knowledge %s failed, restoring source: %v",
 			existing.ID, err)
 		if rerr := s.repo.UpdateKnowledgeColumns(cleanupCtx, existing.ID, map[string]interface{}{
-			"title":         existing.Title,
-			"file_name":     existing.FileName,
-			"folder_path":   existing.FolderPath,
-			"file_type":     existing.FileType,
-			"file_size":     existing.FileSize,
-			"file_hash":     existing.FileHash,
-			"file_path":     existing.FilePath,
-			"metadata":      previousMetadata,
-			"parse_status":  types.ParseStatusFailed,
-			"error_message": "File replacement failed; reparse to rebuild the index",
-			"updated_at":    time.Now(),
+			"title":            existing.Title,
+			"file_name":        existing.FileName,
+			"folder_path":      existing.FolderPath,
+			"file_type":        existing.FileType,
+			"file_size":        existing.FileSize,
+			"file_hash":        existing.FileHash,
+			"file_path":        existing.FilePath,
+			"preview_pdf_path": existing.PreviewPDFPath,
+			"preview_status":   existing.PreviewStatus,
+			"metadata":         previousMetadata,
+			"parse_status":     types.ParseStatusFailed,
+			"error_message":    "File replacement failed; reparse to rebuild the index",
+			"updated_at":       time.Now(),
 		}); rerr != nil {
 			logger.Errorf(ctx, "Failed to restore the source of knowledge %s: %v", existing.ID, rerr)
 		}
@@ -203,6 +207,13 @@ func (s *knowledgeService) ReplaceKnowledgeFile(ctx context.Context,
 		if err := oldFileSvc.DeleteFile(cleanupCtx, existing.FilePath); err != nil {
 			logger.Warnf(ctx, "Failed to delete replaced file %s of knowledge %s: %v",
 				existing.FilePath, existing.ID, err)
+		}
+	}
+	if existing.PreviewPDFPath != "" {
+		oldPreviewSvc := s.resolveFileServiceForPath(cleanupCtx, kb, existing.PreviewPDFPath)
+		if err := oldPreviewSvc.DeleteFile(cleanupCtx, existing.PreviewPDFPath); err != nil {
+			logger.Warnf(ctx, "Failed to delete replaced preview PDF %s of knowledge %s: %v",
+				existing.PreviewPDFPath, existing.ID, err)
 		}
 	}
 	recordKBActivity(ctx, s.audit, existing.TenantID, existing.KnowledgeBaseID, types.AuditActionKnowledgeUpdated,

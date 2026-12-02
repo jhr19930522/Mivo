@@ -668,6 +668,55 @@ export function previewKnowledgeFile(id: string) {
   return getDown(`/api/v1/knowledge/${id}/preview`);
 }
 
+export type PreviewPdfStatus = 'ready' | 'pending' | 'failed' | 'not_applicable';
+
+export type PreviewPdfFetchResult =
+  | { status: 'ready'; blob: Blob }
+  | { status: 'pending' | 'failed' | 'not_applicable'; message?: string };
+
+/**
+ * Fetch the cached preview PDF for converted Word/PowerPoint Documents
+ * (or native PDFs) from GET /api/v1/knowledge/:id/preview-pdf (ADR-0004).
+ *
+ * Maps non-blocking conversion states cleanly:
+ *   - 200 application/pdf -> { status: 'ready', blob }
+ *   - 202 JSON (pending)  -> { status: 'pending', message }
+ *   - 422 JSON (failed)   -> { status: 'failed', message }
+ *   - 404 JSON (not_applicable) -> { status: 'not_applicable', message }
+ */
+export async function fetchKnowledgePreviewPdf(id: string): Promise<PreviewPdfFetchResult> {
+  try {
+    const res = await getDown(`/api/v1/knowledge/${encodeURIComponent(id)}/preview-pdf`);
+    const httpStatus = (res as unknown as { $httpStatus?: number })?.$httpStatus;
+    const isJsonBlob = res instanceof Blob && res.type.toLowerCase().includes('json');
+    if (httpStatus === 202 || isJsonBlob) {
+      let payload: any = {};
+      try {
+        payload = JSON.parse(await res.text());
+      } catch {
+        payload = {};
+      }
+      const status = payload?.preview_status || payload?.data?.preview_status;
+      if (status === 'pending' || status === 'failed' || status === 'not_applicable') {
+        return { status, message: payload?.message };
+      }
+      if (httpStatus === 202) {
+        return { status: 'pending', message: payload?.message };
+      }
+    }
+    return { status: 'ready', blob: res };
+  } catch (err: any) {
+    const status = err?.preview_status || err?.data?.preview_status;
+    if (status === 'pending' || status === 'failed' || status === 'not_applicable') {
+      return { status, message: err?.message };
+    }
+    if (err?.status === 422) {
+      return { status: 'failed', message: err?.message };
+    }
+    throw err;
+  }
+}
+
 /** @param idsQueryString - query string with ids (e.g. ids=xxx&ids=yyy) */
 export function batchQueryKnowledge(idsQueryString: string, kbId?: string, agentId?: string, agentSourceTenantId?: string) {
   let qs = idsQueryString;

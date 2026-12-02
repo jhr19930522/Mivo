@@ -77,13 +77,17 @@ func NewClientWithAuth(addr string, authConfig *AuthConfig) (*Client, error) {
 	}, nil
 }
 
-func validateFileContentSize(req *proto.ReadRequest) error {
+func validateRawFileSize(size int) error {
 	maxFileSize := getMaxFileSize()
-	if size := len(req.GetFileContent()); size > maxFileSize {
+	if size > maxFileSize {
 		return status.Errorf(codes.ResourceExhausted,
 			"docreader file content size %d exceeds maximum %d", size, maxFileSize)
 	}
 	return nil
+}
+
+func validateFileContentSize(req *proto.ReadRequest) error {
+	return validateRawFileSize(len(req.GetFileContent()))
 }
 
 // Read enforces the raw-file limit independently of protobuf framing.
@@ -104,6 +108,17 @@ func (c *Client) ReadStream(
 		return nil, err
 	}
 	return c.DocReaderClient.ReadStream(ctx, req, opts...)
+}
+
+// ConvertToPDF enforces the raw-file budget before invoking DocReader's
+// Office-to-PDF conversion RPC (ADR-0004).
+func (c *Client) ConvertToPDF(
+	ctx context.Context, req *proto.ConvertToPDFRequest, opts ...grpc.CallOption,
+) (*proto.ConvertToPDFResponse, error) {
+	if err := validateRawFileSize(len(req.GetFileContent())); err != nil {
+		return nil, err
+	}
+	return c.DocReaderClient.ConvertToPDF(ctx, req, opts...)
 }
 
 func (c *Client) Close() error {

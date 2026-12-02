@@ -24,7 +24,7 @@ async function fixture(options: { details?: Record<string, unknown>; chunk?: Rec
   let preview: any, mounts = 0
   const exports: any = {}
   const Preview = defineComponent({
-    props: { knowledgeId: String, fileType: String, fileName: String, locate: Object, sourceMode: Boolean, active: Boolean, toolbarTarget: Object, fillHeight: Boolean },
+    props: { knowledgeId: String, fileType: String, fileName: String, locate: Object, sourceMode: Boolean, active: Boolean, toolbarTarget: Object, fillHeight: Boolean, previewStatus: String, canDownload: Boolean },
     setup(p) { preview = p; mounts++; return () => h('preview') },
   })
   runInNewContext(compiled, { exports, console, require(name: string) {
@@ -125,6 +125,28 @@ test('uploaded files keep their original preview format', async t => {
   const f = await fixture({ details: { type: 'file', source: 'upload', file_type: 'pdf', file_name: 'Report.pdf' }, target: { ...target, knowledgeSource: 'upload' } }); t.after(f.dispose)
   assert.equal(f.preview().fileType, 'pdf')
 })
+
+for (const ext of ['doc', 'docx', 'ppt', 'pptx']) {
+  test(`Office .${ext} citation opens unified preview viewer and forwards previewStatus`, async t => {
+    const f = await fixture({
+      details: {
+        type: 'file',
+        source: 'upload',
+        file_type: ext,
+        file_name: `季度报告.${ext}`,
+        preview_status: 'ready',
+      },
+      target: { ...target, knowledgeSource: 'upload' },
+    })
+    t.after(f.dispose)
+    assert.deepEqual(f.events, [])
+    assert.ok(f.preview(), `${ext} must open in DocumentPreview rather than unavailable`)
+    assert.equal(f.preview().fileType, ext)
+    assert.equal(f.preview().sourceMode, true)
+    assert.equal(f.preview().previewStatus, 'ready')
+    assert.equal(f.preview().canDownload, true)
+  })
+}
 
 function nodeText(root: any): string {
   const walk = (n: any): string => (n.text || '') + (n.children || []).map(walk).join('')

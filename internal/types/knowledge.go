@@ -86,6 +86,38 @@ const (
 	SummaryStatusFailed = "failed"
 )
 
+// Preview PDF status constants for Word/PowerPoint-to-PDF conversion (ADR-0004).
+const (
+	// PreviewStatusPending indicates an Office Document is queued or converting to preview PDF.
+	PreviewStatusPending = "pending"
+	// PreviewStatusReady indicates the cached preview PDF is stored and ready to stream.
+	PreviewStatusReady = "ready"
+	// PreviewStatusFailed indicates preview PDF conversion failed; original download remains available.
+	PreviewStatusFailed = "failed"
+	// PreviewStatusNotApplicable indicates the Document format does not use Office-to-PDF conversion.
+	PreviewStatusNotApplicable = "not_applicable"
+)
+
+// NeedsPreviewPDF reports whether a Document file type requires asynchronous
+// LibreOffice conversion to a cached preview PDF for unified PDF.js rendering.
+func NeedsPreviewPDF(fileType string) bool {
+	switch strings.ToLower(strings.TrimPrefix(strings.TrimSpace(fileType), ".")) {
+	case "doc", "docx", "ppt", "pptx":
+		return true
+	default:
+		return false
+	}
+}
+
+// InitialPreviewStatus returns the initial preview_status persisted when a
+// Document is uploaded or replaced.
+func InitialPreviewStatus(fileType string) string {
+	if NeedsPreviewPDF(fileType) {
+		return PreviewStatusPending
+	}
+	return PreviewStatusNotApplicable
+}
+
 // ManualKnowledgeFormat represents the format of the manual knowledge
 const (
 	ManualKnowledgeFormatMarkdown = "markdown"
@@ -222,6 +254,11 @@ type Knowledge struct {
 	FileHash string `json:"file_hash"`
 	// File path of the knowledge
 	FilePath string `json:"file_path"`
+	// PreviewPDFPath stores the object-storage path of the cached preview PDF
+	// converted asynchronously from Word/PowerPoint Documents (ADR-0004).
+	PreviewPDFPath string `json:"preview_pdf_path" gorm:"type:text;not null;default:''"`
+	// PreviewStatus tracks preview PDF availability: pending | ready | failed | not_applicable.
+	PreviewStatus string `json:"preview_status" gorm:"type:varchar(32);not null;default:''" extensions:"x-agent"`
 	// Storage size of the knowledge
 	StorageSize int64 `json:"storage_size"`
 	// Metadata of the knowledge

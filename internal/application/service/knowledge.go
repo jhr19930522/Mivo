@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/Tencent/WeKnora/internal/application/repository"
+	"github.com/Tencent/WeKnora/internal/application/service/previewpdf"
 	"github.com/Tencent/WeKnora/internal/application/service/retriever"
 	"github.com/Tencent/WeKnora/internal/config"
 	werrors "github.com/Tencent/WeKnora/internal/errors"
@@ -848,6 +849,20 @@ func (s *knowledgeService) GetKnowledgeFile(ctx context.Context, id string) (io.
 	}
 
 	return file, knowledge.FileName, nil
+}
+
+// GetKnowledgePreviewPDF streams the cached preview PDF for Word/PowerPoint
+// Documents (or original PDF bytes for native PDF Documents) (ADR-0004).
+func (s *knowledgeService) GetKnowledgePreviewPDF(ctx context.Context, id string) (io.ReadCloser, string, error) {
+	tenantID := ctx.Value(types.TenantIDContextKey).(uint64)
+	knowledge, err := s.repo.GetKnowledgeByID(ctx, tenantID, id)
+	if err != nil {
+		return nil, "", err
+	}
+	kb, _ := s.kbService.GetKnowledgeBaseByID(ctx, knowledge.KnowledgeBaseID)
+	return previewpdf.OpenPreviewPDF(ctx, knowledge, func(callCtx context.Context, filePath string) (io.ReadCloser, error) {
+		return s.resolveFileServiceForPath(callCtx, kb, filePath).GetFile(callCtx, filePath)
+	})
 }
 
 func (s *knowledgeService) UpdateKnowledge(ctx context.Context, knowledge *types.Knowledge) error {

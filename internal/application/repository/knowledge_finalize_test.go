@@ -40,6 +40,8 @@ CREATE TABLE IF NOT EXISTS knowledges (
     file_type VARCHAR(50),
     file_size BIGINT,
     file_path TEXT,
+    preview_pdf_path TEXT NOT NULL DEFAULT '',
+    preview_status VARCHAR(32) NOT NULL DEFAULT '',
     file_hash VARCHAR(64),
     storage_size BIGINT NOT NULL DEFAULT 0,
     metadata TEXT,

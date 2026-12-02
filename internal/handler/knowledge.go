@@ -15,6 +15,7 @@ import (
 	"github.com/Tencent/WeKnora/internal/application/access"
 	"github.com/Tencent/WeKnora/internal/application/repository"
 	"github.com/Tencent/WeKnora/internal/application/service"
+	"github.com/Tencent/WeKnora/internal/application/service/previewpdf"
 	"github.com/Tencent/WeKnora/internal/config"
 	"github.com/Tencent/WeKnora/internal/errors"
 	"github.com/Tencent/WeKnora/internal/filetransport"
@@ -2225,6 +2226,93 @@ func (h *KnowledgeHandler) PreviewKnowledgeFile(c *gin.Context) {
 		Filename: filename, CacheControl: "private, no-store",
 	}); err != nil {
 		logger.Errorf(ctx, "Failed to stream preview: %v", err)
+	}
+}
+
+// PreviewKnowledgePDF streams the cached preview PDF for converted Word/PowerPoint
+// Documents (or original PDF bytes for native PDF Documents), enforcing Space
+// read ACLs (Viewer+) (ADR-0004).
+//
+// Status responses when the cached PDF is not streamable:
+//   - 202 Accepted: preview_status="pending" (conversion still in progress)
+//   - 422 Unprocessable Entity: preview_status="failed" (conversion failed; original download remains available)
+//   - 404 Not Found: preview_status="not_applicable" (document type does not use PDF preview)
+func (h *KnowledgeHandler) PreviewKnowledgePDF(c *gin.Context) {
+	ctx := c.Request.Context()
+
+	id := secutils.SanitizeForLog(c.Param("id"))
+	if id == "" {
+		c.Error(errors.NewBadRequestError("Knowledge ID cannot be empty"))
+		return
+	}
+
+	knowledge, effCtx, err := h.resolveKnowledgeAndValidateKBAccess(c, id, types.OrgRoleViewer)
+	if err != nil {
+		c.Error(err)
+		return
+	}
+
+	var (
+		file     io.ReadCloser
+		filename string
+	)
+	if provider, ok := h.kgService.(interfaces.KnowledgePreviewPDFProvider); ok {
+		file, filename, err = provider.GetKnowledgePreviewPDF(effCtx, id)
+	} else if knowledge != nil && strings.EqualFold(strings.TrimPrefix(knowledge.FileType, "."), "pdf") {
+		file, filename, err = h.kgService.GetKnowledgeFile(effCtx, id)
+		filename = previewpdf.PreviewPDFFilename(filename, id)
+	} else {
+		err = previewpdf.ErrPreviewNotApplicable
+	}
+
+	if err != nil {
+		switch {
+		case goerrors.Is(err, previewpdf.ErrPreviewPending):
+			c.JSON(http.StatusAccepted, gin.H{
+				"success":        false,
+				"preview_status": types.PreviewStatusPending,
+				"message":        err.Error(),
+				"data": gin.H{
+					"preview_status": types.PreviewStatusPending,
+				},
+			})
+			return
+		case goerrors.Is(err, previewpdf.ErrPreviewFailed):
+			c.JSON(http.StatusUnprocessableEntity, gin.H{
+				"success":        false,
+				"preview_status": types.PreviewStatusFailed,
+				"message":        err.Error(),
+				"data": gin.H{
+					"preview_status": types.PreviewStatusFailed,
+				},
+			})
+			return
+		case goerrors.Is(err, previewpdf.ErrPreviewNotApplicable):
+			c.JSON(http.StatusNotFound, gin.H{
+				"success":        false,
+				"preview_status": types.PreviewStatusNotApplicable,
+				"message":        err.Error(),
+				"data": gin.H{
+					"preview_status": types.PreviewStatusNotApplicable,
+				},
+			})
+			return
+		case goerrors.Is(err, repository.ErrKnowledgeNotFound):
+			c.Error(errors.NewNotFoundError("Knowledge not found"))
+			return
+		default:
+			logger.ErrorWithFields(ctx, err, nil)
+			c.Error(errors.NewInternalServerError("Failed to retrieve preview PDF").WithDetails(err.Error()))
+			return
+		}
+	}
+
+	if err := filetransport.Serve(c.Writer, c.Request, file, filetransport.Options{
+		Filename:     filename,
+		ContentType:  "application/pdf",
+		CacheControl: "private, no-store",
+	}); err != nil {
+		logger.Errorf(ctx, "Failed to stream preview PDF: %v", err)
 	}
 }
 

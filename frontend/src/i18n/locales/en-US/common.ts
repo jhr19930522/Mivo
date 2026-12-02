@@ -588,7 +588,13 @@ export default {
     htmlSource: 'View source',
     audioLoading: 'Loading audio…',
     audioNotSupported: 'Your browser does not support audio playback',
-    videoNotSupported: 'Your browser does not support video playback'
+    videoNotSupported: 'Your browser does not support video playback',
+    officePdfPending: 'Generating PDF preview…',
+    officePdfPendingHint: 'This document is being converted for online reading. You can download the original file now.',
+    officePdfFailed: 'Online PDF preview is unavailable',
+    officePdfFailedHint: 'PDF conversion failed for this document. You can still download and open the original file.',
+    downloadOriginal: 'Download Original',
+    refreshPreview: 'Refresh Preview'
   },
   commandPalette: {
     placeholder: 'Search knowledge bases, files, conversations…',

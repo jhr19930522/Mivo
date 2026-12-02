@@ -134,7 +134,13 @@ export default {
     htmlSource: '원본 보기',
     audioLoading: '오디오 로딩 중…',
     audioNotSupported: '브라우저가 오디오 재생을 지원하지 않습니다',
-    videoNotSupported: '브라우저가 동영상 재생을 지원하지 않습니다'
+    videoNotSupported: '브라우저가 동영상 재생을 지원하지 않습니다',
+    officePdfPending: 'PDF 미리보기를 생성하는 중…',
+    officePdfPendingHint: '온라인 열람을 위해 문서를 변환하고 있습니다. 원본 파일을 바로 다운로드할 수도 있습니다.',
+    officePdfFailed: '온라인 PDF 미리보기를 사용할 수 없습니다',
+    officePdfFailedHint: '이 문서의 PDF 변환에 실패했습니다. 원본 파일을 다운로드하여 로컬 앱에서 열 수 있습니다.',
+    downloadOriginal: '원본 파일 다운로드',
+    refreshPreview: '미리보기 새로고침'
   },
   promptTemplate: {
     noTemplates: '아직 템플릿이 없습니다.',

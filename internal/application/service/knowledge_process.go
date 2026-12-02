@@ -19,6 +19,7 @@ import (
 	"github.com/Tencent/WeKnora/internal/application/access"
 	"github.com/Tencent/WeKnora/internal/application/repository"
 	chatpipeline "github.com/Tencent/WeKnora/internal/application/service/chat_pipeline"
+	"github.com/Tencent/WeKnora/internal/application/service/previewpdf"
 	"github.com/Tencent/WeKnora/internal/application/service/retriever"
 	"github.com/Tencent/WeKnora/internal/common"
 	werrors "github.com/Tencent/WeKnora/internal/errors"
@@ -4700,6 +4701,11 @@ func (s *knowledgeService) convert(
 		req.FileContent = contentBytes
 		req.FileName = payload.FileName
 		req.FileType = fileType
+
+		// Mivo Phase 1 (ADR-0004): asynchronously convert Word/PowerPoint Documents
+		// into cached preview PDFs alongside indexing. Conversion failures mark
+		// preview_status="failed" without failing parsing or blocking downloads.
+		s.ensureDocumentPreviewPDF(ctx, kb, knowledge, contentBytes, payload.FileName, fileType)
 	}
 
 	result, err := s.callDocReaderWithTimeout(ctx, reader, req)
@@ -4756,6 +4762,34 @@ func (s *knowledgeService) convert(
 	}
 	s.endStage(ctx, knowledge.ID, types.StageDocReader, docOutput)
 	return result, nil
+}
+
+// ensureDocumentPreviewPDF runs best-effort Office-to-PDF preview conversion
+// during async Document processing. It never fails Document parsing so users
+// can always browse, search, and download the original file even if preview
+// conversion fails (ADR-0004).
+func (s *knowledgeService) ensureDocumentPreviewPDF(
+	ctx context.Context,
+	kb *types.KnowledgeBase,
+	knowledge *types.Knowledge,
+	content []byte,
+	fileName string,
+	fileType string,
+) {
+	if knowledge == nil {
+		return
+	}
+	var converter interfaces.PDFConverter
+	if s.documentReader != nil {
+		if c, ok := s.documentReader.(interfaces.PDFConverter); ok {
+			converter = c
+		}
+	}
+	fileSvc := s.resolveFileService(ctx, kb)
+	if err := previewpdf.EnsurePreviewPDF(ctx, converter, fileSvc, s.repo, knowledge, content, fileName, fileType); err != nil {
+		logger.Warnf(ctx, "[PreviewPDF] conversion failed for knowledge %s (type=%s): %v",
+			knowledge.ID, fileType, err)
+	}
 }
 
 // callDocReaderWithTimeout wraps the DocReader RPC in a child context whose

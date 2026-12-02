@@ -176,6 +176,7 @@ func (s *knowledgeService) createKnowledgeFromFile(ctx context.Context,
 
 	// Prepare knowledge record
 	logger.Info(ctx, "Preparing knowledge record")
+	fileType := getFileType(safeFilename)
 	knowledge := &types.Knowledge{
 		ID:               uuid.New().String(),
 		TenantID:         tenantID,
@@ -186,9 +187,10 @@ func (s *knowledgeService) createKnowledgeFromFile(ctx context.Context,
 		Title:            safeFilename,
 		FileName:         safeFilename,
 		FolderPath:       folderPath,
-		FileType:         getFileType(safeFilename),
+		FileType:         fileType,
 		FileSize:         file.Size,
 		FileHash:         hash,
+		PreviewStatus:    types.InitialPreviewStatus(fileType),
 		ParseStatus:      "pending",
 		EnableStatus:     "disabled",
 		CreatedAt:        time.Now(),

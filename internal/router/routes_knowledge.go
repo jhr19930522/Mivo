@@ -145,6 +145,9 @@ func RegisterKnowledgeRoutes(r *gin.RouterGroup, handler *handler.KnowledgeHandl
 		// can download original Documents (single and batch).
 		kRead.GET("/:id/download", g.Viewer(), g.KBAccessReadFromKnowledgeIDParam("id"), handler.DownloadKnowledgeFile)
 		kRead.GET("/:id/preview", g.Viewer(), g.KBAccessReadFromKnowledgeIDParam("id"), handler.PreviewKnowledgeFile)
+		// Mivo Phase 1 (ADR-0004): stream cached preview PDFs for Word/PowerPoint
+		// Documents (and native PDFs) enforcing Space read ACLs (Viewer+).
+		kRead.GET("/:id/preview-pdf", g.Viewer(), g.KBAccessReadFromKnowledgeIDParam("id"), handler.PreviewKnowledgePDF)
 		k.PUT("/image/:id/:chunk_id", g.withSpaceDocumentMutate("id", handler.UpdateImageInfo, g.OwnedKnowledgeKBOrAdmin(), g.KBAccessWriteFromKnowledgeIDParam("id"))...)
 		kRead.GET("/search", g.Viewer(), handler.SearchKnowledge)
 		kRead.GET("/move/progress/:task_id", g.Viewer(), handler.GetKnowledgeMoveProgress)

@@ -245,6 +245,13 @@ type KnowledgeService interface {
 	SearchKnowledgeForScopes(ctx context.Context, scopes []types.KnowledgeSearchScope, keyword string, offset, limit int, fileTypes []string) ([]*types.Knowledge, bool, int64, error)
 }
 
+// KnowledgePreviewPDFProvider is an optional interface implemented by
+// KnowledgeService to stream cached preview PDFs for Word/PowerPoint Documents
+// (or original PDFs for native PDF Documents) (ADR-0004).
+type KnowledgePreviewPDFProvider interface {
+	GetKnowledgePreviewPDF(ctx context.Context, id string) (io.ReadCloser, string, error)
+}
+
 // KnowledgeRepository defines the interface for knowledge repositories.
 type KnowledgeRepository interface {
 	// ReplaceKnowledge soft-deletes before and inserts after with its tag relations
