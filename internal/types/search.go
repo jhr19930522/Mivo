@@ -242,6 +242,11 @@ type SearchResult struct {
 	// navigation. Merged results carry the union of their chunks' locators.
 	SourceLocators SourceLocators `json:"source_locators,omitempty"`
 
+	// Anchor summarizes the primary highlight anchor (page_no, sheet + row range,
+	// or line/char range + excerpt) derived from SourceLocators for search-hit
+	// highlight anchoring in the slide-over reading drawer.
+	Anchor *SearchHitAnchor `json:"anchor,omitempty" gorm:"-"`
+
 	// ContentRevision is the chunk edit revision at retrieval time.
 	// Internal only: used by the merge pipeline to decide whether source
 	// coordinates are still trustworthy.

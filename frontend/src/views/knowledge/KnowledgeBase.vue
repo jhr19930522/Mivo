@@ -49,6 +49,7 @@ import {
   moveKnowledgeToFolder,
   renameKnowledgeFolder,
   downKnowledgeDetails,
+  knowledgeSemanticSearch,
   type KnowledgeFolderTree,
 } from "@/api/knowledge-base/index";
 import { isBatchDownloadableKnowledge } from './knowledgeDownloadFileName';
@@ -66,6 +67,14 @@ import BatchTagDialog from './components/BatchTagDialog.vue';
 import { isWorkbenchHiddenKbTab, isWorkbenchOnlyMode } from '../../config/mivoMode';
 import { pickDefaultSpaceId, type WorkbenchSpaceItem } from './workbenchSpaces';
 import { createWorkbenchDrawerScrollState, shouldCloseDrawerOnEscape } from './workbenchDrawer';
+import {
+  buildSearchHitLocateRequest,
+  formatSearchHitAnchorLabel,
+  type SearchHitLike,
+} from '../../utils/searchHitLocate';
+import { isOfficePdfPreviewFile } from '../../utils/filePreview';
+import type { SourceLocateRequest } from '../../utils/sourceLocator';
+import { highlightText } from '../../components/GlobalCommandPalette/useHighlight';
 import {
   applyOptimisticDocumentTags,
   applyOptimisticFolderRename,
@@ -763,6 +772,45 @@ const cancelDocSearchDebounce = () => {
   }
 };
 const docSearchKeyword = ref('');
+const inSpaceBodyHits = ref<SearchHitLike[]>([]);
+const inSpaceBodySearching = ref(false);
+let inSpaceBodySearchSeq = 0;
+
+const runInSpaceBodySearch = async (keyword: string, targetKbId: string) => {
+  const seq = ++inSpaceBodySearchSeq;
+  const trimmed = keyword.trim();
+  if (!trimmed || !targetKbId || typeof knowledgeSemanticSearch !== 'function') {
+    inSpaceBodyHits.value = [];
+    inSpaceBodySearching.value = false;
+    return;
+  }
+  inSpaceBodySearching.value = true;
+  try {
+    const res: any = await knowledgeSemanticSearch({
+      query: trimmed,
+      knowledge_base_ids: [targetKbId],
+    });
+    if (seq !== inSpaceBodySearchSeq || targetKbId !== kbId.value) return;
+    const rows = Array.isArray(res?.data) ? (res.data as SearchHitLike[]) : [];
+    inSpaceBodyHits.value = rows.slice(0, 8);
+  } catch {
+    if (seq !== inSpaceBodySearchSeq) return;
+    inSpaceBodyHits.value = [];
+  } finally {
+    if (seq === inSpaceBodySearchSeq) {
+      inSpaceBodySearching.value = false;
+    }
+  }
+};
+
+const clearInSpaceBodySearch = () => {
+  inSpaceBodySearchSeq++;
+  inSpaceBodyHits.value = [];
+  inSpaceBodySearching.value = false;
+};
+
+const inSpaceHitAnchorLabel = (hit: SearchHitLike) => formatSearchHitAnchorLabel(hit, t);
+const highlightInSpaceSnippet = (text: string) => highlightText(text, docSearchKeyword.value);
 const selectedFileType = ref('');
 const fileTypeOptions = computed(() => [
   { label: t('knowledgeBase.allFileTypes'), value: '' },
@@ -1518,11 +1566,15 @@ watch(tagSearchQuery, (newVal, oldVal) => {
 watch(docSearchKeyword, (newVal, oldVal) => {
   if (newVal === oldVal) return;
   cancelDocSearchDebounce();
+  if (!newVal.trim()) {
+    clearInSpaceBodySearch();
+  }
   docSearchDebounce = window.setTimeout(() => {
     docSearchDebounce = null;
     if (kbId.value) {
       resetPage();
       loadKnowledgeFiles(kbId.value);
+      void runInSpaceBodySearch(newVal, kbId.value);
     }
   }, 300);
 });
@@ -1658,9 +1710,17 @@ watch(
 // lives in the KB they are already viewing — vue-router dedupes identical
 // navigations, so we rely on this event instead of a URL change.
 const handleOpenKnowledgeEvent = (e: Event) => {
-  const detail = (e as CustomEvent<{ kbId: string; knowledgeId: string }>).detail;
+  const detail = (e as CustomEvent<{ kbId: string; knowledgeId: string; locate?: SourceLocateRequest | null }>).detail;
   if (!detail || !detail.knowledgeId) return;
   if (detail.kbId && detail.kbId !== kbId.value) return;
+  if (detail.locate) {
+    drawerScrollState.captureBeforeOpen(isCardDetails.value, knowledgeScroll.value);
+    activeDrawerLocate.value = detail.locate;
+    isCardDetails.value = true;
+    const card = cardList.value.find((c: KnowledgeCard) => c.id === detail.knowledgeId);
+    getCardDetails(card || ({ id: detail.knowledgeId } as KnowledgeCard));
+    return;
+  }
   pendingKnowledgeId.value = detail.knowledgeId;
   tryAutoOpenDocument();
 };
@@ -1859,6 +1919,8 @@ const updateStatus = (analyzeList: KnowledgeCard[], delay = STATUS_POLL_INTERVAL
 // 恢复文档处理状态（用于刷新后恢复）
 
 const drawerScrollState = createWorkbenchDrawerScrollState();
+const activeDrawerLocate = ref<SourceLocateRequest | null>(null);
+let drawerLocateToken = 0;
 
 const restoreDocumentListScroll = () => {
   const target = drawerScrollState.restoreAfterClose(knowledgeScroll.value);
@@ -1880,6 +1942,7 @@ const restoreDocumentListScroll = () => {
 const closeDoc = () => {
   if (!isCardDetails.value) return;
   isCardDetails.value = false;
+  activeDrawerLocate.value = null;
   restoreDocumentListScroll();
 };
 
@@ -1978,13 +2041,39 @@ const settleThenReload = async (
 
 const openCardDetails = (item: KnowledgeCard) => {
   drawerScrollState.captureBeforeOpen(isCardDetails.value, knowledgeScroll.value);
+  activeDrawerLocate.value = null;
   isCardDetails.value = true;
   getCardDetails(item);
+};
+
+// Open a hybrid body search hit in the right-hand slide-over drawer in place
+// without navigating away from the list, passing yellow highlight anchors directly.
+const openSearchHitInDrawer = (hit: SearchHitLike) => {
+  if (!hit?.knowledge_id) return;
+  drawerScrollState.captureBeforeOpen(isCardDetails.value, knowledgeScroll.value);
+  const existingCard = cardList.value.find((c: KnowledgeCard) => c.id === hit.knowledge_id);
+  const fileName = hit.knowledge_filename || existingCard?.original_file_name || existingCard?.file_name || hit.knowledge_title || '';
+  const fileType = existingCard?.file_type || '';
+  const isOfficePdf = isOfficePdfPreviewFile(fileName, fileType);
+  activeDrawerLocate.value = buildSearchHitLocateRequest(hit, {
+    query: docSearchKeyword.value,
+    token: ++drawerLocateToken,
+    isConvertedOfficePdf: isOfficePdf,
+  });
+  isCardDetails.value = true;
+  getCardDetails(
+    existingCard || ({
+      id: hit.knowledge_id,
+      title: hit.knowledge_title || fileName,
+      file_name: fileName,
+    } as KnowledgeCard),
+  );
 };
 
 // Open source document preview from WikiBrowser
 const openSourceDoc = (knowledgeId: string) => {
   drawerScrollState.captureBeforeOpen(isCardDetails.value, knowledgeScroll.value);
+  activeDrawerLocate.value = null;
   isCardDetails.value = true;
   getCardDetails({ id: knowledgeId });
 };
@@ -2553,6 +2642,8 @@ let deleteGeneration = 0;
 watch(kbId, () => {
   deleteGeneration++;
   batchDeleting.value = false;
+  clearInSpaceBodySearch();
+  activeDrawerLocate.value = null;
 });
 onUnmounted(() => { deleteGeneration++; });
 
@@ -2932,8 +3023,9 @@ const handleKBEditorSuccess = (kbIdValue: string) => {
                 </nav>
                 <div class="doc-filter-bar__trailing">
                   <t-input v-model.trim="docSearchKeyword" :placeholder="$t('knowledgeBase.docSearchPlaceholder')"
-                    :aria-label="$t('knowledgeBase.docSearchPlaceholder')" clearable class="doc-search-input" @clear="loadKnowledgeFiles(kbId)"
-                    @enter="loadKnowledgeFiles(kbId)">
+                    :aria-label="$t('knowledgeBase.docSearchPlaceholder')" clearable class="doc-search-input"
+                    @clear="clearInSpaceBodySearch(); loadKnowledgeFiles(kbId)"
+                    @enter="loadKnowledgeFiles(kbId); runInSpaceBodySearch(docSearchKeyword, kbId)">
                     <template #prefix-icon>
                       <t-icon name="search" size="16px" />
                     </template>
@@ -3065,6 +3157,33 @@ const handleKBEditorSuccess = (kbIdValue: string) => {
                 <div v-if="docMarqueeVisible" class="doc-marquee-box"
                   :class="{ 'is-add': docMarqueeMode === 'add', 'is-subtract': docMarqueeMode === 'subtract' }"
                   :style="docMarqueeBoxStyle" aria-hidden="true" />
+                <!-- In-Space hybrid body search hits (click opens right-hand drawer in place with yellow highlight anchoring) -->
+                <section
+                  v-if="docSearchKeyword.trim() && (inSpaceBodySearching || inSpaceBodyHits.length)"
+                  class="in-space-body-hits"
+                  :aria-label="$t('knowledgeBase.inSpaceBodyHitsTitle')"
+                >
+                  <header class="in-space-body-hits__header">
+                    <span class="in-space-body-hits__title">{{ $t('knowledgeBase.inSpaceBodyHitsTitle') }}</span>
+                    <span v-if="inSpaceBodyHits.length" class="in-space-body-hits__count">{{ inSpaceBodyHits.length }}</span>
+                    <t-loading v-if="inSpaceBodySearching" size="small" />
+                  </header>
+                  <div v-if="inSpaceBodyHits.length" class="in-space-body-hits__list">
+                    <button
+                      v-for="hit in inSpaceBodyHits"
+                      :key="hit.id || `${hit.knowledge_id}-${hit.content}`"
+                      type="button"
+                      class="in-space-body-hit"
+                      @click="openSearchHitInDrawer(hit)"
+                    >
+                      <div class="in-space-body-hit__head">
+                        <span class="in-space-body-hit__doc">{{ hit.knowledge_title || hit.knowledge_filename || hit.knowledge_id }}</span>
+                        <span v-if="inSpaceHitAnchorLabel(hit)" class="in-space-body-hit__anchor">{{ inSpaceHitAnchorLabel(hit) }}</span>
+                      </div>
+                      <p class="in-space-body-hit__snippet" v-html="highlightInSpaceSnippet(hit.matched_content || hit.anchor?.excerpt || hit.content || '')" />
+                    </button>
+                  </div>
+                </section>
                 <!-- 文档骨架屏 -->
                 <div v-if="docListLoading && !cardList.length && viewMode === 'list'" class="doc-list-skeleton">
                   <div v-for="n in 8" :key="n" class="doc-list-skeleton-row">
@@ -3183,7 +3302,7 @@ const handleKBEditorSuccess = (kbIdValue: string) => {
           <!-- Docked in-place slide-over reading drawer (column 3 of Mivo workbench) -->
           <DocContent v-if="workbenchOnly && shownKbTab === 'documents'" ref="docContentRef" :docked="workbenchOnly"
             :visible="isCardDetails" :details="details" :canEditKB="canMutateDocument(details)"
-            :canDownloadKB="canDownloadKnowledge" :kbId="kbId"
+            :canDownloadKB="canDownloadKnowledge" :kbId="kbId" :locate="activeDrawerLocate"
             @closeDoc="closeDoc" @getDoc="getDoc" @summaryStateChange="syncDocumentSummaryState">
           </DocContent>
         </div>
@@ -3192,7 +3311,7 @@ const handleKBEditorSuccess = (kbIdValue: string) => {
       <!-- Overlay DocContent drawer (non-workbench mode or gallery/wiki tabs) -->
       <DocContent v-if="!workbenchOnly || shownKbTab !== 'documents'" ref="docContentRef" :docked="false"
         :visible="isCardDetails" :details="details" :canEditKB="canMutateDocument(details)"
-        :canDownloadKB="canDownloadKnowledge" :kbId="kbId"
+        :canDownloadKB="canDownloadKnowledge" :kbId="kbId" :locate="activeDrawerLocate"
         @closeDoc="closeDoc" @getDoc="getDoc" @summaryStateChange="syncDocumentSummaryState">
       </DocContent>
     </div>
@@ -4040,6 +4159,105 @@ const handleKBEditorSuccess = (kbIdValue: string) => {
 
 .knowledge-card:hover {
   background: var(--td-bg-color-container-hover);
+}
+
+.in-space-body-hits {
+  margin: 0 0 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--td-component-stroke);
+  border-radius: var(--app-radius-md);
+  background: var(--td-bg-color-container);
+}
+
+.in-space-body-hits__header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.in-space-body-hits__title {
+  font-size: var(--app-text-sm);
+  font-weight: 600;
+  color: var(--td-text-color-primary);
+}
+
+.in-space-body-hits__count {
+  font-size: var(--app-text-xs);
+  color: var(--td-text-color-secondary);
+  padding: 1px 6px;
+  border-radius: var(--app-radius-pill);
+  background: var(--td-bg-color-secondarycontainer);
+}
+
+.in-space-body-hits__list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.in-space-body-hit {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  width: 100%;
+  padding: 8px 10px;
+  text-align: left;
+  border: 1px solid var(--td-component-stroke);
+  border-radius: var(--app-radius-sm);
+  background: var(--td-bg-color-page);
+  cursor: pointer;
+  transition: background-color var(--app-motion-fast) ease, border-color var(--app-motion-fast) ease;
+
+  &:hover {
+    background: var(--td-bg-color-container-hover);
+    border-color: var(--app-source-highlight-border);
+  }
+}
+
+.in-space-body-hit__head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.in-space-body-hit__doc {
+  font-size: var(--app-text-sm);
+  font-weight: 500;
+  color: var(--td-text-color-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.in-space-body-hit__anchor {
+  flex-shrink: 0;
+  font-size: var(--app-text-xs);
+  font-weight: 500;
+  color: var(--td-text-color-secondary);
+  padding: 1px 6px;
+  border-radius: var(--app-radius-xs);
+  background: var(--app-source-highlight-soft-bg);
+  border: 1px solid var(--app-source-highlight-border);
+}
+
+.in-space-body-hit__snippet {
+  margin: 0;
+  font-size: var(--app-text-sm);
+  line-height: 1.45;
+  color: var(--td-text-color-secondary);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+
+  :deep(mark.search-highlight) {
+    background: var(--app-source-highlight-bg);
+    color: inherit;
+    padding: 0 2px;
+    border-radius: var(--app-radius-xs);
+  }
 }
 
 </style>

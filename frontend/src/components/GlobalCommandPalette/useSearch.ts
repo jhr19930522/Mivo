@@ -5,6 +5,8 @@ import { useOrganizationStore } from '@/stores/organization'
 import { useChatResourcesStore } from '@/stores/chatResources'
 import { useMenuStore } from '@/stores/menu'
 import { isWorkbenchOnlyMode } from '@/config/mivoMode'
+import type { SourceLocator } from '@/utils/sourceLocator'
+import type { SearchHitAnchor } from '@/utils/searchHitLocate'
 
 export interface CmdkKb {
   id: string
@@ -53,17 +55,23 @@ export interface CmdkChunk {
   knowledge_id: string
   knowledge_base_id: string
   knowledge_title: string
+  knowledge_filename?: string
+  knowledge_source?: string
+  chunk_type?: string
   kb_name: string
   content: string
   matched_content?: string
   match_type: 'vector' | 'keyword' | string
   score: number
+  source_locators?: SourceLocator[]
+  anchor?: SearchHitAnchor | null
 }
 
 export interface CmdkFileGroup {
   knowledgeId: string
   kbId: string
   title: string
+  fileName?: string
   kbName: string
   chunks: CmdkChunk[]
 }
@@ -386,6 +394,7 @@ export function useCmdkSearch(options: {
             knowledgeId: kid,
             kbId: item.knowledge_base_id || '',
             title: item.knowledge_title || item.knowledge_filename || kid,
+            fileName: item.knowledge_filename || undefined,
             kbName: getKbName(item.knowledge_base_id),
             chunks: [],
           })
@@ -396,11 +405,16 @@ export function useCmdkSearch(options: {
           knowledge_id: kid,
           knowledge_base_id: item.knowledge_base_id || '',
           knowledge_title: item.knowledge_title || '',
+          knowledge_filename: item.knowledge_filename || undefined,
+          knowledge_source: item.knowledge_source || undefined,
+          chunk_type: item.chunk_type || undefined,
           kb_name: getKbName(item.knowledge_base_id),
           content: item.content || '',
           matched_content: item.matched_content,
           match_type: item.match_type || 'vector',
           score: item.score || 0,
+          source_locators: Array.isArray(item.source_locators) ? item.source_locators : undefined,
+          anchor: item.anchor || undefined,
         })
       }
       fileGroups.value = Array.from(fmap.values())

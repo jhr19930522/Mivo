@@ -153,6 +153,7 @@ class ExcelParser(BaseParser):
                                 "end": end,
                                 "locator": {
                                     "type": "sheet",
+                                    "mapping": "exact",
                                     "sheet": str(excel_sheet_name),
                                     "row_start": row_number,
                                     "row_end": row_number,

@@ -73,7 +73,8 @@ import DocumentPreview from '@/components/document-preview.vue'
 import ArtifactFileIcon from '@/views/chat/components/ArtifactFileIcon.vue'
 import { downKnowledgeDetails, getChunkByIdOnly, getKnowledgeDetails } from '@/api/knowledge-base/index'
 import { useChatResourcesStore } from '@/stores/chatResources'
-import { isKnownPreviewableFile } from '@/utils/filePreview'
+import { isKnownPreviewableFile, isOfficePdfPreviewFile } from '@/utils/filePreview'
+import { isLocatorStaleForDocument, normalizeConvertedOfficeLocators } from '@/utils/searchHitLocate'
 import type { ReferenceSourceTarget } from '@/utils/referenceSources'
 import {
   locatorPages,
@@ -301,10 +302,12 @@ function resolveMode(): Mode {
 
 function buildLocate(): SourceLocateRequest {
   const anchor = props.target.anchorText || ''
-  const selected = selectLocatorsForSentence(locators.value, anchor)
+  const isOfficePdf = isOfficePdfPreviewFile(meta.fileName || displayName.value, meta.fileType)
+  const normalized = normalizeConvertedOfficeLocators(locators.value, isOfficePdf)
+  const selected = selectLocatorsForSentence(normalized, anchor)
   const quotes = chunkContent.value ? selectQuoteForSentence(chunkContent.value, anchor) : []
   const scope = sourceQuoteText(chunkContent.value || props.target.content || '')
-  const unavailable = edited.value || locators.value.some((loc) => loc.source_hash && sourceHash.value && loc.source_hash !== sourceHash.value)
+  const unavailable = edited.value || isLocatorStaleForDocument(normalized, sourceHash.value, isOfficePdf)
   return { locators: unavailable ? [] : selected, quotes: unavailable ? [] : quotes, token: ++locateToken, sentence: anchor, sourceMarkdown: unavailable ? undefined : chunkContent.value, imageDigest: unavailable ? undefined : imageDigest.value, imageContext: unavailable ? undefined : imageContext.value, scope: unavailable ? '' : scope, unavailable }
 }
 

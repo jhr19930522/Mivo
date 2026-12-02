@@ -594,7 +594,14 @@ export default {
     officePdfFailed: 'Online PDF preview is unavailable',
     officePdfFailedHint: 'PDF conversion failed for this document. You can still download and open the original file.',
     downloadOriginal: 'Download Original',
-    refreshPreview: 'Refresh Preview'
+    refreshPreview: 'Refresh Preview',
+    scannedPageNoticeTitle: 'Page {page} (scanned image — no selectable text layer)'
+  },
+  searchAnchor: {
+    pageBadge: 'P.{page}',
+    sheetRowBadge: '{sheet} · R{rows}',
+    rowBadge: 'R{rows}',
+    lineBadge: 'L{lines}'
   },
   commandPalette: {
     placeholder: 'Search knowledge bases, files, conversations…',

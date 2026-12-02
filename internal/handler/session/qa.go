@@ -1102,7 +1102,7 @@ func (h *Handler) SearchKnowledge(c *gin.Context) {
 	logger.Infof(ctx, "Knowledge search completed, found %d results", len(retrieval.Results))
 	c.JSON(http.StatusOK, gin.H{
 		"success": true,
-		"data":    rewriter.CopyReferences(ctx, retrieval.Results),
+		"data":    types.EnrichSearchResultAnchors(rewriter.CopyReferences(ctx, retrieval.Results)),
 		"meta":    retrieval.Meta,
 	})
 }

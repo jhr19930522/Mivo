@@ -19,7 +19,14 @@ import (
 // plain-text files that the parser passed through verbatim map onto
 // themselves. Failures only cost the locators, never the parse.
 func attachStructureBlocks(ctx context.Context, fileType string, data []byte, result *types.ReadResult) {
-	if result == nil || len(result.SourceBlocks) > 0 || result.MarkdownContent == "" || len(data) == 0 {
+	if result == nil || result.MarkdownContent == "" {
+		return
+	}
+	if len(result.SourceBlocks) > 0 {
+		sourceloc.NormalizeVerifiedSourceBlocks(result.SourceBlocks)
+		return
+	}
+	if len(data) == 0 {
 		return
 	}
 	ft := strings.ToLower(strings.TrimPrefix(fileType, "."))
@@ -33,9 +40,9 @@ func attachStructureBlocks(ctx context.Context, fileType string, data []byte, re
 		}
 		result.SourceBlocks = blocks
 		logger.Infof(ctx, "[SourceLocator] aligned %d %s blocks in %s", len(blocks), ft, time.Since(started))
-	case ft == "md" || ft == "markdown" || ft == "txt" || ft == "text":
-		if result.MarkdownContent == string(data) {
-			result.SourceBlocks = passThroughTextBlocks(result.MarkdownContent)
+	case sourceloc.SupportsPassThroughText(ft):
+		if blocks := sourceloc.PassThroughTextBlocks(ft, data, result.MarkdownContent); len(blocks) > 0 {
+			result.SourceBlocks = blocks
 		}
 	}
 }

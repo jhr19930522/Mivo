@@ -144,7 +144,14 @@ export default {
     officePdfFailed: 'Онлайн-просмотр PDF недоступен',
     officePdfFailedHint: 'Не удалось конвертировать документ в PDF. Вы всё ещё можете скачать и открыть исходный файл.',
     downloadOriginal: 'Скачать оригинал',
-    refreshPreview: 'Обновить предпросмотр'
+    refreshPreview: 'Обновить предпросмотр',
+    scannedPageNoticeTitle: 'Стр. {page} (сканированное изображение без текстового слоя)'
+  },
+  searchAnchor: {
+    pageBadge: 'Стр. {page}',
+    sheetRowBadge: '{sheet} · Стр. {rows}',
+    rowBadge: 'Стр. {rows}',
+    lineBadge: 'Стр. {lines}'
   },
   promptTemplate: {
     noTemplates: 'No templates available',

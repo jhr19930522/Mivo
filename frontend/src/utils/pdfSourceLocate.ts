@@ -8,8 +8,47 @@ export type PdfTarget = {
   occurrence?: number
   bbox?: [number, number, number, number]
   granularity: 'text' | 'block' | 'page'
+  /** True when the targeted PDF page has no selectable text layer (scanned/image-only page). */
+  scanned?: boolean
 }
 export type PdfResolution = { targets: PdfTarget[]; reason?: 'ambiguous' | 'missing' | 'unavailable' | 'cancelled' | 'partial' }
+
+export type ScannedPageNotice = {
+  page: number
+  excerpt: string
+}
+
+const SCANNED_EXCERPT_MAX = 220
+
+/**
+ * Build a non-intrusive page-top highlight notice for scanned/image-only PDF
+ * pages (or page-level fallbacks lacking selectable text) so the reader jumps
+ * to the exact page_no while showing the matched excerpt.
+ */
+export function buildScannedPageNotice(
+  target: PdfTarget | null | undefined,
+  request?: SourceLocateRequest | null,
+  textLayerEmpty = false,
+): ScannedPageNotice | null {
+  if (!target || !target.page) return null
+  const needsBanner =
+    target.scanned === true ||
+    textLayerEmpty ||
+    target.granularity === 'page'
+  if (!needsBanner) return null
+  const raw =
+    target.quote ||
+    request?.sentence ||
+    request?.quotes?.[0] ||
+    request?.scope ||
+    ''
+  const normalized = String(raw).replace(/\s+/g, ' ').trim()
+  const excerpt =
+    normalized.length > SCANNED_EXCERPT_MAX
+      ? `${normalized.slice(0, SCANNED_EXCERPT_MAX)}…`
+      : normalized
+  return { page: target.page, excerpt }
+}
 
 /** Resolve evidence before touching the DOM. Never choose the first duplicate. */
 export async function resolvePdfSource(
@@ -24,9 +63,11 @@ export async function resolvePdfSource(
   const targets: PdfTarget[] = []
   for (const loc of locators) {
     if (cancelled()) return { targets: [], reason: 'cancelled' }
-    // Historical boxes were produced by heuristic alignment and may point
-    // to another page. Revalidate them against the entire source document.
-    if (loc.mapping !== 'exact') continue
+    // Historical records with empty mapping may point to another page and are
+    // revalidated against the entire source document below. Verified exact,
+    // page-level, and fuzzy preview-PDF locators target their recorded page.
+    const isPageAnchored = loc.mapping === 'exact' || loc.mapping === 'page' || loc.mapping === 'fuzzy'
+    if (!isPageAnchored) continue
     const page = loc.page!
     const quote = loc.quote || ''
     const sentence = request.sentence && findInText(quote, request.sentence) ? request.sentence : ''
@@ -38,16 +79,54 @@ export async function resolvePdfSource(
     }
     const text = await getText(page)
     if (cancelled()) return { targets: [], reason: 'cancelled' }
-    const scope = quote ? findInText(text, quote) : null
+    const hasTextLayer = normalizeForMatch(text).length > 0
+    const scope = hasTextLayer && quote ? findInText(text, quote) : null
     if (scope) {
       const sub = sentence ? findInText(text.slice(scope.start, scope.end), sentence) : null
       const actual = sub ? text.slice(scope.start + sub.start, scope.start + sub.end) : text.slice(scope.start, scope.end)
       const at = sub ? scope.start + sub.start : scope.start
       const occurrence = findTextMatches(text, actual).findIndex((hit) => hit.start === at)
       targets.push({ page, quote: actual, occurrence, granularity: 'text' })
-    } else if (loc.mapping === 'exact') {
-      targets.push({ page, granularity: 'page' })
+      continue
     }
+    // Converted Word/PPT preview PDFs can exhibit minor layout or running-header
+    // drift relative to parsed Markdown; narrow within the known page before
+    // falling back to page-level highlighting.
+    if (hasTextLayer) {
+      const candidatePhrase = sentence || request.sentence || request.quotes[0] || ''
+      const phraseHit =
+        candidatePhrase && normalizeForMatch(candidatePhrase).length >= 2
+          ? findInText(text, candidatePhrase)
+          : null
+      if (phraseHit) {
+        const actual = text.slice(phraseHit.start, phraseHit.end)
+        const occurrence = findTextMatches(text, actual).findIndex((hit) => hit.start === phraseHit.start)
+        targets.push({ page, quote: actual, occurrence, granularity: 'text' })
+        continue
+      }
+      const fragScope = quote || request.scope || ''
+      if (fragScope && normalizeForMatch(fragScope).length >= 4) {
+        const fragments = findSourceFragments([text], fragScope)
+        if (fragments.length) {
+          if (request.sentence) {
+            fragments.sort(
+              (a, b) => sourceOverlapLength(b.quote, request.sentence!) - sourceOverlapLength(a.quote, request.sentence!),
+            )
+          }
+          const best = fragments[0]!
+          const occurrence = findTextMatches(text, best.quote).findIndex((m) => m.start === best.start)
+          targets.push({ page, quote: best.quote, occurrence, granularity: 'text' })
+          continue
+        }
+      }
+    }
+    const fallbackExcerpt = sentence || request.sentence || quote || request.quotes[0] || request.scope || ''
+    targets.push({
+      page,
+      quote: fallbackExcerpt || undefined,
+      granularity: 'page',
+      scanned: !hasTextLayer,
+    })
   }
   if (targets.length === locators.length && targets.length && !invalidLocators && !locators.some((l) => l.partial)) return { targets }
 

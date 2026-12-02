@@ -144,7 +144,14 @@ export default {
     officePdfFailed: '暂无法在线预览此文档',
     officePdfFailedHint: '预览 PDF 转换失败，您仍可立即下载原文件使用本地应用打开。',
     downloadOriginal: '下载原文件',
-    refreshPreview: '刷新预览'
+    refreshPreview: '刷新预览',
+    scannedPageNoticeTitle: '第 {page} 页（扫描图片页，无可选文本层）'
+  },
+  searchAnchor: {
+    pageBadge: '第 {page} 页',
+    sheetRowBadge: '{sheet} · 第 {rows} 行',
+    rowBadge: '第 {rows} 行',
+    lineBadge: '第 {lines} 行'
   },
   promptTemplate: {
     noTemplates: '暂无模板',

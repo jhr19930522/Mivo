@@ -144,7 +144,14 @@ export default {
     officePdfFailed: '暫時無法線上預覽此文件',
     officePdfFailedHint: '預覽 PDF 轉換失敗，您仍可立即下載原檔案並使用本機應用開啟。',
     downloadOriginal: '下載原檔案',
-    refreshPreview: '重新整理預覽'
+    refreshPreview: '重新整理預覽',
+    scannedPageNoticeTitle: '第 {page} 頁（掃描圖片頁，無可選文字層）'
+  },
+  searchAnchor: {
+    pageBadge: '第 {page} 頁',
+    sheetRowBadge: '{sheet} · 第 {rows} 列',
+    rowBadge: '第 {rows} 列',
+    lineBadge: '第 {lines} 行'
   },
   promptTemplate: {
     noTemplates: '暫無模板',

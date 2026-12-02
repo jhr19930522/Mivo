@@ -400,6 +400,7 @@ export default {
     dragFileNotText: 'Please drag files instead of text or links',
     searchPlaceholder: 'Search knowledge bases...',
     docSearchPlaceholder: 'Search document names...',
+    inSpaceBodyHitsTitle: 'Matching passages',
     fileTypeFilter: 'File Type',
     allFileTypes: 'All Types',
     allTags: 'All Tags',
