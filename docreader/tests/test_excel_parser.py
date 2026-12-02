@@ -798,7 +798,7 @@ class ExcelSourceBlocksTest(unittest.TestCase):
         wb.save(buf)
 
         doc = ExcelParser(file_name="a.xlsx", file_type="xlsx").parse_into_text(buf.getvalue())
-        rows = [(b["locator"]["sheet"], b["locator"]["row_start"]) for b in doc.source_blocks]
-        self.assertEqual(rows, [("明细", 3), ("明细", 5)])
+        rows = [(b["locator"]["sheet"], b["locator"]["row_start"], b["locator"]["mapping"]) for b in doc.source_blocks]
+        self.assertEqual(rows, [("明细", 3, "exact"), ("明细", 5, "exact")])
         first = doc.source_blocks[0]
         self.assertEqual(doc.content[first["start"]:first["end"]], "B: 螺栓\n")

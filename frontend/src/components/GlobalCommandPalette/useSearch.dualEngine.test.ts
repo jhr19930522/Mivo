@@ -229,3 +229,43 @@ test('isolates engine failures independently and supports scoped Space queries o
   assert.deepEqual(Array.from(f.vm.searchFailures), ['knowledge'])
   assert.equal(f.vm.loading, false)
 })
+
+test('preserves source_locators, anchor metadata, and filename on hybrid body search hits for drawer highlight anchoring', async t => {
+  const f = await setupWorkbench(t)
+  f.vm.query = '显存预算'
+  await flush()
+  await f.tick(FAST_DEBOUNCE_MS)
+
+  f.metadataRequests[0].resolve({ success: true, data: [], total: 0 })
+  f.bodyRequests[0].resolve({
+    success: true,
+    data: [
+      {
+        id: 'chunk-pdf-4',
+        chunk_index: 3,
+        knowledge_id: 'doc-gpu',
+        knowledge_base_id: 'space-public',
+        knowledge_title: '部署架构.pdf',
+        knowledge_filename: '部署架构.pdf',
+        knowledge_source: 'upload',
+        chunk_type: 'text',
+        content: '本地 RTX 5060 8 GB 显存仅驻留嵌入与重排模型。',
+        matched_content: '8 GB 显存仅驻留嵌入与重排模型',
+        match_type: 'vector',
+        score: 0.94,
+        source_locators: [
+          { type: 'pdf', mapping: 'exact', page: 4, quote: '本地 RTX 5060 8 GB 显存仅驻留嵌入与重排模型。' },
+        ],
+        anchor: { type: 'pdf', page_no: 4, excerpt: '8 GB 显存仅驻留嵌入与重排模型' },
+      },
+    ],
+  })
+  await flush()
+
+  assert.equal(f.vm.fileGroups.length, 1)
+  assert.equal(f.vm.fileGroups[0].fileName, '部署架构.pdf')
+  const hit = f.vm.fileGroups[0].chunks[0]
+  assert.equal(hit.knowledge_filename, '部署架构.pdf')
+  assert.equal(hit.source_locators?.[0]?.page, 4)
+  assert.equal(hit.anchor?.page_no, 4)
+})

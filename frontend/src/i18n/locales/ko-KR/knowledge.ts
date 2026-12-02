@@ -1711,6 +1711,7 @@ export default {
     dragFileNotText: '텍스트나 링크가 아닌 파일을 드래그하세요',
     searchPlaceholder: '지식베이스 검색...',
     docSearchPlaceholder: '문서 이름 검색...',
+    inSpaceBodyHitsTitle: '본문 일치 구간',
     fileTypeFilter: '파일 유형',
     allFileTypes: '모든 유형',
     allTags: '모든 태그',

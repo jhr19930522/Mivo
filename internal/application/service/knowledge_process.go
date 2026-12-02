@@ -4686,6 +4686,7 @@ func (s *knowledgeService) convert(
 		ParserEngineOverrides: mergedOverrides,
 	}
 
+	var previewPDFBytes []byte
 	if !isURL {
 		fileReader, err := s.resolveFileServiceForPath(ctx, kb, payload.FilePath).GetFile(ctx, payload.FilePath)
 		if err != nil {
@@ -4709,7 +4710,7 @@ func (s *knowledgeService) convert(
 		// Mivo Phase 1 (ADR-0004): asynchronously convert Word/PowerPoint Documents
 		// into cached preview PDFs alongside indexing. Conversion failures mark
 		// preview_status="failed" without failing parsing or blocking downloads.
-		s.ensureDocumentPreviewPDF(ctx, kb, knowledge, contentBytes, payload.FileName, fileType)
+		previewPDFBytes = s.ensureDocumentPreviewPDF(ctx, kb, knowledge, contentBytes, payload.FileName, fileType)
 	}
 
 	result, err := s.callDocReaderWithTimeout(ctx, reader, req)
@@ -4755,6 +4756,21 @@ func (s *knowledgeService) convert(
 	}
 	if !isURL {
 		attachStructureBlocks(ctx, fileType, req.FileContent, result)
+		if types.NeedsPreviewPDF(fileType) {
+			var pdfPageReader previewpdf.PDFPageReader = s.documentReader
+			if pdfPageReader == nil {
+				pdfPageReader = reader
+			}
+			previewpdf.AttachPreviewPDFBlocks(
+				ctx,
+				pdfPageReader,
+				s.resolveFileService(ctx, kb),
+				knowledge,
+				fileType,
+				previewPDFBytes,
+				result,
+			)
+		}
 	}
 	docOutput := types.JSONMap{
 		"text_length":  len(result.MarkdownContent),
@@ -4779,9 +4795,9 @@ func (s *knowledgeService) ensureDocumentPreviewPDF(
 	content []byte,
 	fileName string,
 	fileType string,
-) {
+) []byte {
 	if knowledge == nil {
-		return
+		return nil
 	}
 	var converter interfaces.PDFConverter
 	if s.documentReader != nil {
@@ -4790,10 +4806,13 @@ func (s *knowledgeService) ensureDocumentPreviewPDF(
 		}
 	}
 	fileSvc := s.resolveFileService(ctx, kb)
-	if err := previewpdf.EnsurePreviewPDF(ctx, converter, fileSvc, s.repo, knowledge, content, fileName, fileType); err != nil {
+	pdfBytes, err := previewpdf.EnsurePreviewPDFWithBytes(ctx, converter, fileSvc, s.repo, knowledge, content, fileName, fileType)
+	if err != nil {
 		logger.Warnf(ctx, "[PreviewPDF] conversion failed for knowledge %s (type=%s): %v",
 			knowledge.ID, fileType, err)
+		return nil
 	}
+	return pdfBytes
 }
 
 // callDocReaderWithTimeout wraps the DocReader RPC in a child context whose

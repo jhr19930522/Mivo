@@ -1711,6 +1711,7 @@ export default {
     dragFileNotText: 'Пожалуйста, перетащите файлы, а не текст или ссылки',
     searchPlaceholder: 'Поиск по базам знаний...',
     docSearchPlaceholder: 'Поиск документов...',
+    inSpaceBodyHitsTitle: 'Совпадения в тексте',
     fileTypeFilter: 'Тип файла',
     allFileTypes: 'Все типы',
     allTags: 'Все теги',

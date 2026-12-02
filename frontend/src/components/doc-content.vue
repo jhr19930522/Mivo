@@ -247,7 +247,7 @@ mermaid.initialize({
     topPadding: 50
   }
 });
-const props = defineProps(["visible", "details", "knowledgeType", "sourceInfo", "canEditKB", "canDownloadKB", "parse_status", "kbId", "docked"]);
+const props = defineProps(["visible", "details", "knowledgeType", "sourceInfo", "canEditKB", "canDownloadKB", "parse_status", "kbId", "docked", "locate"]);
 const sourceUrl = computed(() => documentSourceUrl(props.details));
 const emit = defineEmits(["closeDoc", "getDoc", "questionDeleted", "summaryStateChange"]);
 const assistant = useAssistantStore();
@@ -758,6 +758,7 @@ const processedChunks = computed(() => {
 });
 
 const canPreview = (): boolean => {
+  if (props.details?.type === 'manual' && props.locate) return true;
   if (props.details?.type !== 'file') return false;
   const ft = resolveFilePreviewExt(props.details?.title, props.details?.file_type);
   if (!ft) return false;
@@ -776,10 +777,18 @@ watch(() => props.details?.id, (newId) => {
   if (isAudioFile(props.details?.file_type)) {
     viewMode.value = 'merged'; // 音频默认全文视图，播放器已内嵌
     loadAudioPreview();
-  } else if (props.details?.type === 'file' && canPreview()) {
+  } else if (canPreview()) {
     viewMode.value = 'preview';
   } else {
     viewMode.value = 'merged';
+  }
+});
+
+// 搜索命中锚定（含同一文档重复点击不同命中片段）时自动切入在线预览并触发黄色高亮定位
+watch(() => props.locate?.token, (token) => {
+  if (!token) return;
+  if (canPreview()) {
+    viewMode.value = 'preview';
   }
 });
 
@@ -2163,8 +2172,9 @@ const handleChunkPageChange = (pageInfo: { current: number }) => {
           </div>
 
           <div v-else-if="viewMode === 'preview'">
-            <DocumentPreview :knowledgeId="details.id" :fileType="details.file_type" :fileName="details.title"
+            <DocumentPreview :knowledgeId="details.id" :fileType="details.type === 'manual' ? 'md' : details.file_type" :fileName="details.title"
               :previewStatus="details.preview_status" :canDownload="canDownloadKB" :active="viewMode === 'preview'"
+              :locate="locate"
               source-mode @download="downloadFile()" />
           </div>
         </section>

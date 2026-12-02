@@ -1711,6 +1711,7 @@ export default {
     dragFileNotText: '請拖曳檔案而不是文字或連結',
     searchPlaceholder: '搜尋知識庫...',
     docSearchPlaceholder: '搜尋檔案名稱...',
+    inSpaceBodyHitsTitle: '正文命中片段',
     fileTypeFilter: '檔案類型',
     allFileTypes: '全部類型',
     allTags: '全部標籤',

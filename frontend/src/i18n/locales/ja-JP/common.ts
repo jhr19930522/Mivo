@@ -594,7 +594,14 @@ export default {
     officePdfFailed: 'オンライン PDF プレビューを利用できません',
     officePdfFailedHint: 'このドキュメントの PDF 変換に失敗しました。元のファイルをダウンロードして開くことができます。',
     downloadOriginal: '元のファイルをダウンロード',
-    refreshPreview: 'プレビューを更新'
+    refreshPreview: 'プレビューを更新',
+    scannedPageNoticeTitle: '{page} ページ目（スキャン画像のため選択可能なテキスト層なし）'
+  },
+  searchAnchor: {
+    pageBadge: 'P.{page}',
+    sheetRowBadge: '{sheet} · R{rows}',
+    rowBadge: 'R{rows}',
+    lineBadge: 'L{lines}'
   },
   commandPalette: {
     placeholder: 'ナレッジベース、ファイル、会話を検索…',

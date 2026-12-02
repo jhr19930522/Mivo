@@ -165,3 +165,61 @@ test('citation header shows the source knowledge base name', async t => {
   await flush()
   assert.ok(!nodeText(f2.root).includes('测试知识库'), 'no KB id, no provenance line')
 })
+
+test('converted Word/PPT preview PDF locators are not marked stale on source_hash mismatch and slide locators map to pdf pages', async t => {
+  const docxFixture = await fixture({
+    details: {
+      type: 'file',
+      source: 'upload',
+      file_type: 'docx',
+      file_name: '架构方案.docx',
+      file_hash: 'original-docx-sha256',
+      preview_status: 'ready',
+    },
+    chunk: {
+      content: '第三章 统一预览管线与高亮锚定。',
+      source_locators: [
+        {
+          type: 'pdf',
+          mapping: 'exact',
+          page: 3,
+          source_hash: 'preview-pdf-sha256',
+          quote: '第三章 统一预览管线与高亮锚定。',
+        },
+      ],
+    },
+    target: { ...target, knowledgeSource: 'upload' },
+  })
+  t.after(docxFixture.dispose)
+  assert.equal(docxFixture.preview().locate.unavailable, false)
+  assert.equal(docxFixture.preview().locate.locators[0]?.type, 'pdf')
+  assert.equal(docxFixture.preview().locate.locators[0]?.page, 3)
+
+  const pptxFixture = await fixture({
+    details: {
+      type: 'file',
+      source: 'upload',
+      file_type: 'pptx',
+      file_name: '季度汇报.pptx',
+      file_hash: 'original-pptx-sha256',
+      preview_status: 'ready',
+    },
+    chunk: {
+      content: '第四页核心指标增长 42%。',
+      source_locators: [
+        {
+          type: 'slide',
+          mapping: 'exact',
+          slide: 4,
+          source_hash: 'other-hash',
+          quote: '第四页核心指标增长 42%。',
+        },
+      ],
+    },
+    target: { ...target, knowledgeSource: 'upload' },
+  })
+  t.after(pptxFixture.dispose)
+  assert.equal(pptxFixture.preview().locate.unavailable, false)
+  assert.equal(pptxFixture.preview().locate.locators[0]?.type, 'pdf')
+  assert.equal(pptxFixture.preview().locate.locators[0]?.page, 4)
+})

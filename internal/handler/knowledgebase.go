@@ -453,7 +453,7 @@ func (h *KnowledgeBaseHandler) HybridSearch(c *gin.Context) {
 		secutils.SanitizeForLog(id), len(retrieval.Results))
 	response := gin.H{
 		"success": true,
-		"data":    rewriter.CopyReferences(ctx, retrieval.Results),
+		"data":    types.EnrichSearchResultAnchors(rewriter.CopyReferences(ctx, retrieval.Results)),
 	}
 	if retrieval.Meta.Rerank != nil {
 		response["meta"] = retrieval.Meta

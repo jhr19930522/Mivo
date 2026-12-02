@@ -58,6 +58,10 @@ type SourceLocator struct {
 	// Start/End are rune offsets into the original text file.
 	Start int `json:"start,omitempty"`
 	End   int `json:"end,omitempty"`
+	// LineStart/LineEnd are 1-based inclusive line numbers for Markdown, TXT,
+	// and source code files.
+	LineStart int `json:"line_start,omitempty"`
+	LineEnd   int `json:"line_end,omitempty"`
 	// StartMs/EndMs bound an audio segment.
 	StartMs int64 `json:"start_ms,omitempty"`
 	EndMs   int64 `json:"end_ms,omitempty"`
@@ -77,6 +81,115 @@ type SourceBlock struct {
 	Start   int
 	End     int
 	Locator SourceLocator
+}
+
+// SearchHitAnchor summarizes the primary jump/highlight coordinates for a
+// retrieved Chunk so search UIs can display location badges and anchor the
+// slide-over reading drawer directly without an extra chunk round-trip.
+type SearchHitAnchor struct {
+	Type      string `json:"type,omitempty"`
+	PageNo    int    `json:"page_no,omitempty"`
+	Sheet     string `json:"sheet,omitempty"`
+	RowStart  int    `json:"row_start,omitempty"`
+	RowEnd    int    `json:"row_end,omitempty"`
+	LineStart int    `json:"line_start,omitempty"`
+	LineEnd   int    `json:"line_end,omitempty"`
+	CharStart int    `json:"char_start,omitempty"`
+	CharEnd   int    `json:"char_end,omitempty"`
+	Excerpt   string `json:"excerpt,omitempty"`
+}
+
+// BuildSearchHitAnchor derives a primary SearchHitAnchor from a chunk's
+// SourceLocators and matched excerpt. Returns nil when no structural locator
+// is present.
+func BuildSearchHitAnchor(locators SourceLocators, matchedContent, content string) *SearchHitAnchor {
+	if len(locators) == 0 {
+		return nil
+	}
+	primary := locators[0]
+	for _, loc := range locators {
+		if loc.Mapping == "exact" {
+			primary = loc
+			break
+		}
+	}
+	anchor := &SearchHitAnchor{
+		Type:      primary.Type,
+		PageNo:    primary.Page,
+		Sheet:     primary.Sheet,
+		RowStart:  primary.RowStart,
+		RowEnd:    primary.RowEnd,
+		LineStart: primary.LineStart,
+		LineEnd:   primary.LineEnd,
+		CharStart: primary.Start,
+		CharEnd:   primary.End,
+	}
+	if anchor.PageNo == 0 && primary.Type == SourceLocatorSlide && primary.Slide > 0 {
+		anchor.PageNo = primary.Slide
+	}
+	if anchor.RowStart > 0 && anchor.RowEnd < anchor.RowStart {
+		anchor.RowEnd = anchor.RowStart
+	}
+	if anchor.LineStart > 0 && anchor.LineEnd < anchor.LineStart {
+		anchor.LineEnd = anchor.LineStart
+	}
+	for _, candidate := range []string{matchedContent, primary.Quote, content} {
+		if trimmed := trimAnchorExcerpt(candidate); trimmed != "" {
+			anchor.Excerpt = trimmed
+			break
+		}
+	}
+	if anchor.PageNo == 0 && anchor.Sheet == "" && anchor.RowStart == 0 &&
+		anchor.LineStart == 0 && anchor.CharEnd == 0 && anchor.Excerpt == "" {
+		return nil
+	}
+	return anchor
+}
+
+func trimAnchorExcerpt(s string) string {
+	var b []rune
+	prevSpace := true
+	for _, r := range s {
+		if r == ' ' || r == '\t' || r == '\n' || r == '\r' {
+			if !prevSpace {
+				b = append(b, ' ')
+				prevSpace = true
+			}
+			continue
+		}
+		b = append(b, r)
+		prevSpace = false
+		if len(b) >= SourceLocatorQuoteMax {
+			break
+		}
+	}
+	for len(b) > 0 && b[len(b)-1] == ' ' {
+		b = b[:len(b)-1]
+	}
+	return string(b)
+}
+
+// EnrichSearchResultAnchors returns a slice where every result carrying
+// SourceLocators has its derived Anchor populated without mutating input
+// pointers.
+func EnrichSearchResultAnchors(results []*SearchResult) []*SearchResult {
+	if len(results) == 0 {
+		return results
+	}
+	out := make([]*SearchResult, len(results))
+	for i, r := range results {
+		if r == nil {
+			continue
+		}
+		if r.Anchor != nil || len(r.SourceLocators) == 0 {
+			out[i] = r
+			continue
+		}
+		cp := *r
+		cp.Anchor = BuildSearchHitAnchor(r.SourceLocators, r.MatchedContent, r.Content)
+		out[i] = &cp
+	}
+	return out
 }
 
 // SourceLocators is the per-chunk locator list, stored as a JSON column.

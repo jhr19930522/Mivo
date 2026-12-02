@@ -406,6 +406,7 @@ export default {
     dragFileNotText: 'テキストやリンクではなくファイルをドラッグしてください',
     searchPlaceholder: 'ナレッジベースを検索...',
     docSearchPlaceholder: 'ドキュメント名を検索...',
+    inSpaceBodyHitsTitle: '本文の一致箇所',
     fileTypeFilter: 'ファイル形式',
     allFileTypes: 'すべての形式',
     allTags: 'すべてのタグ',

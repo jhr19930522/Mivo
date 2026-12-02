@@ -144,7 +144,14 @@ export default {
     officePdfFailed: '온라인 PDF 미리보기를 사용할 수 없습니다',
     officePdfFailedHint: '이 문서의 PDF 변환에 실패했습니다. 원본 파일을 다운로드하여 로컬 앱에서 열 수 있습니다.',
     downloadOriginal: '원본 파일 다운로드',
-    refreshPreview: '미리보기 새로고침'
+    refreshPreview: '미리보기 새로고침',
+    scannedPageNoticeTitle: '{page}페이지 (스캔 이미지 — 선택 가능한 텍스트 레이어 없음)'
+  },
+  searchAnchor: {
+    pageBadge: 'P.{page}',
+    sheetRowBadge: '{sheet} · R{rows}',
+    rowBadge: 'R{rows}',
+    lineBadge: 'L{lines}'
   },
   promptTemplate: {
     noTemplates: '아직 템플릿이 없습니다.',

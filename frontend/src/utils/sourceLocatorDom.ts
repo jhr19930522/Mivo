@@ -117,6 +117,56 @@ export function rangeForOffsets(root: Node, startCp: number, endCp: number): Ran
   return range
 }
 
+/**
+ * Range covering 1-based inclusive line numbers [lineStart, lineEnd] of
+ * `root`'s text content (works across syntax-highlighted <span> trees).
+ */
+export function rangeForLines(root: Node, lineStart: number, lineEnd = lineStart): Range | null {
+  if (!Number.isSafeInteger(lineStart) || lineStart < 1) return null
+  const endLine = Number.isSafeInteger(lineEnd) && lineEnd >= lineStart ? lineEnd : lineStart
+  const index = buildTextIndex(root)
+  if (!index.nodes.length) return null
+  const full = index.nodes.map((n) => n.node.nodeValue || '').join('')
+  if (!full) return null
+
+  const lineStarts: number[] = [0]
+  for (let i = 0; i < full.length; i++) {
+    if (full[i] === '\n') lineStarts.push(i + 1)
+  }
+  if (lineStart > lineStarts.length) return null
+
+  const start = lineStarts[lineStart - 1]!
+  let end = endLine < lineStarts.length ? lineStarts[endLine]! - 1 : full.length
+  while (end > start && (full[end - 1] === '\r' || full[end - 1] === '\n')) {
+    end--
+  }
+  if (end <= start) return null
+
+  let consumed = 0
+  let startPoint: { node: Text; offset: number } | null = null
+  let endPoint: { node: Text; offset: number } | null = null
+  for (const { node } of index.nodes) {
+    const len = node.nodeValue?.length || 0
+    if (!startPoint && start < consumed + len) {
+      startPoint = { node, offset: Math.max(0, start - consumed) }
+    }
+    if (!endPoint && end <= consumed + len) {
+      endPoint = { node, offset: Math.max(0, end - consumed) }
+      break
+    }
+    consumed += len
+  }
+  if (!startPoint) return null
+  if (!endPoint) {
+    const last = index.nodes[index.nodes.length - 1]!.node
+    endPoint = { node: last, offset: last.nodeValue?.length || 0 }
+  }
+  const range = (root.ownerDocument || (root as Document)).createRange()
+  range.setStart(startPoint.node, startPoint.offset)
+  range.setEnd(endPoint.node, endPoint.offset)
+  return range
+}
+
 type HighlightRegistry = { set(name: string, h: unknown): void; delete(name: string): void }
 
 function highlightRegistry(): { registry: HighlightRegistry; Highlight: new (...r: Range[]) => unknown } | null {

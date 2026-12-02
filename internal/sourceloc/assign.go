@@ -65,6 +65,9 @@ func (x *Index) Locators(start, end int) types.SourceLocators {
 		}
 		loc := b.Locator
 		loc.BBox = append([]float64(nil), loc.BBox...)
+		if loc.Type == types.SourceLocatorText && b.End-b.Start == loc.End-loc.Start && (lo > b.Start || hi < b.End) {
+			narrowTextLocator(&loc, x.runes, b.Start, lo, hi)
+		}
 		loc.Quote = quote
 		out = AppendLocator(out, loc)
 	}
@@ -140,11 +143,49 @@ func foldInto(last *types.SourceLocator, loc types.SourceLocator) bool {
 		}
 		last.Start = min(last.Start, loc.Start)
 		last.End = max(last.End, loc.End)
+		if loc.LineStart > 0 {
+			if last.LineStart == 0 || loc.LineStart < last.LineStart {
+				last.LineStart = loc.LineStart
+			}
+		}
+		if loc.LineEnd > last.LineEnd {
+			last.LineEnd = loc.LineEnd
+		}
 	default:
 		return false
 	}
 	last.Quote = joinQuote(last.Quote, loc.Quote)
 	return true
+}
+
+// narrowTextLocator adjusts rune and 1-based line offsets when a chunk covers
+// only the sub-range [lo, hi) of a larger verbatim text/code block.
+func narrowTextLocator(loc *types.SourceLocator, runes []rune, blockStart, lo, hi int) {
+	delta := lo - blockStart
+	loc.Start += delta
+	loc.End = loc.Start + (hi - lo)
+	if loc.LineStart <= 0 {
+		return
+	}
+	lineStart := loc.LineStart
+	for k := blockStart; k < lo; k++ {
+		if runes[k] == '\n' {
+			lineStart++
+		}
+	}
+	// Exclude a trailing newline at hi-1 from bumping lineEnd onto the next empty line.
+	endScan := hi
+	for endScan > lo && (runes[endScan-1] == '\n' || runes[endScan-1] == '\r') {
+		endScan--
+	}
+	lineEnd := lineStart
+	for k := lo; k < endScan; k++ {
+		if runes[k] == '\n' {
+			lineEnd++
+		}
+	}
+	loc.LineStart = lineStart
+	loc.LineEnd = lineEnd
 }
 
 // MergeLocators unions two locator lists, dropping exact duplicates, for
@@ -183,7 +224,7 @@ func sameLocator(a, b types.SourceLocator) bool {
 		a.Block != b.Block ||
 		a.Slide != b.Slide ||
 		a.Sheet != b.Sheet || a.RowStart != b.RowStart || a.RowEnd != b.RowEnd ||
-		a.Start != b.Start || a.End != b.End || a.StartMs != b.StartMs || a.EndMs != b.EndMs ||
+		a.Start != b.Start || a.End != b.End || a.LineStart != b.LineStart || a.LineEnd != b.LineEnd || a.StartMs != b.StartMs || a.EndMs != b.EndMs ||
 		a.Section != b.Section || len(a.BBox) != len(b.BBox) {
 		return false
 	}

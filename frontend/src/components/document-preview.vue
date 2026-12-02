@@ -45,6 +45,7 @@ import {
   findTextRange,
   highlightElements,
   highlightRanges,
+  rangeForLines,
   rangeForOffsets,
   scrollRectIntoContainer,
 } from '@/utils/sourceLocatorDom';
@@ -941,6 +942,7 @@ function locateExcel(request: SourceLocateRequest): SourceLocateResult {
   const singleCsv = previewExt === 'csv' && excelSheetNames.length === 1;
   const targets: Element[] = [];
   const verified: SourceLocator[] = [];
+  let firstMatchedSheetIdx = -1;
   let missed = false;
   for (const loc of locators) {
     // CSV locators omit the sheet name. Only its single rendered sheet can
@@ -975,6 +977,7 @@ function locateExcel(request: SourceLocateRequest): SourceLocateResult {
       missed = true;
       continue;
     }
+    if (firstMatchedSheetIdx < 0) firstMatchedSheetIdx = sheetIdx;
     verified.push(loc);
     // Bound the number of marks, counting only rows covered by the quote.
     if (matched.length > 201) missed = true;
@@ -984,6 +987,9 @@ function locateExcel(request: SourceLocateRequest): SourceLocateResult {
     }
   }
   if (targets.length) {
+    if (firstMatchedSheetIdx >= 0 && typeof activeExcelSheet !== 'undefined') {
+      activeExcelSheet.value = firstMatchedSheetIdx;
+    }
     commitMarks([], targets);
     reveal(box, targets[0]);
     const complete = !missed && spreadsheetScopeCovered(request, verified);
@@ -1031,6 +1037,24 @@ function locateText(request: SourceLocateRequest): SourceLocateResult {
       return { found: true, precise: true };
     }
   }
+  // Support 1-based line_start..line_end anchors (Markdown/TXT/Code chunks).
+  const lineLocators = request.locators.filter(
+    (l) => l.type === 'text' && !l.partial && typeof l.line_start === 'number' && l.line_start >= 1,
+  );
+  if (lineLocators.length && previewType.value === 'text' && !shouldPrettyPrintJson(previewExt)) {
+    const lineRanges = lineLocators.map((l) => rangeForLines(code, l.line_start!, l.line_end ?? l.line_start!));
+    if (
+      lineRanges.every(
+        (r, i) =>
+          r &&
+          (!lineLocators[i].quote || Boolean(findInText(r.toString(), lineLocators[i].quote!))),
+      )
+    ) {
+      commitMarks(lineRanges as Range[], []);
+      reveal(box, lineRanges[0]);
+      return { found: true, precise: true };
+    }
+  }
   return locateQuote(code, box, evidenceQuotes(request));
 }
 
@@ -1039,7 +1063,13 @@ function locateMarkdown(request: SourceLocateRequest): SourceLocateResult {
   if (!box) return NOT_FOUND;
   const markdown = request.sourceMarkdown ?? request.scope ?? request.quotes[0] ?? '';
   const match = findMarkdownSourceRange(box, markdown, request.sentence);
-  if (!match) return NOT_FOUND;
+  if (!match) {
+    const fallbackQuotes = [
+      ...request.locators.map((l) => l.quote || '').filter(Boolean),
+      ...request.quotes,
+    ];
+    return fallbackQuotes.length ? locateQuote(box, box, fallbackQuotes) : NOT_FOUND;
+  }
   commitMarks(match.ranges || [match.range], []);
   reveal(box, match.range);
   return { found: true, precise: match.exact, ...(!match.exact ? { granularity: 'block' } : {}) };

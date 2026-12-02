@@ -99,6 +99,7 @@
                 @primary="openChunk(item)" @hover="selectItemAt($event)">
                 <template #title>
                   <span class="cmdk-chunk-title">{{ item.file.title }}</span>
+                  <span v-if="chunkAnchorLabel(item.chunk)" class="cmdk-chunk-anchor">{{ chunkAnchorLabel(item.chunk) }}</span>
                   <span v-if="item.file.kbName" class="cmdk-chunk-kb">{{ item.file.kbName }}</span>
                 </template>
                 <template #subtitle>
@@ -228,6 +229,7 @@ import RetrievalSettings from '@/views/settings/RetrievalSettings.vue'
 import type { MessageSearchGroupItem } from '@/api/chat-history'
 
 import type { ReferenceSourceTarget } from '@/utils/referenceSources'
+import { formatSearchHitAnchorLabel } from '@/utils/searchHitLocate'
 
 const ChatReferenceSourceView = defineAsyncComponent(() => import('./ChatReferenceSourceView.vue'))
 const sourceTarget = ref<ReferenceSourceTarget | null>(null)
@@ -491,7 +493,10 @@ const openMetadataHit = (item: CmdkMetadataHit) => {
   })
 }
 
+const chunkAnchorLabel = (chunk: CmdkChunk) => formatSearchHitAnchorLabel(chunk, t)
+
 const openChunk = (item: FlatChunkItem) => {
+  const activeQuery = query.value.trim()
   commandPaletteStore.pushRecent(query.value)
   commandPaletteStore.closePalette()
   if (!item.file.kbId) return
@@ -500,7 +505,12 @@ const openChunk = (item: FlatChunkItem) => {
     knowledgeId: item.file.knowledgeId,
     knowledgeBaseId: item.file.kbId,
     title: item.file.title,
+    fileName: item.chunk.knowledge_filename || item.file.fileName,
+    knowledgeSource: item.chunk.knowledge_source,
+    chunkType: item.chunk.chunk_type,
     content: item.chunk.content,
+    locators: item.chunk.source_locators,
+    anchorText: item.chunk.matched_content || item.chunk.anchor?.excerpt || activeQuery || undefined,
   }
 }
 
@@ -674,6 +684,18 @@ const isEditingElement = (el: EventTarget | null): boolean => {
 }
 
 const onGlobalKey = (e: KeyboardEvent) => {
+  if (
+    e.key === 'Escape' &&
+    !e.isComposing &&
+    sourceTarget.value &&
+    !open.value &&
+    !(typeof document !== 'undefined' && (document as any).fullscreenElement)
+  ) {
+    e.preventDefault()
+    e.stopImmediatePropagation?.()
+    sourceTarget.value = null
+    return
+  }
   const isCmd = e.metaKey || e.ctrlKey
   if (isCmd && e.key.toLowerCase() === 'k') {
     // Always allow ⌘K to open, even from an input.
@@ -944,6 +966,17 @@ onUnmounted(() => {
     border-radius: 3px;
     color: var(--td-text-color-secondary);
   }
+}
+
+.cmdk-chunk-anchor {
+  font-size: var(--app-text-xs);
+  color: var(--td-text-color-secondary);
+  padding: 1px 6px;
+  background: var(--app-source-highlight-soft-bg);
+  border: 1px solid var(--app-source-highlight-border);
+  border-radius: var(--app-radius-xs);
+  font-weight: 500;
+  flex-shrink: 0;
 }
 
 .cmdk-chunk-kb {

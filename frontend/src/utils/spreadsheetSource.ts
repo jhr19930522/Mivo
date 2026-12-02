@@ -85,6 +85,61 @@ function matchTableRows(
   return found.some((row) => row.cells.some((cell) => cell.trim())) ? found : []
 }
 
+function columnLettersToIndex(letters: string): number {
+  let idx = 0
+  for (const ch of letters.toUpperCase()) {
+    const code = ch.charCodeAt(0)
+    if (code < 65 || code > 90) return -1
+    idx = idx * 26 + (code - 64)
+  }
+  return idx - 1
+}
+
+/**
+ * Verify DocReader ExcelParser key-value row quotes ("A: 觅知一期,B: 120")
+ * against rendered SheetJS row cells, preserving strict numeric equality.
+ */
+function matchKeyValueRows(
+  candidates: SpreadsheetSourceRow[],
+  rawQuote: string,
+): SpreadsheetSourceRow[] {
+  const lines = rawQuote
+    .split(/\r?\n/)
+    .map((ln) => ln.trim())
+    .filter(Boolean)
+  if (!lines.length) return []
+  const matched: SpreadsheetSourceRow[] = []
+  const pairRe = /(?:^|,)\s*([A-Z]{1,3}):\s*/g
+  for (const row of candidates) {
+    for (const line of lines) {
+      const headers: Array<{ col: number; valStart: number; matchStart: number }> = []
+      let m: RegExpExecArray | null
+      pairRe.lastIndex = 0
+      while ((m = pairRe.exec(line)) !== null) {
+        const col = columnLettersToIndex(m[1]!)
+        if (col >= 0) {
+          headers.push({ col, valStart: m.index + m[0].length, matchStart: m.index })
+        }
+      }
+      if (!headers.length) continue
+      const ok = headers.every((h, i) => {
+        const end = i + 1 < headers.length ? headers[i + 1]!.matchStart : line.length
+        const expected = line.slice(h.valStart, end).trim()
+        const actual = (row.cells[h.col] ?? '').trim()
+        if (!expected || !actual) return false
+        return normalizeForMatch(expected) === normalizeForMatch(actual) &&
+          (expected.normalize('NFKC').match(/\p{N}+/gu) || []).join(':') ===
+            (actual.normalize('NFKC').match(/\p{N}+/gu) || []).join(':')
+      })
+      if (ok && !matched.includes(row)) {
+        matched.push(row)
+        break
+      }
+    }
+  }
+  return matched
+}
+
 /** A partial chunk can still contain verified row mappings. Recheck their
  * complete quote in the named row range before using those rows as evidence.
  */
@@ -120,7 +175,9 @@ export function matchSpreadsheetSourceRows(
   const texts = candidates.map((row) => '| ' + row.cells.join(' | ') + ' |')
   const text = texts.join('\n')
   const match = findInText(text, quote)
-  if (!match) return []
+  if (!match) {
+    return matchKeyValueRows(candidates, rawQuote)
+  }
   // Normalized text ignores whitespace and table markup. Keep numeric runs
   // separate so changed cells such as [1, 23] cannot match [12, 3].
   const numbers = (value: string) => value.normalize('NFKC').match(/\p{N}+/gu) || []
