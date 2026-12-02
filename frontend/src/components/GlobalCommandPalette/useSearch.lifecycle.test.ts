@@ -4,7 +4,7 @@ import test, { type TestContext } from 'node:test'
 import * as vue from 'vue'
 import { fixture, flush } from '../../test-utils/vueFixture'
 
-const SEARCH_DELAY_MS = 350
+const SEARCH_DELAY_MS = 80
 const source = readFileSync(new URL('./useSearch.ts', import.meta.url), 'utf8')
 
 function deferred<T>() {
@@ -51,7 +51,13 @@ async function setup(t: TestContext, options: {
   }
   const mod = f.evaluate(source, {
     vue,
+    '@/config/mivoMode': {
+      isWorkbenchOnlyMode: () => false,
+    },
     '@/api/knowledge-base': {
+      fastMetadataSearch() {
+        return Promise.resolve({ success: true, data: [], total: 0 })
+      },
       knowledgeSemanticSearch(params: { query: string; knowledge_base_ids: string[] }) {
         const request = { ...deferred<Reply>(), query: params.query, kbIds: params.knowledge_base_ids }
         knowledgeRequests.push(request)

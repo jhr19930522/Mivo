@@ -75,6 +75,8 @@ class DocReaderConfig:
     pdf_render_dpi: int
     pdf_jpeg_quality: int
     pdf_render_max_edge: int
+    office_pdf_max_workers: int
+    office_pdf_timeout_seconds: int
 
     # Optional image preprocessing, isolated from the parser workers.
     preprocess_max_workers: int
@@ -146,6 +148,8 @@ def load_config() -> DocReaderConfig:
     # gRPC message limit (and are far higher-res than OCR needs). ~2000px keeps
     # dense CJK text legible for OCR while keeping page images well under ~1MB.
     pdf_render_max_edge = _get_int(["DOCREADER_PDF_RENDER_MAX_EDGE"], 2000)
+    office_pdf_max_workers = _get_int(["DOCREADER_OFFICE_PDF_MAX_WORKERS"], 2)
+    office_pdf_timeout_seconds = _positive_int("DOCREADER_OFFICE_PDF_TIMEOUT_SECONDS", 120)
 
     external_http_proxy = _get_str(
         ["DOCREADER_EXTERNAL_HTTP_PROXY", "EXTERNAL_HTTP_PROXY"], ""
@@ -176,6 +180,8 @@ def load_config() -> DocReaderConfig:
         pdf_render_dpi=pdf_render_dpi,
         pdf_jpeg_quality=pdf_jpeg_quality,
         pdf_render_max_edge=pdf_render_max_edge,
+        office_pdf_max_workers=office_pdf_max_workers,
+        office_pdf_timeout_seconds=office_pdf_timeout_seconds,
         preprocess_max_workers=_positive_int("DOCREADER_PREPROCESS_MAX_WORKERS", 1),
         preprocess_timeout_seconds=_positive_int("DOCREADER_PREPROCESS_TIMEOUT_SECONDS", 30),
         preprocess_threads=_positive_int("DOCREADER_PREPROCESS_THREADS", 2),
@@ -212,6 +218,8 @@ def dump_config(mask_secrets: bool = True) -> Dict[str, Any]:
         "DOCREADER_PDF_RENDER_DPI": cfg.pdf_render_dpi,
         "DOCREADER_PDF_JPEG_QUALITY": cfg.pdf_jpeg_quality,
         "DOCREADER_PDF_RENDER_MAX_EDGE": cfg.pdf_render_max_edge,
+        "DOCREADER_OFFICE_PDF_MAX_WORKERS": cfg.office_pdf_max_workers,
+        "DOCREADER_OFFICE_PDF_TIMEOUT_SECONDS": cfg.office_pdf_timeout_seconds,
         "DOCREADER_PREPROCESS_MAX_WORKERS": cfg.preprocess_max_workers,
         "DOCREADER_PREPROCESS_TIMEOUT_SECONDS": cfg.preprocess_timeout_seconds,
         "DOCREADER_PREPROCESS_THREADS": cfg.preprocess_threads,

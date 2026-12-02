@@ -15,6 +15,7 @@ import (
 	"github.com/Tencent/WeKnora/internal/application/access"
 	"github.com/Tencent/WeKnora/internal/application/repository"
 	"github.com/Tencent/WeKnora/internal/application/service"
+	"github.com/Tencent/WeKnora/internal/application/service/previewpdf"
 	"github.com/Tencent/WeKnora/internal/config"
 	"github.com/Tencent/WeKnora/internal/errors"
 	"github.com/Tencent/WeKnora/internal/filetransport"
@@ -2228,6 +2229,93 @@ func (h *KnowledgeHandler) PreviewKnowledgeFile(c *gin.Context) {
 	}
 }
 
+// PreviewKnowledgePDF streams the cached preview PDF for converted Word/PowerPoint
+// Documents (or original PDF bytes for native PDF Documents), enforcing Space
+// read ACLs (Viewer+) (ADR-0004).
+//
+// Status responses when the cached PDF is not streamable:
+//   - 202 Accepted: preview_status="pending" (conversion still in progress)
+//   - 422 Unprocessable Entity: preview_status="failed" (conversion failed; original download remains available)
+//   - 404 Not Found: preview_status="not_applicable" (document type does not use PDF preview)
+func (h *KnowledgeHandler) PreviewKnowledgePDF(c *gin.Context) {
+	ctx := c.Request.Context()
+
+	id := secutils.SanitizeForLog(c.Param("id"))
+	if id == "" {
+		c.Error(errors.NewBadRequestError("Knowledge ID cannot be empty"))
+		return
+	}
+
+	knowledge, effCtx, err := h.resolveKnowledgeAndValidateKBAccess(c, id, types.OrgRoleViewer)
+	if err != nil {
+		c.Error(err)
+		return
+	}
+
+	var (
+		file     io.ReadCloser
+		filename string
+	)
+	if provider, ok := h.kgService.(interfaces.KnowledgePreviewPDFProvider); ok {
+		file, filename, err = provider.GetKnowledgePreviewPDF(effCtx, id)
+	} else if knowledge != nil && strings.EqualFold(strings.TrimPrefix(knowledge.FileType, "."), "pdf") {
+		file, filename, err = h.kgService.GetKnowledgeFile(effCtx, id)
+		filename = previewpdf.PreviewPDFFilename(filename, id)
+	} else {
+		err = previewpdf.ErrPreviewNotApplicable
+	}
+
+	if err != nil {
+		switch {
+		case goerrors.Is(err, previewpdf.ErrPreviewPending):
+			c.JSON(http.StatusAccepted, gin.H{
+				"success":        false,
+				"preview_status": types.PreviewStatusPending,
+				"message":        err.Error(),
+				"data": gin.H{
+					"preview_status": types.PreviewStatusPending,
+				},
+			})
+			return
+		case goerrors.Is(err, previewpdf.ErrPreviewFailed):
+			c.JSON(http.StatusUnprocessableEntity, gin.H{
+				"success":        false,
+				"preview_status": types.PreviewStatusFailed,
+				"message":        err.Error(),
+				"data": gin.H{
+					"preview_status": types.PreviewStatusFailed,
+				},
+			})
+			return
+		case goerrors.Is(err, previewpdf.ErrPreviewNotApplicable):
+			c.JSON(http.StatusNotFound, gin.H{
+				"success":        false,
+				"preview_status": types.PreviewStatusNotApplicable,
+				"message":        err.Error(),
+				"data": gin.H{
+					"preview_status": types.PreviewStatusNotApplicable,
+				},
+			})
+			return
+		case goerrors.Is(err, repository.ErrKnowledgeNotFound):
+			c.Error(errors.NewNotFoundError("Knowledge not found"))
+			return
+		default:
+			logger.ErrorWithFields(ctx, err, nil)
+			c.Error(errors.NewInternalServerError("Failed to retrieve preview PDF").WithDetails(err.Error()))
+			return
+		}
+	}
+
+	if err := filetransport.Serve(c.Writer, c.Request, file, filetransport.Options{
+		Filename:     filename,
+		ContentType:  "application/pdf",
+		CacheControl: "private, no-store",
+	}); err != nil {
+		logger.Errorf(ctx, "Failed to stream preview PDF: %v", err)
+	}
+}
+
 // GetKnowledgeBatchRequest defines parameters for batch knowledge retrieval
 type GetKnowledgeBatchRequest struct {
 	IDs                 []string `form:"ids" binding:"required"` // List of knowledge IDs
@@ -3192,6 +3280,187 @@ func (h *KnowledgeHandler) SearchKnowledge(c *gin.Context) {
 		"has_more": hasMore,
 		"total":    total,
 	})
+}
+
+// FastMetadataSearch executes Mivo's Everything-style sub-20ms metadata search
+// in PostgreSQL (ADR-0003) matching filename substring, title, extension,
+// folder path, attached Tag name, full Chinese pinyin, and pinyin initials,
+// strictly pre-filtered to the authenticated Member's readable Spaces.
+//
+// @Router /knowledge/fast-search [get]
+func (h *KnowledgeHandler) FastMetadataSearch(c *gin.Context) {
+	started := time.Now()
+	ctx := c.Request.Context()
+	if userID, ok := c.Get(types.UserIDContextKey.String()); ok {
+		ctx = context.WithValue(ctx, types.UserIDContextKey, userID)
+	}
+
+	keyword := strings.TrimSpace(c.Query("q"))
+	if keyword == "" {
+		keyword = strings.TrimSpace(c.Query("query"))
+	}
+	if keyword == "" {
+		keyword = strings.TrimSpace(c.Query("keyword"))
+	}
+	if keyword == "" {
+		c.Error(errors.NewBadRequestError("missing search query: pass ?q=..."))
+		return
+	}
+
+	limit := 20
+	if rawLimit := strings.TrimSpace(c.Query("limit")); rawLimit != "" {
+		parsed, err := strconv.Atoi(rawLimit)
+		if err != nil || parsed <= 0 {
+			c.Error(errors.NewBadRequestError("limit must be a positive integer"))
+			return
+		}
+		if parsed > 50 {
+			parsed = 50
+		}
+		limit = parsed
+	}
+
+	var fileTypes []string
+	if fileTypesStr := c.Query("file_types"); fileTypesStr != "" {
+		for _, ft := range strings.Split(fileTypesStr, ",") {
+			ft = strings.TrimSpace(ft)
+			if ft != "" {
+				fileTypes = append(fileTypes, ft)
+			}
+		}
+	}
+
+	var requestedKBSet map[string]bool
+	if kbIDsStr := c.Query("knowledge_base_ids"); kbIDsStr != "" {
+		requestedKBSet = make(map[string]bool)
+		for _, id := range strings.Split(kbIDsStr, ",") {
+			id = strings.TrimSpace(id)
+			if id != "" {
+				requestedKBSet[id] = true
+			}
+		}
+	}
+
+	scopes, err := h.resolveReadableSearchScopes(ctx, requestedKBSet)
+	if err != nil {
+		logger.ErrorWithFields(ctx, err, nil)
+		c.Error(errors.NewInternalServerError("Failed to resolve authorized spaces").WithDetails(err.Error()))
+		return
+	}
+	if len(scopes) == 0 {
+		c.JSON(http.StatusOK, gin.H{
+			"success":  true,
+			"data":     []*types.Knowledge{},
+			"has_more": false,
+			"total":    0,
+			"took_ms":  time.Since(started).Milliseconds(),
+		})
+		return
+	}
+
+	hits, hasMore, err := h.kgService.FastMetadataSearch(ctx, scopes, keyword, limit, fileTypes)
+	if err != nil {
+		logger.ErrorWithFields(ctx, err, nil)
+		c.Error(errors.NewInternalServerError("Failed to execute fast metadata search").WithDetails(err.Error()))
+		return
+	}
+	if hits == nil {
+		hits = []*types.Knowledge{}
+	}
+
+	c.JSON(http.StatusOK, gin.H{
+		"success":  true,
+		"data":     hits,
+		"has_more": hasMore,
+		"total":    len(hits),
+		"took_ms":  time.Since(started).Milliseconds(),
+	})
+}
+
+// resolveReadableSearchScopes computes the exact set of (tenant_id, space_id)
+// scopes the caller is authorized to read, intersected with any caller-supplied
+// knowledge_base_ids filter and API-key KB restrictions.
+func (h *KnowledgeHandler) resolveReadableSearchScopes(
+	ctx context.Context,
+	requestedKBSet map[string]bool,
+) ([]types.KnowledgeSearchScope, error) {
+	if scopes, restricted := tenantAPIKeySearchScopes(ctx); restricted {
+		return filterScopesByRequestedSet(scopes, requestedKBSet), nil
+	}
+
+	if h.kbService == nil {
+		return nil, nil
+	}
+	readableKBs, err := h.kbService.ListKnowledgeBases(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	seen := make(map[string]struct{}, len(readableKBs))
+	scopes := make([]types.KnowledgeSearchScope, 0, len(readableKBs))
+	for _, kb := range readableKBs {
+		if kb == nil || kb.Type != types.KnowledgeBaseTypeDocument {
+			continue
+		}
+		if requestedKBSet != nil && !requestedKBSet[kb.ID] {
+			continue
+		}
+		key := fmt.Sprintf("%d:%s", kb.TenantID, kb.ID)
+		if _, dup := seen[key]; dup {
+			continue
+		}
+		seen[key] = struct{}{}
+		scopes = append(scopes, types.KnowledgeSearchScope{
+			TenantID: kb.TenantID,
+			KBID:     kb.ID,
+		})
+	}
+
+	if h.kbShareService != nil {
+		caller := types.CallerFromContext(ctx)
+		if caller.UserID != "" && caller.TenantID != 0 {
+			if sharedList, shareErr := h.kbShareService.ListSharedKnowledgeBases(ctx, caller.TenantID, caller.Role); shareErr == nil {
+				for _, info := range sharedList {
+					if info == nil || info.KnowledgeBase == nil || info.KnowledgeBase.Type != types.KnowledgeBaseTypeDocument {
+						continue
+					}
+					if info.KnowledgeBase.SpaceType == types.SpaceTypePersonalVault {
+						continue
+					}
+					if requestedKBSet != nil && !requestedKBSet[info.KnowledgeBase.ID] {
+						continue
+					}
+					key := fmt.Sprintf("%d:%s", info.SourceTenantID, info.KnowledgeBase.ID)
+					if _, dup := seen[key]; dup {
+						continue
+					}
+					seen[key] = struct{}{}
+					scopes = append(scopes, types.KnowledgeSearchScope{
+						TenantID: info.SourceTenantID,
+						KBID:     info.KnowledgeBase.ID,
+					})
+				}
+			}
+		}
+	}
+
+	return filterKnowledgeSearchScopesForAPIKey(ctx, scopes), nil
+}
+
+func filterScopesByRequestedSet(
+	scopes []types.KnowledgeSearchScope,
+	requestedKBSet map[string]bool,
+) []types.KnowledgeSearchScope {
+	if requestedKBSet == nil {
+		return scopes
+	}
+	out := make([]types.KnowledgeSearchScope, 0, len(scopes))
+	for _, s := range scopes {
+		if requestedKBSet[s.KBID] {
+			out = append(out, s)
+		}
+	}
+	return out
 }
 
 // MoveKnowledgeRequest defines the request for moving knowledge items

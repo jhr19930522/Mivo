@@ -627,10 +627,21 @@ func (s *knowledgeService) executeKnowledgeDelete(plan *knowledgeDeletePlan, sin
 
 	storageAdjust := int64(0)
 	for _, knowledge := range knowledgeList {
-		if knowledge.FilePath != "" {
-			fSvc := kbFileServices[knowledge.KnowledgeBaseID]
+		fSvc := kbFileServices[knowledge.KnowledgeBaseID]
+		if knowledge.FilePath != "" && fSvc != nil {
 			if err := fSvc.DeleteFile(ctx, knowledge.FilePath); err != nil {
 				logger.GetLogger(ctx).WithField("error", err).Errorf("DeleteKnowledge delete file failed")
+			}
+		}
+		if knowledge.PreviewPDFPath != "" {
+			previewSvc := fSvc
+			if kb := knowledgeBases[knowledge.KnowledgeBaseID]; kb != nil {
+				previewSvc = s.resolveFileServiceForPath(ctx, kb, knowledge.PreviewPDFPath)
+			}
+			if previewSvc != nil {
+				if err := previewSvc.DeleteFile(ctx, knowledge.PreviewPDFPath); err != nil {
+					logger.GetLogger(ctx).WithField("error", err).Errorf("DeleteKnowledge delete preview PDF failed")
+				}
 			}
 		}
 		storageAdjust -= knowledge.StorageSize

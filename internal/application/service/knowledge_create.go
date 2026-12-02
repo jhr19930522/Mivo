@@ -176,6 +176,7 @@ func (s *knowledgeService) createKnowledgeFromFile(ctx context.Context,
 
 	// Prepare knowledge record
 	logger.Info(ctx, "Preparing knowledge record")
+	fileType := getFileType(safeFilename)
 	knowledge := &types.Knowledge{
 		ID:               uuid.New().String(),
 		TenantID:         tenantID,
@@ -186,9 +187,10 @@ func (s *knowledgeService) createKnowledgeFromFile(ctx context.Context,
 		Title:            safeFilename,
 		FileName:         safeFilename,
 		FolderPath:       folderPath,
-		FileType:         getFileType(safeFilename),
+		FileType:         fileType,
 		FileSize:         file.Size,
 		FileHash:         hash,
+		PreviewStatus:    types.InitialPreviewStatus(fileType),
 		ParseStatus:      types.ParseStatusPendingIndex,
 		EnableStatus:     "disabled",
 		CreatedAt:        time.Now(),
@@ -857,6 +859,7 @@ func (s *knowledgeService) CreateKnowledgeFromManual(ctx context.Context,
 		return nil, err
 	}
 	knowledge.EnsureManualDefaults()
+	knowledge.RefreshPinyin()
 
 	if status == types.ManualKnowledgeStatusPublish {
 		knowledge.ParseStatus = "pending"
@@ -1125,6 +1128,7 @@ func (s *knowledgeService) UpdateManualKnowledge(ctx context.Context,
 	existing.EnableStatus = "disabled"
 	existing.UpdatedAt = time.Now()
 	existing.EmbeddingModelID = kb.EmbeddingModelID
+	existing.RefreshPinyin()
 
 	if status == types.ManualKnowledgeStatusDraft {
 		existing.ParseStatus = types.ManualKnowledgeStatusDraft

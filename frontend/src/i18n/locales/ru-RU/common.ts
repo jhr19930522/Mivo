@@ -72,10 +72,13 @@ export default {
   },
   commandPalette: {
     placeholder: 'Поиск по базам знаний, файлам, диалогам…',
+    workbenchPlaceholder: 'Поиск документов по имени, пиньинь, папке, тегу или тексту…',
+    streamingBody: 'Поиск по содержимому документов…',
     clearRecent: 'Очистить',
     retrieval: 'Параметры поиска',
     untitledSession: 'Безымянный диалог',
     errors: {
+      metadata: 'Не удалось выполнить быстрый поиск по метаданным документов. Повторите попытку.',
       knowledge: 'Не удалось выполнить поиск по базам знаний. Повторите попытку.',
       messages: 'Не удалось выполнить поиск по содержимому диалогов. Повторите попытку.'
     },
@@ -105,6 +108,7 @@ export default {
       keyword: 'Ключ.'
     },
     group: {
+      metadata: 'Документы (быстрый поиск)',
       chunks: 'Файлы базы знаний',
       messages: 'Сообщения',
       kbs: 'Базы знаний',
@@ -134,7 +138,13 @@ export default {
     htmlSource: 'Исходный код',
     audioLoading: 'Загрузка аудио…',
     audioNotSupported: 'Ваш браузер не поддерживает воспроизведение аудио',
-    videoNotSupported: 'Ваш браузер не поддерживает воспроизведение видео'
+    videoNotSupported: 'Ваш браузер не поддерживает воспроизведение видео',
+    officePdfPending: 'Подготовка PDF-предпросмотра…',
+    officePdfPendingHint: 'Документ конвертируется для онлайн-просмотра. Вы можете скачать исходный файл прямо сейчас.',
+    officePdfFailed: 'Онлайн-просмотр PDF недоступен',
+    officePdfFailedHint: 'Не удалось конвертировать документ в PDF. Вы всё ещё можете скачать и открыть исходный файл.',
+    downloadOriginal: 'Скачать оригинал',
+    refreshPreview: 'Обновить предпросмотр'
   },
   promptTemplate: {
     noTemplates: 'No templates available',

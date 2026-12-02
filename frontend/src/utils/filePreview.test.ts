@@ -5,6 +5,8 @@ import {
   getHighlightLang,
   getPreviewMimeType,
   isKnownPreviewableExt,
+  isOfficePdfPreviewExt,
+  isOfficePdfPreviewFile,
   isValidUTF8,
   prettyPrintJson,
   resolveFilePreviewExt,
@@ -28,10 +30,21 @@ test('resolvePreviewKind covers office, tables, html, media, and code', () => {
   assert.equal(resolvePreviewKind('pdf'), 'pdf')
   assert.equal(resolvePreviewKind('docx'), 'docx')
   assert.equal(resolvePreviewKind('pptx'), 'pptx')
-  // Legacy OLE2 formats are not parseable by the OOXML previewers and must
-  // degrade to the unsupported state instead of failing with a zip error.
-  assert.equal(resolvePreviewKind('doc'), 'unsupported')
-  assert.equal(resolvePreviewKind('ppt'), 'unsupported')
+  // Mivo Phase 1 (ADR-0004): .doc and .ppt convert asynchronously into cached
+  // preview PDFs on the backend and render via the unified PDF.js viewer.
+  assert.equal(resolvePreviewKind('doc'), 'office-pdf')
+  assert.equal(resolvePreviewKind('ppt'), 'office-pdf')
+  assert.equal(isKnownPreviewableExt('doc'), true)
+  assert.equal(isKnownPreviewableExt('ppt'), true)
+  for (const ext of ['doc', 'docx', 'ppt', 'pptx', '.DOCX', '.PPT']) {
+    assert.equal(isOfficePdfPreviewExt(ext), true, ext)
+  }
+  for (const ext of ['pdf', 'xlsx', 'xls', 'csv', 'md', 'txt', 'png', '']) {
+    assert.equal(isOfficePdfPreviewExt(ext), false, ext)
+  }
+  assert.equal(isOfficePdfPreviewFile('架构方案.doc', ''), true)
+  assert.equal(isOfficePdfPreviewFile('季度汇报.pptx', 'pptx'), true)
+  assert.equal(isOfficePdfPreviewFile('预算表.xlsx', 'xlsx'), false)
   // SheetJS renders legacy .xls fine, so it stays previewable.
   assert.equal(resolvePreviewKind('xls'), 'excel')
   assert.equal(resolvePreviewKind('png'), 'image')

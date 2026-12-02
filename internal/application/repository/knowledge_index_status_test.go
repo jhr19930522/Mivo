@@ -12,7 +12,7 @@ import (
 
 func TestPendingIndexAndFailedIndexVisibilityAndFilters(t *testing.T) {
 	db := setupKBTestDB(t)
-	require.NoError(t, db.AutoMigrate(&types.Knowledge{}))
+	require.NoError(t, db.AutoMigrate(&types.Knowledge{}, &types.KnowledgeTag{}, &types.KnowledgeTagRelation{}))
 
 	kbRepo := NewKnowledgeBaseRepository(db)
 	kgRepo := NewKnowledgeRepository(db)

@@ -110,6 +110,8 @@ func newIndexingTestEnv(t *testing.T) *indexingTestEnv {
 		&types.KnowledgeBase{},
 		&types.SpaceMember{},
 		&types.Knowledge{},
+		&types.KnowledgeTag{},
+		&types.KnowledgeTagRelation{},
 		&types.KnowledgeProcessingSpan{},
 		&types.TaskPendingOp{},
 	))
@@ -183,7 +185,7 @@ func newIndexingTestEnv(t *testing.T) *indexingTestEnv {
 
 	kgSvc, err := service.NewKnowledgeService(
 		cfg, kgRepo, nil, kbSvc, nil, nil, nil, chunkRepo, nil, nil, fileSvc, nil, nil,
-		modelSvc, queue, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil,
+		modelSvc, queue, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, spaceSvc,
 	)
 	require.NoError(t, err)
 

@@ -14,7 +14,7 @@
           </button>
         </span>
         <input ref="inputRef" v-model="query" type="text" class="cmdk__input"
-          :placeholder="activeKbScope ? t('commandPalette.scope.placeholder') : t('commandPalette.placeholder')"
+          :placeholder="activeKbScope ? t('commandPalette.scope.placeholder') : (workbenchOnly ? t('commandPalette.workbenchPlaceholder') : t('commandPalette.placeholder'))"
           autofocus spellcheck="false" @keydown="onInputKeyDown" />
         <span v-if="loading" class="cmdk__input-spinner">
           <t-loading size="small" />
@@ -64,7 +64,31 @@
 
         <!-- Active search results -->
         <template v-else>
-          <!-- Chunks (per file) -->
+          <!-- Fast Metadata Hits (PostgreSQL pg_trgm + pinyin/initials/path/tag) -->
+          <ResultGroup v-if="isGroupVisible('metadata') && flatMetadataItems.length"
+            :label="t('commandPalette.group.metadata')" :count="totalMetadata">
+            <template v-for="(item, i) in flatMetadataItems" :key="'meta-' + item.id">
+              <ResultItem :index="flatIndexFor('metadata', i)"
+                :selected="selectedIndex === flatIndexFor('metadata', i)"
+                :shortcut="shortcutFor(flatIndexFor('metadata', i))" icon-name="file-1"
+                :badge="item.fileType ? item.fileType.toUpperCase() : undefined" badge-variant="default"
+                @primary="openMetadataHit(item)" @hover="selectItemAt($event)">
+                <template #title>
+                  <span class="cmdk-chunk-title" v-html="highlight(item.title)" />
+                  <span v-if="item.kbName" class="cmdk-chunk-kb">{{ item.kbName }}</span>
+                </template>
+                <template #subtitle>
+                  <span class="cmdk-meta-sub">
+                    <span v-if="item.folderPath" class="cmdk-meta-path" v-html="highlight(item.folderPath)" />
+                    <span v-for="tag in item.tags" :key="tag.id || tag.name" class="cmdk-meta-tag"
+                      v-html="highlight(tag.name)" />
+                  </span>
+                </template>
+              </ResultItem>
+            </template>
+          </ResultGroup>
+
+          <!-- Hybrid Body Hits (semantic + BM25 + rerank, streaming independently below metadata) -->
           <ResultGroup v-if="isGroupVisible('chunks') && fileGroups.length" :label="t('commandPalette.group.chunks')"
             :count="totalChunks">
             <template v-for="(item, i) in flatChunkItems" :key="'c-' + item.file.knowledgeId + '-' + item.chunk.id">
@@ -84,8 +108,14 @@
             </template>
           </ResultGroup>
 
-          <!-- Messages -->
-          <ResultGroup v-if="isGroupVisible('messages') && messageGroups.length"
+          <div v-if="isGroupVisible('chunks') && bodyLoading && !fileGroups.length" class="cmdk__streaming-body"
+            role="status" aria-live="polite">
+            <t-loading size="small" />
+            <span>{{ t('commandPalette.streamingBody') }}</span>
+          </div>
+
+          <!-- Messages (disabled in workbench-only mode) -->
+          <ResultGroup v-if="!workbenchOnly && isGroupVisible('messages') && messageGroups.length"
             :label="t('commandPalette.group.messages')" :count="totalMessages">
             <template v-for="(item, i) in flatMessageItems" :key="'m-' + item.msg.request_id">
               <ResultItem :index="flatIndexFor('messages', i)" :selected="selectedIndex === flatIndexFor('messages', i)"
@@ -102,23 +132,23 @@
             </template>
           </ResultGroup>
 
-          <!-- KB name matches -->
+          <!-- KB / Space name matches -->
           <ResultGroup v-if="isGroupVisible('kbs') && kbMatches.length" :label="t('commandPalette.group.kbs')">
             <ResultItem v-for="(kb, i) in kbMatches" :key="'k-' + kb.id" :index="flatIndexFor('kbs', i)"
               :selected="selectedIndex === flatIndexFor('kbs', i)" :shortcut="shortcutFor(flatIndexFor('kbs', i))"
               icon-name="folder" :title="kb.name" @primary="openKb(kb.id)" @hover="selectItemAt($event)" />
           </ResultGroup>
 
-          <!-- Agent matches -->
-          <ResultGroup v-if="isGroupVisible('agents') && agentMatches.length" :label="t('commandPalette.group.agents')">
+          <!-- Agent matches (disabled in workbench-only mode) -->
+          <ResultGroup v-if="!workbenchOnly && isGroupVisible('agents') && agentMatches.length" :label="t('commandPalette.group.agents')">
             <ResultItem v-for="(a, i) in agentMatches" :key="'a-' + a.id" :index="flatIndexFor('agents', i)"
               :selected="selectedIndex === flatIndexFor('agents', i)" :shortcut="shortcutFor(flatIndexFor('agents', i))"
               icon-name="user-circle" :title="a.name" :subtitle="a.description" @primary="openAgent(a.id)"
               @hover="selectItemAt($event)" />
           </ResultGroup>
 
-          <!-- Session (chat) title matches -->
-          <ResultGroup v-if="isGroupVisible('sessions') && sessionMatches.length"
+          <!-- Session (chat) title matches (disabled in workbench-only mode) -->
+          <ResultGroup v-if="!workbenchOnly && isGroupVisible('sessions') && sessionMatches.length"
             :label="t('commandPalette.group.sessionsByTitle')">
             <ResultItem v-for="(s, i) in sessionMatches" :key="'s-' + s.id" :index="flatIndexFor('sessions', i)"
               :selected="selectedIndex === flatIndexFor('sessions', i)"
@@ -136,8 +166,9 @@
           </ResultGroup>
 
           <div v-if="!loading && searchFailures.length" class="cmdk__search-error" role="alert">
+            <p v-if="searchFailures.includes('metadata')">{{ t('commandPalette.errors.metadata') }}</p>
             <p v-if="searchFailures.includes('knowledge')">{{ t('commandPalette.errors.knowledge') }}</p>
-            <p v-if="searchFailures.includes('messages')">{{ t('commandPalette.errors.messages') }}</p>
+            <p v-if="!workbenchOnly && searchFailures.includes('messages')">{{ t('commandPalette.errors.messages') }}</p>
             <t-button variant="outline" size="small" @keydown.enter.exact.stop @click="retrySearch">
               {{ t('common.retry') }}
             </t-button>
@@ -147,7 +178,7 @@
           <div v-if="!loading && !searchFailures.length && !hasAnyResults && hasSearched" class="cmdk__empty">
             <p>{{ t('commandPalette.empty.noResults') }}</p>
             <div class="cmdk__empty-actions">
-              <t-button theme="primary" variant="outline" size="small" @click="askAi">
+              <t-button v-if="!workbenchOnly" theme="primary" variant="outline" size="small" @click="askAi">
                 <template #icon><t-icon name="chat" size="14px" /></template>
                 {{ t('commandPalette.empty.askAi') }}
               </t-button>
@@ -166,7 +197,7 @@
         <span class="cmdk__hotkey"><kbd>↵</kbd> {{ t('commandPalette.hotkey.enter') }}</span>
         <span class="cmdk__hotkey"><kbd>⌘</kbd><kbd>1</kbd>-<kbd>9</kbd> {{ t('commandPalette.hotkey.cmdNumber')
           }}</span>
-        <span class="cmdk__hotkey"><kbd>⌘</kbd><kbd>↵</kbd> {{ t('commandPalette.hotkey.cmdEnter') }}</span>
+        <span v-if="!workbenchOnly" class="cmdk__hotkey"><kbd>⌘</kbd><kbd>↵</kbd> {{ t('commandPalette.hotkey.cmdEnter') }}</span>
         <span class="cmdk__hotkey"><kbd>Esc</kbd> {{ t('commandPalette.hotkey.esc') }}</span>
       </div>
     </div>
@@ -186,7 +217,8 @@ import { storeToRefs } from 'pinia'
 import { useCommandPaletteStore } from '@/stores/commandPalette'
 import { useAuthStore } from '@/stores/auth'
 import { useDeploymentCapabilitiesStore } from '@/stores/deploymentCapabilities'
-import { useCmdkSearch, type CmdkFileGroup, type CmdkChunk, type CmdkMsgGroup } from './GlobalCommandPalette/useSearch'
+import { isWorkbenchOnlyMode } from '@/config/mivoMode'
+import { useCmdkSearch, type CmdkMetadataHit, type CmdkFileGroup, type CmdkChunk, type CmdkMsgGroup } from './GlobalCommandPalette/useSearch'
 import { highlightText } from './GlobalCommandPalette/useHighlight'
 import { useStartChat } from './GlobalCommandPalette/useStartChat'
 import { buildCommands, filterCommands } from './GlobalCommandPalette/commands'
@@ -207,8 +239,10 @@ const authStore = useAuthStore()
 const deploymentCapabilities = useDeploymentCapabilitiesStore()
 const { open, initialQuery, recentQueries } = storeToRefs(commandPaletteStore)
 const { startChat } = useStartChat()
+const workbenchOnly = isWorkbenchOnlyMode()
 
 // Per-group display caps — keep the palette compact.
+const METADATA_LIMIT = 8
 const CHUNK_LIMIT = 5
 const MSG_LIMIT = 4
 
@@ -218,7 +252,8 @@ const activeKbScope = ref<{ id: string; name: string } | null>(null)
 const scopeDismissed = ref(false) // user clicked ✕, remember for this session
 
 const {
-  query, loading, hasSearched, searchFailures, retrySearch,
+  query, loading, bodyLoading, hasSearched, searchFailures, retrySearch,
+  metadataHits, totalMetadata,
   fileGroups, messageGroups, kbMatches,
   knowledgeBases,
   agentMatches, sessionMatches,
@@ -227,7 +262,7 @@ const {
 } = useCmdkSearch({
   enabled: () => open.value,
   lockedKbIds: () => (activeKbScope.value ? [activeKbScope.value.id] : []),
-  agentsEnabled: () => deploymentCapabilities.isSupported('agents'),
+  agentsEnabled: () => !workbenchOnly && deploymentCapabilities.isSupported('agents'),
 })
 
 const settingsVisible = ref(false)
@@ -252,6 +287,8 @@ const dialogVisible = computed<boolean>({
 // Flatten visible items into one indexable list for keyboard nav.
 interface FlatChunkItem { kind: 'chunk'; file: CmdkFileGroup; chunk: CmdkChunk }
 interface FlatMsgItem { kind: 'msg'; group: CmdkMsgGroup; msg: MessageSearchGroupItem }
+
+const flatMetadataItems = computed<CmdkMetadataHit[]>(() => (metadataHits.value || []).slice(0, METADATA_LIMIT))
 
 const flatChunkItems = computed<FlatChunkItem[]>(() => {
   const out: FlatChunkItem[] = []
@@ -307,20 +344,26 @@ const groupOrder = computed<readonly string[]>(() => {
     return ['recent', 'commands'] as const
   }
   if (activeKbScope.value) {
-    // Scoped to one KB: only chunks make sense (messages disabled in useSearch).
-    return ['chunks'] as const
+    // Scoped to one Space: show fast metadata hits above hybrid body chunks.
+    return ['metadata', 'chunks'] as const
   }
-  return ['chunks', 'messages', 'kbs', 'agents', 'sessions', 'commands'] as const
+  if (workbenchOnly) {
+    // Mivo Phase 1 workbench mode: fast metadata hits above hybrid body hits,
+    // zero Chat/Session/Agent clutter.
+    return ['metadata', 'chunks', 'kbs', 'commands'] as const
+  }
+  return ['metadata', 'chunks', 'messages', 'kbs', 'agents', 'sessions', 'commands'] as const
 })
 
 const groupSizes = computed<Record<string, number>>(() => ({
   recent: recentQueries.value.length,
   commands: query.value.trim() ? filteredCommands.value.length : allCommands.value.length,
+  metadata: flatMetadataItems.value.length,
   chunks: flatChunkItems.value.length,
-  messages: flatMessageItems.value.length,
+  messages: workbenchOnly ? 0 : flatMessageItems.value.length,
   kbs: kbMatches.value.length,
-  agents: agentMatches.value.length,
-  sessions: sessionMatches.value.length,
+  agents: workbenchOnly ? 0 : agentMatches.value.length,
+  sessions: workbenchOnly ? 0 : sessionMatches.value.length,
 }))
 
 const flatIndexFor = (group: string, localIndex: number): number => {
@@ -359,12 +402,20 @@ const flatItems = computed<FlatItem[]>(() => {
       list.forEach((cmd) => {
         out.push({ key: `cmd:${cmd.id}`, group: g, run: () => cmd.run() })
       })
+    } else if (g === 'metadata') {
+      flatMetadataItems.value.forEach((item) => {
+        out.push({
+          key: `meta:${item.id}`,
+          group: g,
+          run: () => openMetadataHit(item),
+        })
+      })
     } else if (g === 'chunks') {
       flatChunkItems.value.forEach((item) => {
         out.push({
           key: `chunk:${item.chunk.id}`,
           group: g,
-          run: (ev) => (ev?.cmd ? cmdEnterChunk(item) : openChunk(item)),
+          run: (ev) => (ev?.cmd && !workbenchOnly ? cmdEnterChunk(item) : openChunk(item)),
         })
       })
     } else if (g === 'messages') {
@@ -419,6 +470,25 @@ const isGroupVisible = (name: string): boolean => groupOrder.value.includes(name
 const primaryActionForSelected = (ev?: { cmd: boolean }) => {
   const item = flatItems.value[selectedIndex.value]
   item?.run(ev)
+}
+
+const openMetadataHit = (item: CmdkMetadataHit) => {
+  commandPaletteStore.pushRecent(query.value)
+  commandPaletteStore.closePalette()
+  if (!item.kbId || !item.id) return
+  const currentKbId = typeof route.params.kbId === 'string' ? route.params.kbId : ''
+  if (currentKbId === item.kbId) {
+    window.dispatchEvent(
+      new CustomEvent('weknora:open-knowledge', {
+        detail: { kbId: item.kbId, knowledgeId: item.id },
+      }),
+    )
+    return
+  }
+  router.push({
+    path: `/platform/knowledge-bases/${item.kbId}`,
+    query: { knowledge_id: item.id },
+  })
 }
 
 const openChunk = (item: FlatChunkItem) => {
@@ -888,6 +958,35 @@ onUnmounted(() => {
 .cmdk-chunk-title {
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+.cmdk-meta-sub {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.cmdk-meta-path {
+  color: var(--td-text-color-secondary);
+}
+
+.cmdk-meta-tag {
+  display: inline-block;
+  padding: 0 5px;
+  font-size: var(--app-text-2xs);
+  border-radius: 3px;
+  background: var(--td-bg-color-secondarycontainer);
+  color: var(--td-text-color-secondary);
+}
+
+.cmdk__streaming-body {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 14px;
+  font-size: var(--app-text-xs);
+  color: var(--td-text-color-placeholder);
 }
 
 .cmdk-msg-role {

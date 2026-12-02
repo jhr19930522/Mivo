@@ -588,14 +588,23 @@ export default {
     htmlSource: 'ソースを表示',
     audioLoading: '音声を読み込み中…',
     audioNotSupported: 'お使いのブラウザは音声再生に対応していません',
-    videoNotSupported: 'お使いのブラウザは動画再生に対応していません'
+    videoNotSupported: 'お使いのブラウザは動画再生に対応していません',
+    officePdfPending: 'PDF プレビューを生成中…',
+    officePdfPendingHint: 'オンライン閲覧用にドキュメントを変換しています。元のファイルを今すぐダウンロードすることもできます。',
+    officePdfFailed: 'オンライン PDF プレビューを利用できません',
+    officePdfFailedHint: 'このドキュメントの PDF 変換に失敗しました。元のファイルをダウンロードして開くことができます。',
+    downloadOriginal: '元のファイルをダウンロード',
+    refreshPreview: 'プレビューを更新'
   },
   commandPalette: {
     placeholder: 'ナレッジベース、ファイル、会話を検索…',
+    workbenchPlaceholder: 'ドキュメント名、ピンイン、フォルダ、タグ、本文を検索…',
+    streamingBody: 'ドキュメント本文を検索中…',
     clearRecent: 'クリア',
     retrieval: '検索設定',
     untitledSession: '無題の会話',
     errors: {
+      metadata: 'ドキュメントのメタデータ検索に失敗しました。再試行してください。',
       knowledge: 'ナレッジベースの検索に失敗しました。再試行してください。',
       messages: '会話内容の検索に失敗しました。再試行してください。'
     },
@@ -604,6 +613,7 @@ export default {
       remove: '範囲を解除（Backspace）'
     },
     group: {
+      metadata: 'ドキュメント（高速一致）',
       chunks: 'ファイル',
       messages: 'メッセージ',
       kbs: 'ナレッジベース',
