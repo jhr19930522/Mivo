@@ -37,6 +37,8 @@ CREATE TABLE IF NOT EXISTS knowledges (
     embedding_model_id VARCHAR(64),
     file_name VARCHAR(255),
     folder_path VARCHAR(1024) NOT NULL DEFAULT '',
+    pinyin TEXT NOT NULL DEFAULT '',
+    pinyin_initials VARCHAR(255) NOT NULL DEFAULT '',
     file_type VARCHAR(50),
     file_size BIGINT,
     file_path TEXT,

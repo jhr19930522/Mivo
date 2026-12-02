@@ -35,6 +35,8 @@ CREATE TABLE IF NOT EXISTS knowledges (
     pending_subtasks_count INTEGER NOT NULL DEFAULT 0,
     error_message   TEXT,
     title           TEXT,
+    pinyin          TEXT NOT NULL DEFAULT '',
+    pinyin_initials VARCHAR(255) NOT NULL DEFAULT '',
     file_type       TEXT,
     preview_pdf_path TEXT NOT NULL DEFAULT '',
     preview_status  VARCHAR(32) NOT NULL DEFAULT '',

@@ -21,6 +21,8 @@ CREATE TABLE IF NOT EXISTS knowledges (
     id              VARCHAR(64) PRIMARY KEY,
     parse_status    VARCHAR(32) NOT NULL DEFAULT 'pending',
     summary_status  VARCHAR(32) NOT NULL DEFAULT 'none',
+    pinyin          TEXT NOT NULL DEFAULT '',
+    pinyin_initials VARCHAR(255) NOT NULL DEFAULT '',
     preview_pdf_path TEXT NOT NULL DEFAULT '',
     preview_status  VARCHAR(32) NOT NULL DEFAULT '',
     pending_subtasks_count INTEGER NOT NULL DEFAULT 0,

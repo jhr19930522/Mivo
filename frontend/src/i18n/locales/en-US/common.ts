@@ -598,10 +598,13 @@ export default {
   },
   commandPalette: {
     placeholder: 'Search knowledge bases, files, conversations…',
+    workbenchPlaceholder: 'Search documents by name, pinyin, folder, tag, or content…',
+    streamingBody: 'Searching document content…',
     clearRecent: 'Clear',
     retrieval: 'Retrieval settings',
     untitledSession: 'Untitled conversation',
     errors: {
+      metadata: 'Could not search document metadata. Please try again.',
       knowledge: 'Could not search knowledge bases. Please try again.',
       messages: 'Could not search conversation content. Please try again.'
     },
@@ -610,6 +613,7 @@ export default {
       remove: 'Remove scope (Backspace)'
     },
     group: {
+      metadata: 'Documents (Fast match)',
       chunks: 'Files',
       messages: 'Messages',
       kbs: 'Knowledge bases',

@@ -966,6 +966,49 @@ export function searchKnowledge(
   return get(`/api/v1/knowledge/search?${query.toString()}`);
 }
 
+export interface FastMetadataSearchTag {
+  id: string;
+  name: string;
+  color?: string;
+}
+
+export interface FastMetadataSearchHit {
+  id: string;
+  knowledge_base_id: string;
+  knowledge_base_name?: string;
+  space_type?: 'public_plaza' | 'department_project' | 'personal_vault' | string;
+  title: string;
+  file_name: string;
+  file_type: string;
+  folder_path?: string;
+  parse_status?: string;
+  pinyin?: string;
+  pinyin_initials?: string;
+  tags?: FastMetadataSearchTag[];
+  updated_at?: string;
+  created_at?: string;
+}
+
+export function fastMetadataSearch(params: {
+  q: string;
+  knowledge_base_ids?: string[];
+  file_types?: string[];
+  limit?: number;
+}) {
+  const query = new URLSearchParams();
+  query.set('q', params.q);
+  if (params.knowledge_base_ids && params.knowledge_base_ids.length > 0) {
+    query.set('knowledge_base_ids', params.knowledge_base_ids.join(','));
+  }
+  if (params.file_types && params.file_types.length > 0) {
+    query.set('file_types', params.file_types.join(','));
+  }
+  if (params.limit && params.limit > 0) {
+    query.set('limit', String(params.limit));
+  }
+  return get(`/api/v1/knowledge/fast-search?${query.toString()}`);
+}
+
 export function knowledgeSemanticSearch(data: {
   query: string;
   knowledge_base_ids?: string[];

@@ -12,6 +12,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/Tencent/WeKnora/internal/application/access"
 	"github.com/Tencent/WeKnora/internal/application/repository"
 	"github.com/Tencent/WeKnora/internal/application/service/previewpdf"
 	"github.com/Tencent/WeKnora/internal/application/service/retriever"
@@ -75,8 +76,9 @@ type knowledgeService struct {
 	taskInspector   interfaces.TaskInspector
 	graphEngine     interfaces.RetrieveGraphRepository
 	redisClient     *redis.Client
-	kbShareService  interfaces.KBShareService
-	imageResolver   *docparser.ImageResolver
+	kbShareService     interfaces.KBShareService
+	spaceMemberService interfaces.SpaceMemberService
+	imageResolver      *docparser.ImageResolver
 	taskPendingRepo interfaces.TaskPendingOpsRepository
 
 	// In-memory fallbacks for Lite mode (no Redis)
@@ -132,35 +134,37 @@ func NewKnowledgeService(
 	taskPendingRepo interfaces.TaskPendingOpsRepository,
 	spanTracker SpanTracker,
 	audit interfaces.AuditLogService,
+	spaceMemberService interfaces.SpaceMemberService,
 ) (interfaces.KnowledgeService, error) {
 	return &knowledgeService{
-		config:          config,
-		repo:            repo,
-		kbService:       kbService,
-		tenantRepo:      tenantRepo,
-		tenantService:   tenantService,
-		documentReader:  documentReader,
-		chunkService:    chunkService,
-		chunkRepo:       chunkRepo,
-		tagRepo:         tagRepo,
-		tagService:      tagService,
-		fileSvc:         fileSvc,
-		storageResolver: storageResolver,
-		resourceCatalog: resourceCatalog,
-		modelService:    modelService,
-		task:            task,
-		taskInspector:   taskInspector,
-		graphEngine:     graphEngine,
-		retrieveEngine:  retrieveEngine,
-		ownership:       ownership,
-		redisClient:     redisClient,
-		kbShareService:  kbShareService,
-		imageResolver:   imageResolver,
-		wikiRepo:        wikiRepo,
-		wikiService:     wikiService,
-		taskPendingRepo: taskPendingRepo,
-		spanTracker:     spanTracker,
-		audit:           audit,
+		config:             config,
+		repo:               repo,
+		kbService:          kbService,
+		tenantRepo:         tenantRepo,
+		tenantService:      tenantService,
+		documentReader:     documentReader,
+		chunkService:       chunkService,
+		chunkRepo:          chunkRepo,
+		tagRepo:            tagRepo,
+		tagService:         tagService,
+		fileSvc:            fileSvc,
+		storageResolver:    storageResolver,
+		resourceCatalog:    resourceCatalog,
+		modelService:       modelService,
+		task:               task,
+		taskInspector:      taskInspector,
+		graphEngine:        graphEngine,
+		retrieveEngine:     retrieveEngine,
+		ownership:          ownership,
+		redisClient:        redisClient,
+		kbShareService:     kbShareService,
+		spaceMemberService: spaceMemberService,
+		imageResolver:      imageResolver,
+		wikiRepo:           wikiRepo,
+		wikiService:        wikiService,
+		taskPendingRepo:    taskPendingRepo,
+		spanTracker:        spanTracker,
+		audit:              audit,
 	}, nil
 }
 
@@ -915,6 +919,9 @@ func (s *knowledgeService) UpdateKnowledge(ctx context.Context, knowledge *types
 		record.CustomMetadata = knowledge.CustomMetadata
 	}
 
+	// Refresh pre-computed Chinese pinyin metadata before persisting rename/metadata changes.
+	record.RefreshPinyin()
+
 	// Update knowledge record in the repository
 	if err := s.repo.UpdateKnowledge(ctx, record); err != nil {
 		logger.Errorf(ctx, "Failed to update knowledge: %v", err)
@@ -956,8 +963,29 @@ func (s *knowledgeService) GetKnowledgeBatchWithSharedAccess(ctx context.Context
 	}
 	ownList := make([]*types.Knowledge, 0, len(rows))
 	foundSet := make(map[string]bool)
+	kbCache := make(map[string]*types.KnowledgeBase)
+	resolveKB := func(kbID string) *types.KnowledgeBase {
+		if kb, ok := kbCache[kbID]; ok {
+			return kb
+		}
+		if s.kbService == nil || kbID == "" {
+			kbCache[kbID] = nil
+			return nil
+		}
+		kb, _ := s.kbService.GetKnowledgeBaseByIDOnly(ctx, kbID)
+		kbCache[kbID] = kb
+		return kb
+	}
 	appendAllowed := func(k *types.Knowledge) {
 		if k == nil || foundSet[k.ID] {
+			return
+		}
+		if kb := resolveKB(k.KnowledgeBaseID); kb != nil &&
+			(kb.SpaceType == types.SpaceTypePersonalVault || s.spaceMemberService != nil) {
+			if access.AuthorizeSpaceKBAccess(ctx, s.kbShareService, s.spaceMemberService, []*types.KnowledgeBase{kb}) == nil {
+				ownList = append(ownList, k)
+				foundSet[k.ID] = true
+			}
 			return
 		}
 		allowed, err := permissions.Check(k.KnowledgeBaseID, k.TenantID, types.OrgRoleViewer)
@@ -1248,4 +1276,19 @@ func (s *knowledgeService) SearchKnowledgeForScopes(ctx context.Context, scopes 
 		return nil, false, 0, nil
 	}
 	return s.repo.SearchKnowledgeInScopes(ctx, scopes, keyword, offset, limit, fileTypes)
+}
+
+// FastMetadataSearch executes Mivo's sub-20ms PostgreSQL metadata search
+// pre-filtered strictly to authorized Space scopes (ADR-0003).
+func (s *knowledgeService) FastMetadataSearch(
+	ctx context.Context,
+	scopes []types.KnowledgeSearchScope,
+	keyword string,
+	limit int,
+	fileTypes []string,
+) ([]*types.Knowledge, bool, error) {
+	if len(scopes) == 0 || strings.TrimSpace(keyword) == "" {
+		return nil, false, nil
+	}
+	return s.repo.FastMetadataSearch(ctx, scopes, keyword, limit, fileTypes)
 }

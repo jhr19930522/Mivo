@@ -72,10 +72,13 @@ export default {
   },
   commandPalette: {
     placeholder: '搜尋知識庫、檔案、對話…',
+    workbenchPlaceholder: '搜尋文件名稱、拼音首字母、資料夾、標籤或內文…',
+    streamingBody: '正在深度檢索文件內文…',
     clearRecent: '清除',
     retrieval: '檢索參數',
     untitledSession: '未命名對話',
     errors: {
+      metadata: '文件詮釋資料快速搜尋失敗，請重試。',
       knowledge: '知識庫搜尋失敗，請重試。',
       messages: '對話內容搜尋失敗，請重試。'
     },
@@ -105,6 +108,7 @@ export default {
       keyword: '關鍵字'
     },
     group: {
+      metadata: '文件（極速比對）',
       chunks: '知識庫檔案',
       messages: '對話訊息',
       kbs: '知識庫',

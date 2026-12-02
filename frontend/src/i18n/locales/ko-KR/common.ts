@@ -72,10 +72,13 @@ export default {
   },
   commandPalette: {
     placeholder: '지식베이스, 파일, 대화 검색…',
+    workbenchPlaceholder: '문서 이름, 병음, 폴더, 태그 또는 본문 검색…',
+    streamingBody: '문서 본문을 심층 검색하는 중…',
     clearRecent: '지우기',
     retrieval: '검색 설정',
     untitledSession: '제목 없는 대화',
     errors: {
+      metadata: '문서 메타데이터 빠른 검색에 실패했습니다. 다시 시도해 주세요.',
       knowledge: '지식 베이스를 검색하지 못했습니다. 다시 시도해 주세요.',
       messages: '대화 내용을 검색하지 못했습니다. 다시 시도해 주세요.'
     },
@@ -105,6 +108,7 @@ export default {
       keyword: '키워드'
     },
     group: {
+      metadata: '문서 (빠른 일치)',
       chunks: '지식베이스 파일',
       messages: '대화 메시지',
       kbs: '지식베이스',
