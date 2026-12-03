@@ -15,3 +15,13 @@ Default five canonical roles (`needs-triage`, `needs-info`, `ready-for-agent`, `
 ### Domain docs
 
 Single-context layout: root `GLOSSARY.md` and `docs/adr/`. See `docs/agents/domain.md`.
+
+## Environment & navigation
+
+### Dev environment (Windows)
+
+Running tests, Windows CGO/sandbox checks, Docker builds, PowerShell commands, or PostgreSQL/Redis ops: read `docs/agents/dev-environment.md`.
+
+### Codebase map
+
+Locating Mivo Space RBAC, Member API Keys/MCP, model providers, document indexing/status, or workbench UI modules: read `docs/agents/codebase-map.md`.
