@@ -1394,6 +1394,7 @@ export default {
           list: 'List knowledge',
           list_folders: 'List knowledge folders',
           rename_folder: 'Rename or move folder',
+          delete_folder: 'Delete folder',
           create_manual: 'Create knowledge manually',
           create_from_url: 'Create knowledge from URL',
           batch_delete: 'Delete knowledge in batch',

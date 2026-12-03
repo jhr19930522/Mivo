@@ -1392,6 +1392,7 @@ export default {
           list: '지식 목록 조회',
           list_folders: '지식 폴더 목록 조회',
           rename_folder: '폴더 이름 변경 또는 이동',
+          delete_folder: '폴더 삭제',
           create_manual: '지식 수동 생성',
           create_from_url: 'URL에서 지식 생성',
           batch_delete: '지식 일괄 삭제',

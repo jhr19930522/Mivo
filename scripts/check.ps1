@@ -25,8 +25,13 @@
     When running 'gofmt', check all Go files under internal/, cmd/, and docs/ instead of only changed files.
 
 .PARAMETER SandboxSafe
-    When running 'frontend' tests inside a restricted sandbox where binding 127.0.0.1 hits EACCES,
-    exclude frontend/mcpProxy.test.ts while running every other test file in frontend/.
+    For running inside a restricted Windows sandbox (blocked 127.0.0.1 loopback, offline DNS, no WSL/POSIX sh):
+      - 'frontend': excludes only the 3 Windows-sandbox-blocked test files (mcpProxy.test.ts,
+        src/views/chat/components/SandboxTerminal.test.mjs, src/views/integrations/cliIntegration.test.ts).
+      - 'go': runs full go vet and go build ./internal/application/service, runs go test -count=1 on all
+        sandbox-safe packages, and filters out known sandbox-blocked loopback/DNS transport suites (avoiding
+        the >5m embedding retry stall) and 2 upstream Windows TempDir quirks in middleware/handler/router/utils.
+    Default (omitted) runs full, strict Go and frontend test suites without exclusions.
 
 .EXAMPLE
     .\scripts\check.ps1
@@ -68,6 +73,82 @@ $script:WindowsGoPackages = @(
     './internal/sourceloc/...'
     './internal/types/...'
     './internal/utils/...'
+)
+
+# Packages under $script:WindowsGoPackages whose tests pass 100% inside the restricted Windows sandbox
+# (no loopback 127.0.0.1 binds, no offline DNS lookups, no Windows TempDir quirks).
+$script:SandboxSafeGoFullPackages = @(
+    './internal/application/access/...'
+    './internal/application/repository'
+    './internal/application/repository/retriever/postgres'
+    './internal/mcpserver/...'
+    './internal/models/catalog'
+    './internal/models/imageprep'
+    './internal/models/internal/configcopy'
+    './internal/models/providers'
+    './internal/models/runtime'
+    './internal/models/utils'
+    './internal/sourceloc/...'
+    './internal/types/...'
+    './internal/utils/pinyin'
+    './internal/utils/textencoding'
+)
+
+# Packages run with surgical -skip filters under -SandboxSafe to exclude only verified
+# 127.0.0.1 loopback / miniredis / offline-DNS tests and 2 upstream Windows TempDir quirks.
+# Note: upstream HTTP/miniredis transport packages under ./internal/models/{api/...,asr,chat,embedding,
+# limiter,parity,rerank,utils/ollama,vlm} (incl. >5m embedding retry stalls) are omitted in -SandboxSafe.
+$script:SandboxSafeGoFilteredPackages = @(
+    [pscustomobject]@{
+        Package = './internal/middleware'
+        Skip    = @(
+            'TestMultipartFormCleanupRemovesDiskTemporaryFiles'
+        )
+    }
+    [pscustomobject]@{
+        Package = './internal/utils'
+        Skip    = @(
+            'TestSSRFSafeClientStripsAuthTokenOnCrossHostRedirect'
+        )
+    }
+    [pscustomobject]@{
+        Package = './internal/handler'
+        Skip    = @(
+            'TestDataSourceScheduleAPIRejectsInvalidCron'
+            'TestCheckASRModelReportsForbiddenAsUnavailable'
+            'TestCheckASRModelSucceedsWithTranscript'
+            'TestCheckChatModelConnectionTreats400AsReachable'
+            'TestCheckChatModelConnectionReportsAuthFailure'
+            'TestCheckChatModelConnectionReportsGeminiInvalidKey'
+            'TestMCPOAuthCallbackRecyclesOnlyTheAuthorizingUsersConnection'
+            'TestMCPOAuthCallbackRecyclesConnectionsOfAReplacedRegistration'
+            'TestMCPOAuthRevokeRecyclesOnlyTheRevokingUsersConnection'
+            'TestMCPOAuthAssertionGrantStoresTheTokenAndRecyclesTheUsersConnection'
+            'TestMCPOAuthAssertionGrantReportsARejectedAssertion'
+            'TestMCPOAuthCallbackWithAPreRegisteredClientRecyclesOnlyTheAuthorizingUsersConnection'
+            'TestPutTenantParserConfigAdminPreservesRedactedSecrets'
+        )
+    }
+    [pscustomobject]@{
+        Package = './internal/router'
+        Skip    = @(
+            'TestAssistantMCPDirectoryEndToEnd'
+            'TestSpaceAutoTagBackfillEndToEndTruncationUnionMergeAndSearch'
+            'TestCancelTasksForKnowledgeBaseRescansMutatedPages'
+            'TestCancelTasksForKnowledgeBaseRemovesCancelledActiveRetry'
+            'TestQueuedKnowledgeIDsCollectsAcrossPagesAndStates'
+            'TestQueueStatsDoesNotWarnForQueuesThatDoNotExist'
+            'TestRuntimeTaskCursorUsesStateTimeOrderAndSurvivingAnchors'
+            'TestListRuntimeTasksPaginatesNewestPendingTasksWithoutOverlap'
+        )
+    }
+)
+
+# Relative paths (forward slashes, under frontend/) excluded only when -SandboxSafe is active.
+$script:SandboxSafeFrontendExcludedTests = @(
+    'mcpProxy.test.ts'
+    'src/views/chat/components/SandboxTerminal.test.mjs'
+    'src/views/integrations/cliIntegration.test.ts'
 )
 
 function Add-CheckResult {
@@ -402,14 +483,45 @@ function Invoke-GoScope {
         Add-CheckResult -ScopeName 'go' -StepName 'go-vet' -Status 'PASS' -DurationSeconds $swVet.Elapsed.TotalSeconds -Detail ("{0} package targets vetted" -f $script:WindowsGoPackages.Count)
     }
 
-    # 2. go test -count=1 on Windows-compatible packages
+    # 2. go test -count=1 on Windows-compatible packages (or sandbox-safe subset when -SandboxSafe is active)
     $swTest = [System.Diagnostics.Stopwatch]::StartNew()
-    $testRes = Invoke-Native -Executable 'go' -Arguments (@('test', '-count=1') + $script:WindowsGoPackages)
-    $swTest.Stop()
-    if ($testRes.ExitCode -ne 0) {
-        Add-CheckResult -ScopeName 'go' -StepName 'go-test' -Status 'FAIL' -DurationSeconds $swTest.Elapsed.TotalSeconds -Detail ("go test failed (exit {0})" -f $testRes.ExitCode)
+    if ($SandboxSafe) {
+        $totalSkippedNames = 0
+        foreach ($entry in $script:SandboxSafeGoFilteredPackages) {
+            $totalSkippedNames += @($entry.Skip).Count
+        }
+        Write-Host '[note] -SandboxSafe active for go test: omitting loopback-only upstream model transport suites (./internal/models/{api/...,asr,chat,embedding,limiter,parity,rerank,utils/ollama,vlm}) and skipping known loopback/DNS/Windows-TempDir tests in middleware/utils/handler/router.' -ForegroundColor Yellow
+
+        $failedParts = New-Object 'System.Collections.Generic.List[string]'
+
+        $fullRes = Invoke-Native -Executable 'go' -Arguments (@('test', '-count=1') + $script:SandboxSafeGoFullPackages)
+        if ($fullRes.ExitCode -ne 0) {
+            $failedParts.Add(("full-packages(exit {0})" -f $fullRes.ExitCode))
+        }
+
+        foreach ($entry in $script:SandboxSafeGoFilteredPackages) {
+            $skipRegex = '^({0})$' -f ($entry.Skip -join '|')
+            $partRes = Invoke-Native -Executable 'go' -Arguments @('test', '-count=1', '-skip', $skipRegex, $entry.Package)
+            if ($partRes.ExitCode -ne 0) {
+                $failedParts.Add(("{0}(exit {1})" -f $entry.Package, $partRes.ExitCode))
+            }
+        }
+
+        $swTest.Stop()
+        if ($failedParts.Count -gt 0) {
+            Add-CheckResult -ScopeName 'go' -StepName 'go-test' -Status 'FAIL' -DurationSeconds $swTest.Elapsed.TotalSeconds -Detail ("go test (-SandboxSafe) failed: {0}" -f ($failedParts -join ', '))
+        } else {
+            Add-CheckResult -ScopeName 'go' -StepName 'go-test' -Status 'PASS' -DurationSeconds $swTest.Elapsed.TotalSeconds -Detail ("{0} full + {1} filtered package targets passed (-SandboxSafe, {2} known test(s) skipped)" -f $script:SandboxSafeGoFullPackages.Count, $script:SandboxSafeGoFilteredPackages.Count, $totalSkippedNames)
+        }
     } else {
-        Add-CheckResult -ScopeName 'go' -StepName 'go-test' -Status 'PASS' -DurationSeconds $swTest.Elapsed.TotalSeconds -Detail ("{0} Windows-compatible package targets passed" -f $script:WindowsGoPackages.Count)
+        $testRes = Invoke-Native -Executable 'go' -Arguments (@('test', '-count=1') + $script:WindowsGoPackages)
+        $swTest.Stop()
+        if ($testRes.ExitCode -ne 0) {
+            Write-Host '[hint] Inside a restricted Windows sandbox where 127.0.0.1/DNS is blocked, re-run with -SandboxSafe.' -ForegroundColor Yellow
+            Add-CheckResult -ScopeName 'go' -StepName 'go-test' -Status 'FAIL' -DurationSeconds $swTest.Elapsed.TotalSeconds -Detail ("go test failed (exit {0})" -f $testRes.ExitCode)
+        } else {
+            Add-CheckResult -ScopeName 'go' -StepName 'go-test' -Status 'PASS' -DurationSeconds $swTest.Elapsed.TotalSeconds -Detail ("{0} Windows-compatible package targets passed" -f $script:WindowsGoPackages.Count)
+        }
     }
 
     # 3. go build ./internal/application/service
@@ -533,33 +645,80 @@ function Invoke-LintScope {
     }
 }
 
+function Add-SandboxSafeFrontendTargetsForDir {
+    param(
+        [Parameter(Mandatory = $true)][string]$DirPath,
+        [Parameter(Mandatory = $true)][AllowEmptyString()][string]$RelDir,
+        [Parameter(Mandatory = $true)][AllowEmptyCollection()][System.Collections.Generic.HashSet[string]]$ExcludedRelPaths,
+        [Parameter(Mandatory = $true)][AllowEmptyCollection()][string[]]$ExcludedDirs,
+        [Parameter(Mandatory = $true)][string]$TestRegex,
+        [Parameter(Mandatory = $true)][AllowEmptyCollection()][System.Collections.Generic.List[string]]$Targets
+    )
+
+    $containsExcluded = ($RelDir -eq '')
+    if (-not $containsExcluded) {
+        $prefix = "{0}/" -f $RelDir
+        foreach ($excludedPath in $ExcludedRelPaths) {
+            if ($excludedPath.StartsWith($prefix, [System.StringComparison]::OrdinalIgnoreCase)) {
+                $containsExcluded = $true
+                break
+            }
+        }
+    }
+
+    if (-not $containsExcluded) {
+        $hasTest = @(Get-ChildItem -LiteralPath $DirPath -Recurse -File -ErrorAction SilentlyContinue |
+            Where-Object { $_.Name -match $TestRegex } |
+            Select-Object -First 1)
+        if ($hasTest.Count -gt 0) {
+            $Targets.Add(("{0}/**/*.test.{{ts,tsx,js,mjs,cjs}}" -f $RelDir))
+        }
+        return
+    }
+
+    $directFiles = @(Get-ChildItem -LiteralPath $DirPath -File -ErrorAction SilentlyContinue |
+        Where-Object { $_.Name -match $TestRegex } |
+        Sort-Object -Property Name)
+    foreach ($file in $directFiles) {
+        $relFile = if ($RelDir) { "{0}/{1}" -f $RelDir, $file.Name } else { $file.Name }
+        if (-not $ExcludedRelPaths.Contains($relFile)) {
+            $Targets.Add($relFile)
+        }
+    }
+
+    $childDirs = @(Get-ChildItem -LiteralPath $DirPath -Directory -ErrorAction SilentlyContinue |
+        Where-Object { $ExcludedDirs -notcontains $_.Name } |
+        Sort-Object -Property Name)
+    foreach ($child in $childDirs) {
+        $childRel = if ($RelDir) { "{0}/{1}" -f $RelDir, $child.Name } else { $child.Name }
+        Add-SandboxSafeFrontendTargetsForDir `
+            -DirPath $child.FullName `
+            -RelDir $childRel `
+            -ExcludedRelPaths $ExcludedRelPaths `
+            -ExcludedDirs $ExcludedDirs `
+            -TestRegex $TestRegex `
+            -Targets $Targets
+    }
+}
+
 function Get-SandboxSafeFrontendTestTargets {
     param([Parameter(Mandatory = $true)][string]$FrontendDir)
 
     $targets = New-Object 'System.Collections.Generic.List[string]'
     $excludedDirs = @('node_modules', 'dist', '.git', '.vite', 'coverage')
     $testRegex = '\.test\.(m?js|cjs|tsx?)$'
-
-    $topDirs = @(Get-ChildItem -LiteralPath $FrontendDir -Directory -ErrorAction SilentlyContinue |
-        Where-Object { $excludedDirs -notcontains $_.Name } |
-        Sort-Object -Property Name)
-
-    foreach ($dir in $topDirs) {
-        $hasTest = @(Get-ChildItem -LiteralPath $dir.FullName -Recurse -File -ErrorAction SilentlyContinue |
-            Where-Object { $_.Name -match $testRegex } |
-            Select-Object -First 1)
-        if ($hasTest.Count -gt 0) {
-            $targets.Add(("{0}/**/*.test.{{ts,tsx,js,mjs,cjs}}" -f $dir.Name))
-        }
+    $excludedSet = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::OrdinalIgnoreCase)
+    foreach ($rel in $script:SandboxSafeFrontendExcludedTests) {
+        [void]$excludedSet.Add($rel.Replace('\', '/'))
     }
 
-    $rootTests = @(Get-ChildItem -LiteralPath $FrontendDir -File -ErrorAction SilentlyContinue |
-        Where-Object { $_.Name -match $testRegex -and $_.Name -ine 'mcpProxy.test.ts' } |
-        Sort-Object -Property Name)
-
-    foreach ($file in $rootTests) {
-        $targets.Add($file.Name)
-    }
+    Add-SandboxSafeFrontendTargetsForDir `
+        -DirPath $FrontendDir `
+        -RelDir '' `
+        -ExcludedRelPaths $excludedSet `
+        -ExcludedDirs $excludedDirs `
+        -TestRegex $testRegex `
+        -Targets $targets
 
     return @($targets)
 }
@@ -608,7 +767,7 @@ function Invoke-FrontendScope {
             Add-CheckResult -ScopeName 'frontend' -StepName 'type-check' -Status 'PASS' -DurationSeconds $sw.Elapsed.TotalSeconds -Detail 'vue-tsc --build passed'
         }
 
-        # 3. tests (full npm test by default; -SandboxSafe excludes loopback mcpProxy.test.ts)
+        # 3. tests (full npm test by default; -SandboxSafe excludes the 3 Windows-sandbox-blocked test files)
         $sw = [System.Diagnostics.Stopwatch]::StartNew()
         if ($SandboxSafe) {
             $targets = @(Get-SandboxSafeFrontendTestTargets -FrontendDir $frontendDir)
@@ -616,20 +775,20 @@ function Invoke-FrontendScope {
                 $sw.Stop()
                 Add-CheckResult -ScopeName 'frontend' -StepName 'test' -Status 'FAIL' -DurationSeconds $sw.Elapsed.TotalSeconds -Detail 'No frontend test targets discovered in -SandboxSafe mode'
             } else {
-                Write-Host '[note] -SandboxSafe active: excluding mcpProxy.test.ts (loopback 127.0.0.1 listen hits EACCES inside Windows sandbox).' -ForegroundColor Yellow
+                Write-Host ("[note] -SandboxSafe active: excluding {0} Windows-sandbox-blocked test file(s): {1}" -f $script:SandboxSafeFrontendExcludedTests.Count, ($script:SandboxSafeFrontendExcludedTests -join ', ')) -ForegroundColor Yellow
                 $r3 = Invoke-Native -Executable 'npm' -Arguments (@('test', '--') + $targets)
                 $sw.Stop()
                 if ($r3.ExitCode -ne 0) {
                     Add-CheckResult -ScopeName 'frontend' -StepName 'test' -Status 'FAIL' -DurationSeconds $sw.Elapsed.TotalSeconds -Detail ("frontend tests failed in -SandboxSafe mode (exit {0})" -f $r3.ExitCode)
                 } else {
-                    Add-CheckResult -ScopeName 'frontend' -StepName 'test' -Status 'PASS' -DurationSeconds $sw.Elapsed.TotalSeconds -Detail 'all non-loopback frontend tests passed (-SandboxSafe)'
+                    Add-CheckResult -ScopeName 'frontend' -StepName 'test' -Status 'PASS' -DurationSeconds $sw.Elapsed.TotalSeconds -Detail ("all sandbox-safe frontend tests passed (-SandboxSafe, {0} excluded)" -f $script:SandboxSafeFrontendExcludedTests.Count)
                 }
             }
         } else {
             $r3 = Invoke-Native -Executable 'npm' -Arguments @('test')
             $sw.Stop()
             if ($r3.ExitCode -ne 0) {
-                Write-Host '[hint] If only mcpProxy.test.ts failed with EACCES 127.0.0.1 inside a sandbox, re-run with -SandboxSafe.' -ForegroundColor Yellow
+                Write-Host '[hint] Inside a restricted Windows sandbox (blocked 127.0.0.1 / WSL bash / POSIX sh), re-run with -SandboxSafe.' -ForegroundColor Yellow
                 Add-CheckResult -ScopeName 'frontend' -StepName 'test' -Status 'FAIL' -DurationSeconds $sw.Elapsed.TotalSeconds -Detail ("npm test failed (exit {0})" -f $r3.ExitCode)
             } else {
                 Add-CheckResult -ScopeName 'frontend' -StepName 'test' -Status 'PASS' -DurationSeconds $sw.Elapsed.TotalSeconds -Detail 'npm test passed'
