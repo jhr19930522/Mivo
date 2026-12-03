@@ -207,6 +207,13 @@ func (s *knowledgeBaseService) authorizeKBAccess(
 	return access.AuthorizeSpaceKBAccess(ctx, s.kbShareService, s.spaceMemberService, kbs)
 }
 
+func (s *knowledgeBaseService) authorizeKBAccessWithContext(
+	ctx context.Context,
+	kbs []*types.KnowledgeBase,
+) (context.Context, error) {
+	return access.AuthorizeSpaceKBAccessWithContext(ctx, s.kbShareService, s.spaceMemberService, kbs)
+}
+
 // validateSameEmbeddingModel rejects multi-KB searches that span more than
 // one resolved embedding-model identity key. Single-KB calls no-op.
 //

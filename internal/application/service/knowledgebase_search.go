@@ -191,15 +191,15 @@ func (s *knowledgeBaseService) HybridSearch(ctx context.Context,
 	// copy, so this stays local to the call.
 	params.MatchCount = normalizedMatchCount(params.MatchCount)
 
-	chunks, err := s.hybridSearchCandidates(ctx, id, params)
+	chunks, grantedCtx, err := s.hybridSearchCandidatesWithContext(ctx, id, params)
 	if err != nil || len(chunks) == 0 {
 		return nil, err
 	}
 
-	recordImageRecallDecision(ctx, "fusion.candidate_selection", "",
+	recordImageRecallDecision(grantedCtx, "fusion.candidate_selection", "",
 		summarizeImageCandidateCut(chunks, params.MatchCount))
 
-	return s.processSearchResults(ctx, chunks, params.MatchCount, params.SkipContextEnrichment)
+	return s.processSearchResults(grantedCtx, chunks, params.MatchCount, params.SkipContextEnrichment)
 }
 
 // hybridSearchCandidates runs retrieval, fusion and FAQ post-processing for
@@ -209,6 +209,14 @@ func (s *knowledgeBaseService) hybridSearchCandidates(ctx context.Context,
 	id string,
 	params types.SearchParams,
 ) ([]*types.IndexWithScore, error) {
+	chunks, _, err := s.hybridSearchCandidatesWithContext(ctx, id, params)
+	return chunks, err
+}
+
+func (s *knowledgeBaseService) hybridSearchCandidatesWithContext(ctx context.Context,
+	id string,
+	params types.SearchParams,
+) ([]*types.IndexWithScore, context.Context, error) {
 	// Determine the set of KB IDs to search.
 	searchKBIDs := params.KnowledgeBaseIDs
 	if len(searchKBIDs) == 0 {
@@ -234,10 +242,10 @@ func (s *knowledgeBaseService) hybridSearchCandidates(ctx context.Context,
 		logger.ErrorWithFields(ctx, err, map[string]interface{}{
 			"knowledge_base_ids": searchKBIDs,
 		})
-		return nil, err
+		return nil, ctx, err
 	}
 	if len(kbs) == 0 {
-		return nil, apperrors.NewNotFoundError("knowledge base not found")
+		return nil, ctx, apperrors.NewNotFoundError("knowledge base not found")
 	}
 
 	// Authorize every KB for the original caller, using exact upstream
@@ -246,8 +254,9 @@ func (s *knowledgeBaseService) hybridSearchCandidates(ctx context.Context,
 	// caller could pass arbitrary KB UUIDs in params.KnowledgeBaseIDs
 	// and reach foreign tenants' bound vector stores via the per-group
 	// engine resolution downstream.
-	if err := s.authorizeKBAccess(ctx, kbs); err != nil {
-		return nil, err
+	ctx, err = s.authorizeKBAccessWithContext(ctx, kbs)
+	if err != nil {
+		return nil, ctx, err
 	}
 
 	// Explicit embedding-model consistency check. Multi-KB searches that
@@ -255,7 +264,7 @@ func (s *knowledgeBaseService) hybridSearchCandidates(ctx context.Context,
 	// meaningless cross-model scores. Same-model wiki/graph KBs are
 	// tolerated — see validateSameEmbeddingModel for the carve-out.
 	if err := s.validateSameEmbeddingModel(ctx, kbs); err != nil {
-		return nil, err
+		return nil, ctx, err
 	}
 
 	// Resolve the primary KB — embedding model + FAQ type come from this
@@ -263,7 +272,7 @@ func (s *knowledgeBaseService) hybridSearchCandidates(ctx context.Context,
 	// KB would hide caller bugs and reveal foreign KB metadata).
 	kb := pickPrimary(kbs, id)
 	if kb == nil {
-		return nil, apperrors.NewNotFoundError("knowledge base not found")
+		return nil, ctx, apperrors.NewNotFoundError("knowledge base not found")
 	}
 
 	// Over-retrieval (existing rule, preserved): 5x per-KB matchCount,
@@ -295,7 +304,7 @@ func (s *knowledgeBaseService) hybridSearchCandidates(ctx context.Context,
 	if len(params.QueryEmbedding) == 0 && embeddingKB != nil && !params.DisableVectorMatch {
 		emb, embErr := s.GetQueryEmbedding(ctx, embeddingKB.ID, params.QueryText)
 		if embErr != nil {
-			return nil, embErr
+			return nil, ctx, embErr
 		}
 		params.QueryEmbedding = emb
 	}
@@ -304,14 +313,14 @@ func (s *knowledgeBaseService) hybridSearchCandidates(ctx context.Context,
 	// each group, and build the per-group base RetrieveParams once.
 	groups, err := s.resolveStoreGroups(ctx, kb, kbs, params, matchCount)
 	if err != nil {
-		return nil, err
+		return nil, ctx, err
 	}
 	if len(groups) == 0 || allBaseParamsEmpty(groups) {
 		// Wiki-only / graph-only fan-out: every KB is non-retrievable.
 		// Preserve the existing "return empty rather than error" contract
 		// so agent tools that combine multiple KB scopes degrade gracefully.
 		logger.Infof(ctx, "No retrievable indexing pipelines across %d KBs", len(kbs))
-		return nil, nil
+		return nil, ctx, nil
 	}
 
 	// Image vectors are recalled only for KBs that opted in to them.
@@ -349,7 +358,7 @@ func (s *knowledgeBaseService) hybridSearchCandidates(ctx context.Context,
 			"knowledge_base_ids": searchKBIDs,
 			"query_text":         params.QueryText,
 		})
-		return nil, err
+		return nil, ctx, err
 	}
 
 	// Separate and fuse retrieval results.
@@ -357,7 +366,7 @@ func (s *knowledgeBaseService) hybridSearchCandidates(ctx context.Context,
 	vectorResults, keywordResults := flattenLists(vectorLists), flattenLists(keywordLists)
 	if len(vectorResults) == 0 && len(keywordResults) == 0 {
 		logger.Info(ctx, "No search results found")
-		return nil, nil
+		return nil, ctx, nil
 	}
 	logger.Infof(ctx, "Result count before fusion: vector=%d, keyword=%d",
 		len(vectorResults), len(keywordResults))
@@ -375,8 +384,9 @@ func (s *knowledgeBaseService) hybridSearchCandidates(ctx context.Context,
 	// AppError from inside the iterative fan-out path (e.g. a per-group
 	// timeout surfaced as ErrVectorStoreUnavailable) must surface to the
 	// caller rather than be silently converted to a truncated chunk list.
-	return s.applyFAQPostProcessing(
+	postChunks, err := s.applyFAQPostProcessing(
 		ctx, kb, kbs, deduplicatedChunks, vectorLists, groups, params, matchCount)
+	return postChunks, ctx, err
 }
 
 // normalizedMatchCount resolves the effective primary-match cap for a search.

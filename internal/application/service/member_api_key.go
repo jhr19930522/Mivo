@@ -27,20 +27,26 @@ type memberAPIKeyService struct {
 	repo               interfaces.MemberAPIKeyRepository
 	kbRepo             interfaces.KnowledgeBaseRepository
 	spaceMemberService interfaces.SpaceMemberService
+	tenantMemberRepo   interfaces.TenantMemberRepository
+	tenantRepo         interfaces.TenantRepository
 }
 
 // NewMemberAPIKeyService creates Mivo's Member API Key service governing
 // personal API Key lifecycle, SHA-256 authentication, and live External API
-// Space intersection pre-filtering (ADR-0005).
+// Space intersection pre-filtering across all active workspaces (ADR-0005).
 func NewMemberAPIKeyService(
 	repo interfaces.MemberAPIKeyRepository,
 	kbRepo interfaces.KnowledgeBaseRepository,
 	spaceMemberService interfaces.SpaceMemberService,
+	tenantMemberRepo interfaces.TenantMemberRepository,
+	tenantRepo interfaces.TenantRepository,
 ) interfaces.MemberAPIKeyService {
 	return &memberAPIKeyService{
 		repo:               repo,
 		kbRepo:             kbRepo,
 		spaceMemberService: spaceMemberService,
+		tenantMemberRepo:   tenantMemberRepo,
+		tenantRepo:         tenantRepo,
 	}
 }
 
@@ -145,39 +151,97 @@ func (s *memberAPIKeyService) AuthenticateMemberAPIKey(
 }
 
 // ResolveExternalExposedSpaces dynamically resolves the Member's live readable
-// Spaces intersected with `external_api_enabled = true` and
+// Spaces across all active workspaces where the Member holds an active membership,
+// intersected with `external_api_enabled = true` and
 // `space_type != 'personal_vault'` (ADR-0005).
 func (s *memberAPIKeyService) ResolveExternalExposedSpaces(
 	ctx context.Context, tenantID uint64, userID string,
 ) ([]*types.KnowledgeBase, error) {
 	userID = strings.TrimSpace(userID)
-	if s == nil || s.kbRepo == nil || tenantID == 0 || userID == "" || types.IsSyntheticUserID(userID) {
+	if s == nil || s.kbRepo == nil || userID == "" || types.IsSyntheticUserID(userID) {
 		return []*types.KnowledgeBase{}, nil
 	}
 
-	kbs, err := s.kbRepo.ListKnowledgeBasesByTenantID(ctx, tenantID)
-	if err != nil {
-		return nil, err
+	isTenantActive := func(tid uint64) bool {
+		if tid == 0 {
+			return false
+		}
+		if s.tenantRepo == nil {
+			return true
+		}
+		t, err := s.tenantRepo.GetTenantByID(ctx, tid)
+		if err != nil || t == nil {
+			return false
+		}
+		return !strings.EqualFold(t.Status, "inactive") && !strings.EqualFold(t.Status, "disabled")
+	}
+
+	candidateTenantIDs := make([]uint64, 0, 4)
+	seenTenants := make(map[uint64]struct{}, 4)
+	addTenant := func(tid uint64) {
+		if tid == 0 {
+			return
+		}
+		if _, dup := seenTenants[tid]; dup {
+			return
+		}
+		if !isTenantActive(tid) {
+			return
+		}
+		seenTenants[tid] = struct{}{}
+		candidateTenantIDs = append(candidateTenantIDs, tid)
+	}
+
+	addTenant(tenantID)
+	if s.tenantMemberRepo != nil {
+		memberships, err := s.tenantMemberRepo.ListByUser(ctx, userID)
+		if err != nil {
+			return nil, err
+		}
+		for _, m := range memberships {
+			if m == nil || m.TenantID == 0 {
+				continue
+			}
+			if m.Status != "" && !strings.EqualFold(string(m.Status), string(types.TenantMemberStatusActive)) {
+				continue
+			}
+			addTenant(m.TenantID)
+		}
+	}
+	if len(candidateTenantIDs) == 0 {
+		return []*types.KnowledgeBase{}, nil
 	}
 
 	var roleMap map[string]types.SpaceRole
 	if s.spaceMemberService != nil {
+		var err error
 		roleMap, err = s.spaceMemberService.ListMemberRolesByUser(ctx, userID)
 		if err != nil {
 			return nil, err
 		}
 	}
 
-	exposed := make([]*types.KnowledgeBase, 0, len(kbs))
-	for _, kb := range kbs {
-		if kb == nil || !kb.ExternalAPIEnabled || kb.SpaceType == types.SpaceTypePersonalVault {
-			continue
+	seenKB := make(map[string]struct{})
+	exposed := make([]*types.KnowledgeBase, 0)
+	for _, tid := range candidateTenantIDs {
+		kbs, err := s.kbRepo.ListKnowledgeBasesByTenantID(ctx, tid)
+		if err != nil {
+			return nil, err
 		}
-		explicitRole, hasExplicit := roleMap[kb.ID]
-		if role, allowed := types.ResolveSpaceMemberRole(kb, userID, explicitRole, hasExplicit, false); allowed {
-			kb.MyRole = role
-			kb.EnsureDefaults()
-			exposed = append(exposed, kb)
+		for _, kb := range kbs {
+			if kb == nil || kb.ID == "" || !kb.ExternalAPIEnabled || kb.SpaceType == types.SpaceTypePersonalVault {
+				continue
+			}
+			if _, dup := seenKB[kb.ID]; dup {
+				continue
+			}
+			explicitRole, hasExplicit := roleMap[kb.ID]
+			if role, allowed := types.ResolveSpaceMemberRole(kb, userID, explicitRole, hasExplicit, false); allowed {
+				seenKB[kb.ID] = struct{}{}
+				kb.MyRole = role
+				kb.EnsureDefaults()
+				exposed = append(exposed, kb)
+			}
 		}
 	}
 	return exposed, nil

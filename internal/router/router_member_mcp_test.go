@@ -178,9 +178,18 @@ func (s *memberMCPRouterUserService) GetUserByID(_ context.Context, id string) (
 type memberMCPRouterTenantMemberService struct {
 	interfaces.TenantMemberService
 	members map[string]*types.TenantMember
+	byUser  map[string][]*types.TenantMember
 }
 
 func (s *memberMCPRouterTenantMemberService) GetMembership(_ context.Context, userID string, tenantID uint64) (*types.TenantMember, error) {
+	if list, ok := s.byUser[userID]; ok {
+		for _, m := range list {
+			if m != nil && m.TenantID == tenantID {
+				return m, nil
+			}
+		}
+		return nil, errors.New("not a member")
+	}
 	m, ok := s.members[userID]
 	if !ok || m.TenantID != tenantID {
 		return nil, errors.New("not a member")
@@ -188,7 +197,24 @@ func (s *memberMCPRouterTenantMemberService) GetMembership(_ context.Context, us
 	return m, nil
 }
 
+func (s *memberMCPRouterTenantMemberService) ListByUser(_ context.Context, userID string) ([]*types.TenantMember, error) {
+	if list, ok := s.byUser[userID]; ok {
+		return list, nil
+	}
+	if m, ok := s.members[userID]; ok && m != nil {
+		return []*types.TenantMember{m}, nil
+	}
+	return []*types.TenantMember{}, nil
+}
+
 func (s *memberMCPRouterTenantMemberService) HasAnyMembers(_ context.Context, tenantID uint64) (bool, error) {
+	for _, list := range s.byUser {
+		for _, m := range list {
+			if m != nil && m.TenantID == tenantID {
+				return true, nil
+			}
+		}
+	}
 	for _, m := range s.members {
 		if m.TenantID == tenantID {
 			return true, nil
@@ -212,12 +238,15 @@ func newMemberMCPRouterTestEnv(t *testing.T) *memberMCPRouterTestEnv {
 	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
 	require.NoError(t, err)
 	require.NoError(t, db.AutoMigrate(
+		&types.Tenant{},
+		&types.TenantMember{},
 		&types.User{},
 		&types.KnowledgeBase{},
 		&types.SpaceMember{},
 		&types.Knowledge{},
 		&types.MemberAPIKey{},
 	))
+	require.NoError(t, db.Create(&types.Tenant{ID: 1, Name: "Mivo Corp", Status: "active"}).Error)
 
 	users := map[string]*types.User{
 		"alice": {ID: "alice", Username: "Alice", Email: "alice@mivo.test", TenantID: 1, IsActive: true},
@@ -299,13 +328,18 @@ func newMemberMCPRouterTestEnv(t *testing.T) *memberMCPRouterTestEnv {
 	kgRepo := apprepo.NewKnowledgeRepository(db)
 	userRepo := apprepo.NewUserRepository(db)
 	memberKeyRepo := apprepo.NewMemberAPIKeyRepository(db)
+	tenantMemberRepo := apprepo.NewTenantMemberRepository(db)
+	tenantRepo := apprepo.NewTenantRepository(db)
 
 	spaceSvc := service.NewSpaceMemberService(spaceMemberRepo, kbRepo, userRepo, nil)
-	memberKeySvc := service.NewMemberAPIKeyService(memberKeyRepo, kbRepo, spaceSvc)
+	memberKeySvc := service.NewMemberAPIKeyService(memberKeyRepo, kbRepo, spaceSvc, tenantMemberRepo, tenantRepo)
 	realKBSvc := service.NewKnowledgeBaseService(
-		kbRepo, kgRepo, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil,
+		kbRepo, kgRepo, nil, nil, nil, nil, nil, nil, tenantRepo, nil, nil, nil,
 		spaceRBACNoopEnqueuer{}, nil, nil, nil, nil, nil, nil, nil, nil, spaceSvc,
 	)
+	if aware, ok := realKBSvc.(interface{ SetMemberAPIKeyService(interfaces.MemberAPIKeyService) }); ok {
+		aware.SetMemberAPIKeyService(memberKeySvc)
+	}
 
 	kbSearchSvc := &memberMCPRouterKBService{
 		KnowledgeBaseService: realKBSvc,
@@ -385,7 +419,7 @@ func newMemberMCPRouterTestEnv(t *testing.T) *memberMCPRouterTestEnv {
 
 	kbHandler := handler.NewKnowledgeBaseHandler(cfg, realKBSvc, nil, nil, nil, spaceRBACNoopEnqueuer{}, nil, nil, nil, nil, nil, spaceSvc)
 	spaceMemberHandler := handler.NewSpaceMemberHandler(spaceSvc)
-	memberAPIKeyHandler := handler.NewMemberAPIKeyHandler(memberKeySvc)
+	memberAPIKeyHandler := handler.NewMemberAPIKeyHandler(memberKeySvc, tenantRepo)
 
 	r := NewRouter(RouterParams{
 		Config:              cfg,
@@ -698,4 +732,257 @@ func TestMivoMemberMCP_StrictSpaceIsolationPersonalVaultExclusionAndImmediateTog
 	}))
 	assert.EqualValues(t, 0, aliceEmptySearch["result"].(map[string]any)["structuredContent"].(map[string]any)["count"])
 	assert.Zero(t, env.kbSearchSvc.callCount(), "empty exposed intersection must NEVER fall back to searching tenant Spaces")
+}
+
+func TestMivoMemberMCP_CrossWorkspaceKeyAccessAndPreviewEndpoint(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	t.Setenv("LOCAL_STORAGE_BASE_DIR", t.TempDir())
+
+	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
+	require.NoError(t, err)
+	require.NoError(t, db.AutoMigrate(
+		&types.Tenant{},
+		&types.TenantMember{},
+		&types.User{},
+		&types.KnowledgeBase{},
+		&types.SpaceMember{},
+		&types.Knowledge{},
+		&types.MemberAPIKey{},
+	))
+
+	const personalTenant uint64 = 10002
+	const teamTenant uint64 = 10000
+	const disabledTenant uint64 = 10003
+
+	for _, tenant := range []*types.Tenant{
+		{ID: personalTenant, Name: "Dave Personal Workspace", Status: "active"},
+		{ID: teamTenant, Name: "Acme Team Workspace", Status: "active"},
+		{ID: disabledTenant, Name: "Archived Workspace", Status: "disabled"},
+	} {
+		require.NoError(t, db.Create(tenant).Error)
+	}
+
+	dave := &types.User{ID: "dave", Username: "Dave", Email: "dave@mivo.test", TenantID: personalTenant, IsActive: true}
+	owner := &types.User{ID: "owner", Username: "Owner", Email: "owner@mivo.test", TenantID: teamTenant, IsActive: true}
+	for _, u := range []*types.User{dave, owner} {
+		require.NoError(t, db.Create(u).Error)
+	}
+
+	tenantMemberRepo := apprepo.NewTenantMemberRepository(db)
+	for _, tm := range []*types.TenantMember{
+		{TenantID: personalTenant, UserID: "dave", Role: types.TenantRoleOwner, Status: types.TenantMemberStatusActive},
+		{TenantID: teamTenant, UserID: "dave", Role: types.TenantRoleContributor, Status: types.TenantMemberStatusActive},
+		{TenantID: disabledTenant, UserID: "dave", Role: types.TenantRoleViewer, Status: types.TenantMemberStatusActive},
+		{TenantID: teamTenant, UserID: "owner", Role: types.TenantRoleOwner, Status: types.TenantMemberStatusActive},
+	} {
+		require.NoError(t, tenantMemberRepo.Create(context.Background(), tm))
+	}
+
+	now := time.Now().UTC()
+	spaces := []*types.KnowledgeBase{
+		// Dave's personal workspace has only an unexposed Personal Vault.
+		{
+			ID: "dave-vault", Name: "Dave Vault", Type: types.KnowledgeBaseTypeDocument,
+			SpaceType: types.SpaceTypePersonalVault, ExternalAPIEnabled: false,
+			TenantID: personalTenant, CreatorID: "dave",
+			IndexingStrategy: types.IndexingStrategy{VectorEnabled: true, KeywordEnabled: true},
+			CreatedAt: now, UpdatedAt: now,
+		},
+		// Team workspace has exposed Public Plaza, exposed joined Dept Space, unexposed Dept Space, and non-member Dept Space.
+		{
+			ID: "team-plaza", Name: "Acme Public Plaza", Type: types.KnowledgeBaseTypeDocument,
+			SpaceType: types.SpaceTypePublicPlaza, ExternalAPIEnabled: true,
+			TenantID: teamTenant, CreatorID: "owner",
+			IndexingStrategy: types.IndexingStrategy{VectorEnabled: true, KeywordEnabled: true},
+			CreatedAt: now, UpdatedAt: now,
+		},
+		{
+			ID: "team-eng", Name: "Acme Engineering", Type: types.KnowledgeBaseTypeDocument,
+			SpaceType: types.SpaceTypeDepartmentProject, ExternalAPIEnabled: true,
+			TenantID: teamTenant, CreatorID: "owner",
+			IndexingStrategy: types.IndexingStrategy{VectorEnabled: true, KeywordEnabled: true},
+			CreatedAt: now, UpdatedAt: now,
+		},
+		{
+			ID: "team-eng-unexposed", Name: "Acme Drafts", Type: types.KnowledgeBaseTypeDocument,
+			SpaceType: types.SpaceTypeDepartmentProject, ExternalAPIEnabled: false,
+			TenantID: teamTenant, CreatorID: "owner",
+			IndexingStrategy: types.IndexingStrategy{VectorEnabled: true, KeywordEnabled: true},
+			CreatedAt: now, UpdatedAt: now,
+		},
+		{
+			ID: "team-hr-nonmember", Name: "Acme HR", Type: types.KnowledgeBaseTypeDocument,
+			SpaceType: types.SpaceTypeDepartmentProject, ExternalAPIEnabled: true,
+			TenantID: teamTenant, CreatorID: "owner",
+			IndexingStrategy: types.IndexingStrategy{VectorEnabled: true, KeywordEnabled: true},
+			CreatedAt: now, UpdatedAt: now,
+		},
+		// Disabled workspace Space must never appear.
+		{
+			ID: "disabled-plaza", Name: "Disabled Plaza", Type: types.KnowledgeBaseTypeDocument,
+			SpaceType: types.SpaceTypePublicPlaza, ExternalAPIEnabled: true,
+			TenantID: disabledTenant, CreatorID: "owner",
+			IndexingStrategy: types.IndexingStrategy{VectorEnabled: true, KeywordEnabled: true},
+			CreatedAt: now, UpdatedAt: now,
+		},
+	}
+	for _, sp := range spaces {
+		require.NoError(t, db.Create(sp).Error)
+	}
+
+	spaceMemberRepo := apprepo.NewSpaceMemberRepository(db)
+	for _, sm := range []*types.SpaceMember{
+		{SpaceID: "team-eng", UserID: "dave", Role: types.SpaceRoleViewer},
+		{SpaceID: "team-eng-unexposed", UserID: "dave", Role: types.SpaceRoleViewer},
+		{SpaceID: "team-hr-nonmember", UserID: "owner", Role: types.SpaceRoleSpaceAdmin},
+	} {
+		require.NoError(t, spaceMemberRepo.Upsert(context.Background(), sm))
+	}
+
+	docs := []*types.Knowledge{
+		{ID: "doc-team-plaza", TenantID: teamTenant, KnowledgeBaseID: "team-plaza", Title: "Acme Guide", FileName: "guide.pdf", ParseStatus: "completed", CreatedAt: now, UpdatedAt: now},
+		{ID: "doc-team-eng", TenantID: teamTenant, KnowledgeBaseID: "team-eng", Title: "Service Mesh", FileName: "mesh.pdf", ParseStatus: "completed", CreatedAt: now, UpdatedAt: now},
+		{ID: "doc-team-hr", TenantID: teamTenant, KnowledgeBaseID: "team-hr-nonmember", Title: "Salaries", FileName: "salaries.pdf", ParseStatus: "completed", CreatedAt: now, UpdatedAt: now},
+	}
+	for _, d := range docs {
+		require.NoError(t, db.Create(d).Error)
+	}
+
+	kbRepo := apprepo.NewKnowledgeBaseRepository(db)
+	kgRepo := apprepo.NewKnowledgeRepository(db)
+	userRepo := apprepo.NewUserRepository(db)
+	memberKeyRepo := apprepo.NewMemberAPIKeyRepository(db)
+	tenantRepo := apprepo.NewTenantRepository(db)
+
+	spaceSvc := service.NewSpaceMemberService(spaceMemberRepo, kbRepo, userRepo, nil)
+	memberKeySvc := service.NewMemberAPIKeyService(memberKeyRepo, kbRepo, spaceSvc, tenantMemberRepo, tenantRepo)
+	realKBSvc := service.NewKnowledgeBaseService(
+		kbRepo, kgRepo, nil, nil, nil, nil, nil, nil, tenantRepo, nil, nil, nil,
+		spaceRBACNoopEnqueuer{}, nil, nil, nil, nil, nil, nil, nil, nil, spaceSvc,
+	)
+	if aware, ok := realKBSvc.(interface{ SetMemberAPIKeyService(interfaces.MemberAPIKeyService) }); ok {
+		aware.SetMemberAPIKeyService(memberKeySvc)
+	}
+
+	kbSearchSvc := &memberMCPRouterKBService{
+		KnowledgeBaseService: realKBSvc,
+		kbRepo:               kbRepo,
+		rows: []*types.SearchResult{
+			{ID: "c-plaza", KnowledgeID: "doc-team-plaza", KnowledgeBaseID: "team-plaza", KnowledgeTitle: "Acme Guide", Content: "ACME_CROSS_WS plaza onboarding", Score: 0.9, ChunkType: string(types.ChunkTypeText)},
+			{ID: "c-eng", KnowledgeID: "doc-team-eng", KnowledgeBaseID: "team-eng", KnowledgeTitle: "Service Mesh", Content: "ACME_CROSS_WS service mesh", Score: 0.95, ChunkType: string(types.ChunkTypeText)},
+			{ID: "c-hr", KnowledgeID: "doc-team-hr", KnowledgeBaseID: "team-hr-nonmember", KnowledgeTitle: "Salaries", Content: "ACME_CROSS_WS salaries secret", Score: 0.99, ChunkType: string(types.ChunkTypeText)},
+		},
+	}
+	chunkRepo := &memberMCPRouterChunkRepo{
+		chunksByDoc: map[string][]*types.Chunk{
+			"doc-team-eng": {{ID: "c-eng", TenantID: teamTenant, KnowledgeID: "doc-team-eng", KnowledgeBaseID: "team-eng", ChunkIndex: 0, ChunkType: types.ChunkTypeText, IsEnabled: true, Content: "ACME_CROSS_WS service mesh"}},
+		},
+	}
+
+	enabled := true
+	cfg := &config.Config{
+		Tenant:       &config.TenantConfig{EnableRBAC: &enabled},
+		Conversation: &config.ConversationConfig{EmbeddingTopK: 10, VectorThreshold: 0.5, KeywordThreshold: 0.5},
+	}
+	tenantSvc := service.NewTenantService(tenantRepo, nil, nil)
+	tenantMemberSvc := service.NewTenantMemberService(tenantMemberRepo, nil, userRepo, nil)
+	mcpSrv := mcpserver.NewServer(
+		kbSearchSvc,
+		&memberMCPRouterKnowledgeService{kgRepo: kgRepo},
+		&memberMCPRouterChunkService{repo: chunkRepo},
+		nil, nil, nil, nil, nil, tenantSvc, nil, nil, cfg, nil, nil, nil, nil,
+	)
+
+	userSvc := &memberMCPRouterUserService{
+		users:  map[string]*types.User{"dave": dave, "owner": owner},
+		tokens: map[string]string{"jwt-dave": "dave", "jwt-owner": "owner"},
+	}
+
+	r := NewRouter(RouterParams{
+		Config:              cfg,
+		SystemHandler:       &handler.SystemHandler{},
+		UserService:         userSvc,
+		TenantService:       tenantSvc,
+		TenantMemberService: tenantMemberSvc,
+		KBService:           realKBSvc,
+		KBHandler:           handler.NewKnowledgeBaseHandler(cfg, realKBSvc, nil, nil, nil, spaceRBACNoopEnqueuer{}, nil, nil, nil, nil, nil, spaceSvc),
+		SpaceMemberService:  spaceSvc,
+		SpaceMemberHandler:  handler.NewSpaceMemberHandler(spaceSvc),
+		MemberAPIKeyService: memberKeySvc,
+		MemberAPIKeyHandler: handler.NewMemberAPIKeyHandler(memberKeySvc, tenantRepo),
+		MCPServer:           mcpSrv,
+	})
+
+	env := &memberMCPRouterTestEnv{engine: r, db: db, memberAPIKeySvc: memberKeySvc, kbSearchSvc: kbSearchSvc}
+
+	// 1. Dave mints a personal API Key while logged into his personal workspace (10002).
+	createRec := env.doREST(t, http.MethodPost, "/api/v1/me/api-keys", "jwt-dave", map[string]any{"name": "Dave Personal Key"})
+	require.Equal(t, http.StatusCreated, createRec.Code, createRec.Body.String())
+	var created struct {
+		Data struct {
+			Token    string `json:"token"`
+			TenantID uint64 `json:"tenant_id"`
+		} `json:"data"`
+	}
+	require.NoError(t, json.Unmarshal(createRec.Body.Bytes(), &created))
+	require.Equal(t, personalTenant, created.Data.TenantID)
+	daveKey := created.Data.Token
+
+	// 2. Preview endpoint GET /api/v1/me/api-keys/spaces shows team workspace's exposed Spaces with workspace name.
+	previewRec := env.doREST(t, http.MethodGet, "/api/v1/me/api-keys/spaces", "jwt-dave", nil)
+	require.Equal(t, http.StatusOK, previewRec.Code, previewRec.Body.String())
+	var preview struct {
+		Success bool `json:"success"`
+		Data    []struct {
+			ID         string `json:"id"`
+			TenantID   uint64 `json:"tenant_id"`
+			TenantName string `json:"tenant_name"`
+		} `json:"data"`
+	}
+	require.NoError(t, json.Unmarshal(previewRec.Body.Bytes(), &preview))
+	require.True(t, preview.Success)
+	previewIDs := make([]string, 0, len(preview.Data))
+	for _, sp := range preview.Data {
+		previewIDs = append(previewIDs, sp.ID)
+		assert.Equal(t, teamTenant, sp.TenantID)
+		assert.Equal(t, "Acme Team Workspace", sp.TenantName)
+	}
+	assert.ElementsMatch(t, []string{"team-plaza", "team-eng"}, previewIDs)
+
+	// 3. MCP list_spaces using Dave's key (bound to 10002) resolves team workspace (10000) Spaces and zero leaks.
+	listResp := decodeMCPResponse(t, env.doMCP(t, daveKey, "2025-11-25", "tools/call", map[string]any{
+		"name": types.MCPEndpointToolListSpaces, "arguments": map[string]any{},
+	}))
+	listed := listResp["result"].(map[string]any)["structuredContent"].(map[string]any)["spaces"].([]any)
+	mcpIDs := make([]string, 0, len(listed))
+	for _, s := range listed {
+		mcpIDs = append(mcpIDs, s.(map[string]any)["id"].(string))
+	}
+	assert.ElementsMatch(t, []string{"team-plaza", "team-eng"}, mcpIDs)
+
+	// 4. MCP search_knowledge, list_documents, and read_document succeed across workspaces and block forbidden Spaces.
+	searchResp := decodeMCPResponse(t, env.doMCP(t, daveKey, "2025-11-25", "tools/call", map[string]any{
+		"name": types.MCPEndpointToolSearchKnowledge, "arguments": map[string]any{"query": "ACME_CROSS_WS"},
+	}))
+	rows := searchResp["result"].(map[string]any)["structuredContent"].(map[string]any)["results"].([]any)
+	require.Len(t, rows, 2)
+	gotDocs := []string{rows[0].(map[string]any)["document_id"].(string), rows[1].(map[string]any)["document_id"].(string)}
+	assert.ElementsMatch(t, []string{"doc-team-plaza", "doc-team-eng"}, gotDocs)
+
+	listDocsResp := decodeMCPResponse(t, env.doMCP(t, daveKey, "2025-11-25", "tools/call", map[string]any{
+		"name": types.MCPEndpointToolListDocuments, "arguments": map[string]any{"space_id": "team-eng"},
+	}))
+	assert.NotEqual(t, true, listDocsResp["result"].(map[string]any)["isError"])
+
+	readDocResp := decodeMCPResponse(t, env.doMCP(t, daveKey, "2025-11-25", "tools/call", map[string]any{
+		"name": types.MCPEndpointToolReadDocument, "arguments": map[string]any{"document_id": "doc-team-eng"},
+	}))
+	assert.NotEqual(t, true, readDocResp["result"].(map[string]any)["isError"])
+
+	for _, forbidden := range []string{"team-eng-unexposed", "team-hr-nonmember", "dave-vault", "disabled-plaza"} {
+		denied := decodeMCPResponse(t, env.doMCP(t, daveKey, "2025-11-25", "tools/call", map[string]any{
+			"name": types.MCPEndpointToolListDocuments, "arguments": map[string]any{"space_id": forbidden},
+		}))
+		assert.Equal(t, true, denied["result"].(map[string]any)["isError"], "space %s must be denied", forbidden)
+	}
 }

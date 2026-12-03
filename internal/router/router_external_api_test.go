@@ -272,10 +272,19 @@ func (s *externalAPIAuthStubTenantService) GetTenantByID(_ context.Context, id u
 
 type externalAPIAuthStubMemberService struct {
 	interfaces.TenantMemberService
-	roles map[string]types.TenantRole
+	roles       map[string]types.TenantRole
+	memberships map[string][]*types.TenantMember
 }
 
-func (s *externalAPIAuthStubMemberService) GetMembership(_ context.Context, userID string, _ uint64) (*types.TenantMember, error) {
+func (s *externalAPIAuthStubMemberService) GetMembership(_ context.Context, userID string, tenantID uint64) (*types.TenantMember, error) {
+	if list, ok := s.memberships[userID]; ok {
+		for _, m := range list {
+			if m != nil && m.TenantID == tenantID {
+				return m, nil
+			}
+		}
+		return nil, assert.AnError
+	}
 	role, ok := s.roles[userID]
 	if !ok {
 		return nil, assert.AnError
@@ -286,6 +295,22 @@ func (s *externalAPIAuthStubMemberService) GetMembership(_ context.Context, user
 		Role:     role,
 		Status:   types.TenantMemberStatusActive,
 	}, nil
+}
+
+func (s *externalAPIAuthStubMemberService) ListByUser(_ context.Context, userID string) ([]*types.TenantMember, error) {
+	if list, ok := s.memberships[userID]; ok {
+		return list, nil
+	}
+	role, ok := s.roles[userID]
+	if !ok {
+		return []*types.TenantMember{}, nil
+	}
+	return []*types.TenantMember{{
+		UserID:   userID,
+		TenantID: 1,
+		Role:     role,
+		Status:   types.TenantMemberStatusActive,
+	}}, nil
 }
 
 type externalAPIStubChunkService struct {
@@ -335,6 +360,8 @@ func newExternalAPIFullEnv(t *testing.T) *externalAPIFullEnv {
 	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
 	require.NoError(t, err)
 	require.NoError(t, db.AutoMigrate(
+		&types.Tenant{},
+		&types.TenantMember{},
 		&types.User{},
 		&types.KnowledgeBase{},
 		&types.SpaceMember{},
@@ -343,6 +370,7 @@ func newExternalAPIFullEnv(t *testing.T) *externalAPIFullEnv {
 		&types.KnowledgeTagRelation{},
 		&types.MemberAPIKey{},
 	))
+	require.NoError(t, db.Create(&types.Tenant{ID: 1, Name: "Mivo Corp", Status: "active"}).Error)
 
 	alice := &types.User{ID: "alice", Username: "Alice", Email: "alice@mivo.test", TenantID: 1, IsActive: true}
 	bob := &types.User{ID: "bob", Username: "Bob", Email: "bob@mivo.test", TenantID: 1, IsActive: true}
@@ -356,13 +384,18 @@ func newExternalAPIFullEnv(t *testing.T) *externalAPIFullEnv {
 	spaceMemberRepo := apprepo.NewSpaceMemberRepository(db)
 	userRepo := apprepo.NewUserRepository(db)
 	memberKeyRepo := apprepo.NewMemberAPIKeyRepository(db)
+	tenantMemberRepo := apprepo.NewTenantMemberRepository(db)
+	tenantRepo := apprepo.NewTenantRepository(db)
 
 	spaceSvc := service.NewSpaceMemberService(spaceMemberRepo, kbRepo, userRepo, nil)
-	memberKeySvc := service.NewMemberAPIKeyService(memberKeyRepo, kbRepo, spaceSvc)
+	memberKeySvc := service.NewMemberAPIKeyService(memberKeyRepo, kbRepo, spaceSvc, tenantMemberRepo, tenantRepo)
 	kbSvc := service.NewKnowledgeBaseService(
-		kbRepo, kgRepo, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil,
+		kbRepo, kgRepo, nil, nil, nil, nil, nil, nil, tenantRepo, nil, nil, nil,
 		spaceRBACNoopEnqueuer{}, nil, nil, nil, nil, nil, nil, nil, nil, spaceSvc,
 	)
+	if aware, ok := kbSvc.(interface{ SetMemberAPIKeyService(interfaces.MemberAPIKeyService) }); ok {
+		aware.SetMemberAPIKeyService(memberKeySvc)
+	}
 
 	now := time.Now()
 	spaces := []*types.KnowledgeBase{
@@ -442,7 +475,7 @@ func newExternalAPIFullEnv(t *testing.T) *externalAPIFullEnv {
 	kgHandler := handler.NewKnowledgeHandler(cfg, kgSvc, kbSvc, nil, nil, nil, nil, nil, spaceRBACNoopEnqueuer{}, nil, nil, spaceSvc)
 	chunkHandler := handler.NewChunkHandler(chunkSvc, kgSvc)
 	spaceMemberHandler := handler.NewSpaceMemberHandler(spaceSvc)
-	memberAPIKeyHandler := handler.NewMemberAPIKeyHandler(memberKeySvc)
+	memberAPIKeyHandler := handler.NewMemberAPIKeyHandler(memberKeySvc, tenantRepo)
 	sessHandler := sessionhandler.NewHandler(
 		sessionSvc, nil, nil, nil, cfg, kbSvc, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, spaceSvc, kgSvc,
 	)
@@ -817,6 +850,90 @@ func TestMivoExternalAPI_ScopedRESTRetrievalZeroLeakageAndImmediateEffect(t *tes
 		}
 		require.NoError(t, json.Unmarshal(fastBob.Body.Bytes(), &bobFastResp))
 		assert.ElementsMatch(t, []string{"doc-public-zp", "doc-finance-exposed-zp"}, extractDocIDs(bobFastResp.Data))
+	})
+
+	t.Run("Member API Key resolves cross-workspace exposed Spaces across REST list, search, fast-search, and body search", func(t *testing.T) {
+		const teamTenant uint64 = 10000
+		require.NoError(t, env.db.Create(&types.Tenant{ID: teamTenant, Name: "Shared Team Workspace", Status: "active"}).Error)
+		tenantMemberRepo := apprepo.NewTenantMemberRepository(env.db)
+		require.NoError(t, tenantMemberRepo.Create(context.Background(), &types.TenantMember{
+			TenantID: teamTenant, UserID: "carol", Role: types.TenantRoleContributor, Status: types.TenantMemberStatusActive,
+		}))
+
+		now := time.Now()
+		require.NoError(t, env.db.Create(&types.KnowledgeBase{
+			ID: "space-team-plaza", Name: "Team Plaza", Type: types.KnowledgeBaseTypeDocument,
+			SpaceType: types.SpaceTypePublicPlaza, ExternalAPIEnabled: true,
+			TenantID: teamTenant, CreatorID: "alice", CreatedAt: now, UpdatedAt: now,
+		}).Error)
+		require.NoError(t, env.db.Create(&types.KnowledgeBase{
+			ID: "space-team-unexposed", Name: "Team Hidden", Type: types.KnowledgeBaseTypeDocument,
+			SpaceType: types.SpaceTypePublicPlaza, ExternalAPIEnabled: false,
+			TenantID: teamTenant, CreatorID: "alice", CreatedAt: now, UpdatedAt: now,
+		}).Error)
+		kgRepo := apprepo.NewKnowledgeRepository(env.db)
+		require.NoError(t, kgRepo.CreateKnowledge(context.Background(), &types.Knowledge{
+			ID: "doc-team-plaza-zp", TenantID: teamTenant, KnowledgeBaseID: "space-team-plaza",
+			CreatorID: "alice", Type: "file", Title: "招聘跨团队手册.pdf", FileName: "招聘跨团队手册.pdf",
+			FileType: "pdf", ParseStatus: types.ParseStatusCompleted, EnableStatus: "enabled",
+			CreatedAt: now, UpdatedAt: now,
+		}))
+		env.sessionSvc.chunksByKB["space-team-plaza"] = []*types.SearchResult{
+			{ID: "c-team-plaza", KnowledgeID: "doc-team-plaza-zp", KnowledgeBaseID: "space-team-plaza", Content: "跨团队招聘手册正文"},
+		}
+
+		// Carol's API key (created in tenant 1) now sees space-public (tenant 1) + space-team-plaza (tenant 10000).
+		carolCreated, err := env.memberAPIKeySvc.CreateMemberAPIKey(context.Background(), interfaces.MemberAPIKeyCreateRequest{
+			TenantID: 1, UserID: "carol", Name: "Carol Cross WS",
+		})
+		require.NoError(t, err)
+		carolKey := carolCreated.Token
+
+		// 1. GET /api/v1/knowledge-bases
+		recKBs := env.doReq(t, http.MethodGet, "/api/v1/knowledge-bases", env.bearer(carolKey), nil)
+		require.Equal(t, http.StatusOK, recKBs.Code, recKBs.Body.String())
+		var kbResp struct {
+			Data []struct {
+				ID string `json:"id"`
+			} `json:"data"`
+		}
+		require.NoError(t, json.Unmarshal(recKBs.Body.Bytes(), &kbResp))
+		kbIDs := make([]string, 0, len(kbResp.Data))
+		for _, item := range kbResp.Data {
+			kbIDs = append(kbIDs, item.ID)
+		}
+		assert.ElementsMatch(t, []string{"space-public", "space-team-plaza"}, kbIDs)
+
+		// 2. GET /api/v1/knowledge/search
+		recKW := env.doReq(t, http.MethodGet, "/api/v1/knowledge/search?keyword=招聘", env.bearer(carolKey), nil)
+		require.Equal(t, http.StatusOK, recKW.Code, recKW.Body.String())
+		var kwResp struct {
+			Data []*types.Knowledge `json:"data"`
+		}
+		require.NoError(t, json.Unmarshal(recKW.Body.Bytes(), &kwResp))
+		assert.ElementsMatch(t, []string{"doc-public-zp", "doc-team-plaza-zp"}, extractDocIDs(kwResp.Data))
+
+		// 3. GET /api/v1/knowledge/fast-search
+		recFast := env.doReq(t, http.MethodGet, "/api/v1/knowledge/fast-search?q=zp", env.bearer(carolKey), nil)
+		require.Equal(t, http.StatusOK, recFast.Code, recFast.Body.String())
+		var fastResp struct {
+			Data []*types.Knowledge `json:"data"`
+		}
+		require.NoError(t, json.Unmarshal(recFast.Body.Bytes(), &fastResp))
+		assert.ElementsMatch(t, []string{"doc-public-zp", "doc-team-plaza-zp"}, extractDocIDs(fastResp.Data))
+
+		// 4. POST /api/v1/knowledge-search
+		recBody := env.doReq(t, http.MethodPost, "/api/v1/knowledge-search", env.bearer(carolKey), map[string]any{"query": "招聘"})
+		require.Equal(t, http.StatusOK, recBody.Code, recBody.Body.String())
+		var bodyResp struct {
+			Data []*types.SearchResult `json:"data"`
+		}
+		require.NoError(t, json.Unmarshal(recBody.Body.Bytes(), &bodyResp))
+		bodyKBs := make([]string, 0, len(bodyResp.Data))
+		for _, r := range bodyResp.Data {
+			bodyKBs = append(bodyKBs, r.KnowledgeBaseID)
+		}
+		assert.ElementsMatch(t, []string{"space-public", "space-team-plaza"}, bodyKBs)
 	})
 }
 

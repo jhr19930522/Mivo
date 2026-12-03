@@ -101,7 +101,7 @@ func (s *Server) allowedKnowledgeBases(ctx context.Context, ep *types.MCPEndpoin
 		}
 		out := make([]*types.KnowledgeBase, 0, len(spaces))
 		for _, kb := range spaces {
-			if kb == nil || kb.TenantID != scope.TenantID || !kb.ExternalAPIEnabled || kb.SpaceType == types.SpaceTypePersonalVault {
+			if kb == nil || !kb.ExternalAPIEnabled || kb.SpaceType == types.SpaceTypePersonalVault {
 				continue
 			}
 			out = append(out, kb)
@@ -270,6 +270,24 @@ func matchKnowledgeBase(kbs []*types.KnowledgeBase, selector string) *types.Know
 		}
 	}
 	return nil
+}
+
+// withResolvedMemberSpaceTenants merges the owning TenantIDs of Spaces already
+// authorized via memberAPIKeyService.ResolveExternalExposedSpaces into the
+// MemberAPIKeyScope on ctx. Production requests already populate ActiveTenantIDs
+// in middleware, and this keeps direct unit tests and downstream ResolveKB /
+// HybridSearch checks aligned with ResolveExternalExposedSpaces.
+func withResolvedMemberSpaceTenants(ctx context.Context, kbs []*types.KnowledgeBase) context.Context {
+	if !types.IsMemberAPIKeyContext(ctx) || len(kbs) == 0 {
+		return ctx
+	}
+	tenantIDs := make([]uint64, 0, len(kbs))
+	for _, kb := range kbs {
+		if kb != nil && kb.TenantID != 0 {
+			tenantIDs = append(tenantIDs, kb.TenantID)
+		}
+	}
+	return types.WithMemberAPIKeyActiveTenants(ctx, tenantIDs...)
 }
 
 // searchTargetsFor builds whole-knowledge-base search targets. TenantID is

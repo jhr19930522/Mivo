@@ -38,8 +38,22 @@ func AuthorizeSpaceKBAccess(
 	spaceRoles SpaceRoleLookup,
 	kbs []*types.KnowledgeBase,
 ) error {
+	_, err := AuthorizeSpaceKBAccessWithContext(ctx, shares, spaceRoles, kbs)
+	return err
+}
+
+// AuthorizeSpaceKBAccessWithContext enforces Mivo's three-tier Space read
+// boundaries (ADR-0002 / ADR-0003 / ADR-0005) and attaches exact viewer
+// kbGrants for every authorized KB onto the returned context so downstream
+// cross-workspace chunk/document hydration honors the verified read grant.
+func AuthorizeSpaceKBAccessWithContext(
+	ctx context.Context,
+	shares KBShareLookup,
+	spaceRoles SpaceRoleLookup,
+	kbs []*types.KnowledgeBase,
+) (context.Context, error) {
 	if len(kbs) == 0 {
-		return nil
+		return ctx, nil
 	}
 
 	kbIDs := make([]string, 0, len(kbs))
@@ -47,7 +61,7 @@ func AuthorizeSpaceKBAccess(
 		kbIDs = append(kbIDs, kb.ID)
 	}
 	if err := types.AuthorizeTenantAPIKeyKnowledgeBases(ctx, kbIDs...); err != nil {
-		return err
+		return ctx, err
 	}
 
 	caller := types.CallerFromContext(ctx)
@@ -55,6 +69,7 @@ func AuthorizeSpaceKBAccess(
 	permissions := NewKBPermissions(ctx, shares)
 
 	isMemberAPIKey := types.IsMemberAPIKeyContext(ctx)
+	grantedCtx := ctx
 
 	for _, kb := range kbs {
 		if kb == nil {
@@ -71,7 +86,7 @@ func AuthorizeSpaceKBAccess(
 				"external_api_enabled": kb.ExternalAPIEnabled,
 				"reason":               "member api key blocked on unexposed or personal vault space",
 			}, "search scope rejected: external api boundary")
-			return apperrors.NewNotFoundError("knowledge base not found")
+			return ctx, apperrors.NewNotFoundError("knowledge base not found")
 		}
 		// Enforce Mivo three-tier Space boundaries whenever SpaceRoles is wired,
 		// the caller uses a Member API Key, OR the target Space is a Personal Vault.
@@ -79,7 +94,7 @@ func AuthorizeSpaceKBAccess(
 			if !isMemberAPIKey && HasKBGrant(ctx, kb.ID, kb.TenantID, types.OrgRoleViewer) && kb.SpaceType != types.SpaceTypePersonalVault {
 				continue
 			}
-			_, err := ResolveKB(ctx, KBRequest{
+			grant, err := ResolveKB(ctx, KBRequest{
 				Caller:     caller,
 				SpaceRoles: spaceRoles,
 			}, kb, types.OrgRoleViewer, shares, nil)
@@ -93,14 +108,17 @@ func AuthorizeSpaceKBAccess(
 						"space_type":       string(kb.SpaceType),
 						"reason":           "member lacks read access to space",
 					}, "search scope rejected: unauthorized space")
-					return apperrors.NewNotFoundError("knowledge base not found")
+					return ctx, apperrors.NewNotFoundError("knowledge base not found")
 				}
 				logger.ErrorWithFields(ctx, err, map[string]interface{}{
 					"caller_tenant_id": requestTenantID,
 					"kb_id":            kb.ID,
 					"reason":           "space permission lookup failed",
 				})
-				return apperrors.NewInternalServerError("failed to verify knowledge base access")
+				return ctx, apperrors.NewInternalServerError("failed to verify knowledge base access")
+			}
+			if grant != nil {
+				grantedCtx = grant.WithGrant(grantedCtx)
 			}
 			continue
 		}
@@ -113,7 +131,7 @@ func AuthorizeSpaceKBAccess(
 				"kb_id":            kb.ID,
 				"reason":           "shared-KB permission lookup failed",
 			})
-			return apperrors.NewInternalServerError("failed to verify knowledge base access")
+			return ctx, apperrors.NewInternalServerError("failed to verify knowledge base access")
 		}
 		if !hasPermission {
 			logger.WarnWithFields(ctx, logger.Fields{
@@ -122,10 +140,10 @@ func AuthorizeSpaceKBAccess(
 				"kb_id":            kb.ID,
 				"reason":           "tenant lacks viewer permission for foreign-tenant KB",
 			}, "search scope rejected: unauthorized foreign-tenant KB")
-			return apperrors.NewNotFoundError("knowledge base not found")
+			return ctx, apperrors.NewNotFoundError("knowledge base not found")
 		}
 	}
-	return nil
+	return grantedCtx, nil
 }
 
 // ReadableKBListing lists Spaces/KBs readable by the authenticated caller in

@@ -68,14 +68,22 @@ type knowledgeBaseService struct {
 	audit              interfaces.AuditLogService
 	resourceCatalog    interfaces.ResourceCatalog
 	wikiRepo           interfaces.WikiPageRepository
-	spaceMemberService interfaces.SpaceMemberService
-	indexScheduler     *indexscheduler.Scheduler
+	spaceMemberService  interfaces.SpaceMemberService
+	memberAPIKeyService interfaces.MemberAPIKeyService
+	indexScheduler      *indexscheduler.Scheduler
 }
 
 // SetIndexScheduler wires the optional Space Cron indexing scheduler so switching
 // a Space from cron to realtime immediately dispatches waiting pending_index Documents.
 func (s *knowledgeBaseService) SetIndexScheduler(sched *indexscheduler.Scheduler) {
 	s.indexScheduler = sched
+}
+
+// SetMemberAPIKeyService wires the optional MemberAPIKeyService so REST endpoints
+// calling ListKnowledgeBases under a Member API Key resolve exposed Spaces across
+// all active workspaces identically to the MCP server (ADR-0005).
+func (s *knowledgeBaseService) SetMemberAPIKeyService(svc interfaces.MemberAPIKeyService) {
+	s.memberAPIKeyService = svc
 }
 
 // NewKnowledgeBaseService creates a new knowledge base service
@@ -428,66 +436,81 @@ func (s *knowledgeBaseService) ListKnowledgeBases(ctx context.Context) ([]*types
 		}
 	}
 
-	kbs, err := s.repo.ListKnowledgeBasesByTenantID(ctx, tenantID)
-	if err != nil {
-		for _, kb := range kbs {
-			kb.EnsureDefaults()
+	var kbs []*types.KnowledgeBase
+	var err error
+	if isMemberAPIKey && s.memberAPIKeyService != nil {
+		// Resolve exposed Spaces across all active workspaces the Member belongs to,
+		// matching MCP's ResolveExternalExposedSpaces behavior (ADR-0005).
+		kbs, err = s.memberAPIKeyService.ResolveExternalExposedSpaces(ctx, tenantID, userID)
+		if err != nil {
+			logger.ErrorWithFields(ctx, err, map[string]interface{}{
+				"tenant_id": tenantID,
+				"user_id":   userID,
+			})
+			return nil, err
+		}
+	} else {
+		kbs, err = s.repo.ListKnowledgeBasesByTenantID(ctx, tenantID)
+		if err != nil {
+			for _, kb := range kbs {
+				kb.EnsureDefaults()
+			}
+
+			logger.ErrorWithFields(ctx, err, map[string]interface{}{
+				"tenant_id": tenantID,
+			})
+			return nil, err
 		}
 
-		logger.ErrorWithFields(ctx, err, map[string]interface{}{
-			"tenant_id": tenantID,
-		})
-		return nil, err
-	}
-
-	if isHumanCaller {
-		if s.spaceMemberService != nil {
-			roleMap, roleErr := s.spaceMemberService.ListMemberRolesByUser(ctx, userID)
-			if roleErr != nil {
-				logger.ErrorWithFields(ctx, roleErr, map[string]interface{}{
-					"tenant_id": tenantID,
-					"user_id":   userID,
-				})
-				return nil, roleErr
+		if isHumanCaller {
+			if s.spaceMemberService != nil {
+				roleMap, roleErr := s.spaceMemberService.ListMemberRolesByUser(ctx, userID)
+				if roleErr != nil {
+					logger.ErrorWithFields(ctx, roleErr, map[string]interface{}{
+						"tenant_id": tenantID,
+						"user_id":   userID,
+					})
+					return nil, roleErr
+				}
+				privilegedPlazaAdmin := types.IsPublicPlazaWorkspaceAdmin(ctx, types.CallerFromContext(ctx))
+				visible := make([]*types.KnowledgeBase, 0, len(kbs))
+				for _, kb := range kbs {
+					if kb == nil {
+						continue
+					}
+					explicitRole, hasExplicit := roleMap[kb.ID]
+					if role, allowed := types.ResolveSpaceMemberRole(
+						kb, userID, explicitRole, hasExplicit, privilegedPlazaAdmin,
+					); allowed {
+						kb.MyRole = role
+						visible = append(visible, kb)
+					}
+				}
+				kbs = visible
+			} else {
+				// Even without spaceMemberService wired, never leak another Member's Personal Vault.
+				visible := make([]*types.KnowledgeBase, 0, len(kbs))
+				for _, kb := range kbs {
+					if kb == nil {
+						continue
+					}
+					if kb.SpaceType == types.SpaceTypePersonalVault && kb.CreatorID != userID {
+						continue
+					}
+					visible = append(visible, kb)
+				}
+				kbs = visible
 			}
-			privilegedPlazaAdmin := types.IsPublicPlazaWorkspaceAdmin(ctx, types.CallerFromContext(ctx))
+		} else if isAPIKey {
+			// API keys never access Personal Vaults.
 			visible := make([]*types.KnowledgeBase, 0, len(kbs))
 			for _, kb := range kbs {
-				if kb == nil {
-					continue
-				}
-				explicitRole, hasExplicit := roleMap[kb.ID]
-				if role, allowed := types.ResolveSpaceMemberRole(
-					kb, userID, explicitRole, hasExplicit, privilegedPlazaAdmin,
-				); allowed {
-					kb.MyRole = role
+				if kb != nil && kb.SpaceType != types.SpaceTypePersonalVault {
 					visible = append(visible, kb)
 				}
 			}
 			kbs = visible
-		} else {
-			// Even without spaceMemberService wired, never leak another Member's Personal Vault.
-			visible := make([]*types.KnowledgeBase, 0, len(kbs))
-			for _, kb := range kbs {
-				if kb == nil {
-					continue
-				}
-				if kb.SpaceType == types.SpaceTypePersonalVault && kb.CreatorID != userID {
-					continue
-				}
-				visible = append(visible, kb)
-			}
-			kbs = visible
 		}
-	} else if isAPIKey {
-		// API keys never access Personal Vaults.
-		visible := make([]*types.KnowledgeBase, 0, len(kbs))
-		for _, kb := range kbs {
-			if kb != nil && kb.SpaceType != types.SpaceTypePersonalVault {
-				visible = append(visible, kb)
-			}
-		}
-		kbs = visible
 	}
 
 	if isMemberAPIKey {
@@ -506,10 +529,15 @@ func (s *knowledgeBaseService) ListKnowledgeBases(ctx context.Context) ([]*types
 	for _, kb := range kbs {
 		kb.EnsureDefaults()
 
+		countTenantID := kb.TenantID
+		if countTenantID == 0 {
+			countTenantID = tenantID
+		}
+
 		// Get knowledge count
 		switch kb.Type {
 		case types.KnowledgeBaseTypeDocument:
-			knowledgeCount, err := s.kgRepo.CountKnowledgeByKnowledgeBaseID(ctx, tenantID, kb.ID)
+			knowledgeCount, err := s.kgRepo.CountKnowledgeByKnowledgeBaseID(ctx, countTenantID, kb.ID)
 			if err != nil {
 				logger.Warnf(ctx, "Failed to get knowledge count for knowledge base %s: %v", kb.ID, err)
 			} else {
@@ -517,7 +545,7 @@ func (s *knowledgeBaseService) ListKnowledgeBases(ctx context.Context) ([]*types
 			}
 		case types.KnowledgeBaseTypeFAQ:
 			// Get chunk count
-			chunkCount, err := s.chunkRepo.CountChunksByKnowledgeBaseID(ctx, tenantID, kb.ID)
+			chunkCount, err := s.chunkRepo.CountChunksByKnowledgeBaseID(ctx, countTenantID, kb.ID)
 			if err != nil {
 				logger.Warnf(ctx, "Failed to get chunk count for knowledge base %s: %v", kb.ID, err)
 			} else {

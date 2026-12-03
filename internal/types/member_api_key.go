@@ -68,28 +68,81 @@ func (k *MemberAPIKey) IsUsable(now time.Time) bool {
 // MemberAPIKeyScope marks a request authenticated by a Member API Key (ADR-0005).
 // Unlike TenantAPIKeyScope, it carries a real Member identity (UserID) and
 // enforces read-only External API Exposure filtering on every Space/Document query.
+// ActiveTenantIDs records all active workspace TenantIDs where the Member holds an
+// active membership (always including TenantID), enabling cross-workspace exposed
+// Space access without per-workspace API keys.
 type MemberAPIKeyScope struct {
-	KeyID     uint64
-	Name      string
-	UserID    string
-	TenantID  uint64
-	KeyPrefix string
+	KeyID           uint64
+	Name            string
+	UserID          string
+	TenantID        uint64
+	KeyPrefix       string
+	ActiveTenantIDs []uint64
 }
 
-// Normalize trims whitespace from scope string fields.
+// Normalize trims whitespace from scope string fields and deduplicates ActiveTenantIDs.
 func (s MemberAPIKeyScope) Normalize() MemberAPIKeyScope {
-	return MemberAPIKeyScope{
-		KeyID:     s.KeyID,
-		Name:      strings.TrimSpace(s.Name),
-		UserID:    strings.TrimSpace(s.UserID),
-		TenantID:  s.TenantID,
-		KeyPrefix: strings.TrimSpace(s.KeyPrefix),
+	var normalizedTenants []uint64
+	if len(s.ActiveTenantIDs) > 0 {
+		seen := make(map[uint64]struct{}, len(s.ActiveTenantIDs))
+		normalizedTenants = make([]uint64, 0, len(s.ActiveTenantIDs))
+		for _, tid := range s.ActiveTenantIDs {
+			if tid == 0 {
+				continue
+			}
+			if _, dup := seen[tid]; dup {
+				continue
+			}
+			seen[tid] = struct{}{}
+			normalizedTenants = append(normalizedTenants, tid)
+		}
 	}
+	return MemberAPIKeyScope{
+		KeyID:           s.KeyID,
+		Name:            strings.TrimSpace(s.Name),
+		UserID:          strings.TrimSpace(s.UserID),
+		TenantID:        s.TenantID,
+		KeyPrefix:       strings.TrimSpace(s.KeyPrefix),
+		ActiveTenantIDs: normalizedTenants,
+	}
+}
+
+// AllowsTenant reports whether tenantID belongs to the Member's active workspace set.
+func (s MemberAPIKeyScope) AllowsTenant(tenantID uint64) bool {
+	if tenantID == 0 {
+		return false
+	}
+	if tenantID == s.TenantID {
+		return true
+	}
+	for _, tid := range s.ActiveTenantIDs {
+		if tid == tenantID {
+			return true
+		}
+	}
+	return false
 }
 
 // WithMemberAPIKeyScope attaches a MemberAPIKeyScope onto ctx.
 func WithMemberAPIKeyScope(ctx context.Context, scope MemberAPIKeyScope) context.Context {
 	return context.WithValue(ctx, MemberAPIKeyScopeContextKey, scope.Normalize())
+}
+
+// WithMemberAPIKeyActiveTenants merges additional verified active workspace IDs
+// into an existing MemberAPIKeyScope on ctx. No-op if ctx is not a Member API Key context.
+func WithMemberAPIKeyActiveTenants(ctx context.Context, tenantIDs ...uint64) context.Context {
+	scope, ok := MemberAPIKeyScopeFromContext(ctx)
+	if !ok || len(tenantIDs) == 0 {
+		return ctx
+	}
+	merged := make([]uint64, 0, len(scope.ActiveTenantIDs)+len(tenantIDs)+1)
+	if scope.TenantID != 0 {
+		merged = append(merged, scope.TenantID)
+	}
+	merged = append(merged, scope.ActiveTenantIDs...)
+	merged = append(merged, tenantIDs...)
+	scope.ActiveTenantIDs = merged
+	return WithMemberAPIKeyScope(ctx, scope)
 }
 
 // MemberAPIKeyScopeFromContext extracts the MemberAPIKeyScope from ctx when present.

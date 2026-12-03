@@ -271,7 +271,43 @@ func BuildContainer(container *dig.Container) *dig.Container {
 	must(container.Provide(service.NewAuditLogRetentionRunner))
 	must(container.Provide(service.NewSpaceMemberService))
 	must(container.Provide(service.NewMemberAPIKeyService))
-	must(container.Provide(service.NewKnowledgeBaseService))
+	must(container.Provide(func(
+		repo interfaces.KnowledgeBaseRepository,
+		kgRepo interfaces.KnowledgeRepository,
+		chunkRepo interfaces.ChunkRepository,
+		shareRepo interfaces.KBShareRepository,
+		kbShareService interfaces.KBShareService,
+		modelService interfaces.ModelService,
+		retrieveEngine interfaces.RetrieveEngineRegistry,
+		ownership retriever.TenantStoreOwnership,
+		tenantRepo interfaces.TenantRepository,
+		fileSvc interfaces.FileService,
+		storageResolver interfaces.StorageBackendResolver,
+		graphEngine interfaces.RetrieveGraphRepository,
+		asynqClient interfaces.TaskEnqueuer,
+		taskInspector interfaces.TaskInspector,
+		taskPendingRepo interfaces.TaskPendingOpsRepository,
+		dsRepo interfaces.DataSourceRepository,
+		syncLogRepo interfaces.SyncLogRepository,
+		dsScheduler *datasource.Scheduler,
+		audit interfaces.AuditLogService,
+		resourceCatalog interfaces.ResourceCatalog,
+		wikiRepo interfaces.WikiPageRepository,
+		spaceMemberService interfaces.SpaceMemberService,
+		memberAPIKeyService interfaces.MemberAPIKeyService,
+	) interfaces.KnowledgeBaseService {
+		svc := service.NewKnowledgeBaseService(
+			repo, kgRepo, chunkRepo, shareRepo, kbShareService,
+			modelService, retrieveEngine, ownership, tenantRepo, fileSvc,
+			storageResolver, graphEngine, asynqClient, taskInspector,
+			taskPendingRepo, dsRepo, syncLogRepo, dsScheduler, audit,
+			resourceCatalog, wikiRepo, spaceMemberService,
+		)
+		if aware, ok := svc.(interface{ SetMemberAPIKeyService(interfaces.MemberAPIKeyService) }); ok {
+			aware.SetMemberAPIKeyService(memberAPIKeyService)
+		}
+		return svc
+	}))
 	must(container.Provide(service.NewGraphSearchService))
 	must(container.Provide(service.NewOrganizationService))
 	must(

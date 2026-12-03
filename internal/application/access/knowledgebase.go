@@ -126,7 +126,7 @@ func ResolveKB(ctx context.Context, request KBRequest, kb *types.KnowledgeBase, 
 	}
 
 	_, isAPIKey := types.TenantAPIKeyScopeFromContext(ctx)
-	isMemberAPIKey := types.IsMemberAPIKeyContext(ctx)
+	memberScope, isMemberAPIKey := types.MemberAPIKeyScopeFromContext(ctx)
 
 	// Member API Keys (ADR-0005) are strictly read-only and restricted to
 	// non-Personal-Vault Spaces with External API Exposure explicitly enabled.
@@ -159,7 +159,9 @@ func ResolveKB(ctx context.Context, request KBRequest, kb *types.KnowledgeBase, 
 		return grant(permission, spaceRole)
 	}
 
-	if kb.TenantID == request.Caller.TenantID {
+	inCallerWorkspace := kb.TenantID == request.Caller.TenantID ||
+		(isMemberAPIKey && memberScope.AllowsTenant(kb.TenantID))
+	if inCallerWorkspace {
 		if isAPIKey {
 			return grant(types.OrgRoleAdmin, types.SpaceRoleSpaceAdmin)
 		}
@@ -195,6 +197,12 @@ func ResolveKB(ctx context.Context, request KBRequest, kb *types.KnowledgeBase, 
 				return nil, ErrForbidden
 			}
 			return grantForCaller(perm, role)
+		}
+
+		// Fail closed for cross-workspace Member API Key access to non-Public-Plaza
+		// Spaces if SpaceRoles is not wired.
+		if isMemberAPIKey && kb.TenantID != request.Caller.TenantID {
+			return nil, ErrForbidden
 		}
 
 		return grantForCaller(types.OrgRoleAdmin, types.SpaceRoleSpaceAdmin)

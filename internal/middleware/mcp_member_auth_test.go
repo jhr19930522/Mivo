@@ -58,10 +58,19 @@ func (f *fakeMemberMCPTenantService) GetTenantByID(_ context.Context, id uint64)
 
 type fakeMemberMCPTenantMemberService struct {
 	interfaces.TenantMemberService
-	members map[string]*types.TenantMember
+	members     map[string]*types.TenantMember
+	membersList map[string][]*types.TenantMember
 }
 
 func (f *fakeMemberMCPTenantMemberService) GetMembership(_ context.Context, userID string, tenantID uint64) (*types.TenantMember, error) {
+	if list, ok := f.membersList[userID]; ok {
+		for _, m := range list {
+			if m != nil && m.TenantID == tenantID {
+				return m, nil
+			}
+		}
+		return nil, errors.New("member not found")
+	}
 	m, ok := f.members[userID]
 	if !ok || m == nil || m.TenantID != tenantID {
 		return nil, errors.New("member not found")
@@ -69,7 +78,24 @@ func (f *fakeMemberMCPTenantMemberService) GetMembership(_ context.Context, user
 	return m, nil
 }
 
+func (f *fakeMemberMCPTenantMemberService) ListByUser(_ context.Context, userID string) ([]*types.TenantMember, error) {
+	if list, ok := f.membersList[userID]; ok {
+		return list, nil
+	}
+	if m, ok := f.members[userID]; ok && m != nil {
+		return []*types.TenantMember{m}, nil
+	}
+	return []*types.TenantMember{}, nil
+}
+
 func (f *fakeMemberMCPTenantMemberService) HasAnyMembers(_ context.Context, tenantID uint64) (bool, error) {
+	for _, list := range f.membersList {
+		for _, m := range list {
+			if m != nil && m.TenantID == tenantID {
+				return true, nil
+			}
+		}
+	}
 	for _, m := range f.members {
 		if m != nil && m.TenantID == tenantID {
 			return true, nil
