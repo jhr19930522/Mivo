@@ -4,6 +4,7 @@ import (
 	"context"
 	"testing"
 
+	"github.com/Tencent/WeKnora/internal/testutil/mivosqlite"
 	"github.com/Tencent/WeKnora/internal/types"
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
@@ -11,8 +12,13 @@ import (
 )
 
 func TestPendingIndexAndFailedIndexVisibilityAndFilters(t *testing.T) {
-	db := setupKBTestDB(t)
-	require.NoError(t, db.AutoMigrate(&types.Knowledge{}, &types.KnowledgeTag{}, &types.KnowledgeTagRelation{}))
+	db := mivosqlite.OpenInMemoryDB(
+		t,
+		mivosqlite.KnowledgeBasesDDL,
+		mivosqlite.KnowledgesDDL,
+		mivosqlite.KnowledgeTagsDDL,
+		mivosqlite.KnowledgeTagRelationsDDL,
+	)
 
 	kbRepo := NewKnowledgeBaseRepository(db)
 	kgRepo := NewKnowledgeRepository(db)

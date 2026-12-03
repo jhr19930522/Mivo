@@ -223,7 +223,7 @@ func newMemberMCPFixture(t *testing.T, withScope bool) *memberMCPFixture {
 				ID: "chunk-eng-1", KnowledgeID: "doc-eng", KnowledgeBaseID: spaceEng.ID,
 				KnowledgeTitle: "RTX 5060 Deployment Guide", KnowledgeFilename: "rtx5060-guide.pdf",
 				Content: "ERR_RTX_OOM_5060: cap BAAI/bge-m3 batch tokens on RTX 5060 8GB GPU.",
-				Score: 0.96, ChunkType: string(types.ChunkTypeText),
+				Score:   0.96, ChunkType: string(types.ChunkTypeText),
 				SourceLocators: types.SourceLocators{
 					{Type: types.SourceLocatorPDF, Page: 7, Quote: "cap BAAI/bge-m3 batch tokens on RTX 5060 8GB GPU"},
 				},
@@ -232,7 +232,7 @@ func newMemberMCPFixture(t *testing.T, withScope bool) *memberMCPFixture {
 				ID: "chunk-public-1", KnowledgeID: "doc-public", KnowledgeBaseID: spacePublic.ID,
 				KnowledgeTitle: "Employee Handbook", KnowledgeFilename: "handbook.pdf",
 				Content: "Company holiday schedule and RTX workstation request policy.",
-				Score: 0.88, ChunkType: string(types.ChunkTypeText),
+				Score:   0.88, ChunkType: string(types.ChunkTypeText),
 				SourceLocators: types.SourceLocators{
 					{Type: types.SourceLocatorPDF, Page: 2, Quote: "RTX workstation request policy"},
 				},
@@ -241,19 +241,19 @@ func newMemberMCPFixture(t *testing.T, withScope bool) *memberMCPFixture {
 				ID: "chunk-secret-1", KnowledgeID: "doc-secret", KnowledgeBaseID: spaceSecret.ID,
 				KnowledgeTitle: "Unexposed Patent Draft", KnowledgeFilename: "patent.docx",
 				Content: "SECRET_PATENT_TOKEN RTX 5060 secret formula",
-				Score: 0.99, ChunkType: string(types.ChunkTypeText),
+				Score:   0.99, ChunkType: string(types.ChunkTypeText),
 			},
 			{
 				ID: "chunk-hr-1", KnowledgeID: "doc-hr", KnowledgeBaseID: spaceHR.ID,
 				KnowledgeTitle: "Executive Compensation", KnowledgeFilename: "comp.xlsx",
 				Content: "HR_COMP_SECRET RTX 5060 bonus table",
-				Score: 0.99, ChunkType: string(types.ChunkTypeText),
+				Score:   0.99, ChunkType: string(types.ChunkTypeText),
 			},
 			{
 				ID: "chunk-vault-1", KnowledgeID: "doc-vault", KnowledgeBaseID: spaceVault.ID,
 				KnowledgeTitle: "Alice Private Diary", KnowledgeFilename: "diary.md",
 				Content: "VAULT_PRIVATE_NOTE RTX 5060 personal memo",
-				Score: 0.99, ChunkType: string(types.ChunkTypeText),
+				Score:   0.99, ChunkType: string(types.ChunkTypeText),
 			},
 		},
 	}

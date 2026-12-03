@@ -303,7 +303,9 @@ func BuildContainer(container *dig.Container) *dig.Container {
 			taskPendingRepo, dsRepo, syncLogRepo, dsScheduler, audit,
 			resourceCatalog, wikiRepo, spaceMemberService,
 		)
-		if aware, ok := svc.(interface{ SetMemberAPIKeyService(interfaces.MemberAPIKeyService) }); ok {
+		if aware, ok := svc.(interface {
+			SetMemberAPIKeyService(interfaces.MemberAPIKeyService)
+		}); ok {
 			aware.SetMemberAPIKeyService(memberAPIKeyService)
 		}
 		return svc
@@ -2295,7 +2297,9 @@ func startSpaceIndexScheduler(
 	if sched == nil {
 		return
 	}
-	if aware, ok := kbSvc.(interface{ SetIndexScheduler(*indexscheduler.Scheduler) }); ok {
+	if aware, ok := kbSvc.(interface {
+		SetIndexScheduler(*indexscheduler.Scheduler)
+	}); ok {
 		aware.SetIndexScheduler(sched)
 	}
 	if err := sched.Start(context.Background()); err != nil {

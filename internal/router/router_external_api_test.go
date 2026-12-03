@@ -393,7 +393,9 @@ func newExternalAPIFullEnv(t *testing.T) *externalAPIFullEnv {
 		kbRepo, kgRepo, nil, nil, nil, nil, nil, nil, tenantRepo, nil, nil, nil,
 		spaceRBACNoopEnqueuer{}, nil, nil, nil, nil, nil, nil, nil, nil, spaceSvc,
 	)
-	if aware, ok := kbSvc.(interface{ SetMemberAPIKeyService(interfaces.MemberAPIKeyService) }); ok {
+	if aware, ok := kbSvc.(interface {
+		SetMemberAPIKeyService(interfaces.MemberAPIKeyService)
+	}); ok {
 		aware.SetMemberAPIKeyService(memberKeySvc)
 	}
 

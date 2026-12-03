@@ -5,19 +5,16 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Tencent/WeKnora/internal/testutil/mivosqlite"
 	"github.com/Tencent/WeKnora/internal/types"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	"gorm.io/driver/sqlite"
 	"gorm.io/gorm"
 )
 
 func setupMemberAPIKeyTestDB(t *testing.T) *gorm.DB {
 	t.Helper()
-	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
-	require.NoError(t, err)
-	require.NoError(t, db.AutoMigrate(&types.MemberAPIKey{}))
-	return db
+	return mivosqlite.OpenInMemoryDB(t, mivosqlite.MemberAPIKeysDDL)
 }
 
 func TestMemberAPIKeyRepository_CRUDHashLookupAndOwnerScopedRevoke(t *testing.T) {

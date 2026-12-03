@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Tencent/WeKnora/internal/testutil/mivosqlite"
 	"github.com/Tencent/WeKnora/internal/types"
 	"github.com/Tencent/WeKnora/internal/types/interfaces"
 	"github.com/stretchr/testify/assert"
@@ -52,30 +53,9 @@ CREATE TABLE IF NOT EXISTS task_dead_letters (
 );
 `
 
-const taskQueueKnowledgeBaseTestDDL = `
-CREATE TABLE IF NOT EXISTS knowledge_bases (
-    profile_config TEXT,
-    generated_profile TEXT,
-    id         VARCHAR(64) PRIMARY KEY,
-    tenant_id  INTEGER NOT NULL,
-    deleted_at DATETIME
-);
-`
+const taskQueueKnowledgeBaseTestDDL = mivosqlite.KnowledgeBasesDDL
 
-const taskQueueKnowledgeTestDDL = `
-CREATE TABLE IF NOT EXISTS knowledges (
-    profile TEXT,
-    id                     VARCHAR(64) PRIMARY KEY,
-    tenant_id              INTEGER NOT NULL,
-    knowledge_base_id      VARCHAR(64) NOT NULL,
-    parse_status           VARCHAR(32) NOT NULL,
-    pending_subtasks_count INTEGER NOT NULL DEFAULT 0,
-    error_message          TEXT,
-    processed_at           DATETIME,
-    updated_at             DATETIME,
-    deleted_at             DATETIME
-);
-`
+const taskQueueKnowledgeTestDDL = mivosqlite.KnowledgesDDL
 
 func setupTaskQueueTestDB(t *testing.T) *gorm.DB {
 	t.Helper()
@@ -385,13 +365,7 @@ func TestTaskPendingOps_DeleteByScope_RejectsMissingScope(t *testing.T) {
 
 func TestTaskPendingOps_EnqueueIfKnowledgeBaseActive(t *testing.T) {
 	db := setupTaskQueueTestDB(t)
-	require.NoError(t, db.Exec(`CREATE TABLE knowledge_bases (
-    profile_config TEXT,
-    generated_profile TEXT,
-		id VARCHAR(64) PRIMARY KEY,
-		tenant_id INTEGER NOT NULL,
-		deleted_at DATETIME
-	)`).Error)
+	mivosqlite.ApplyDDLs(t, db, mivosqlite.KnowledgeBasesDDL)
 	require.NoError(t, db.Exec(
 		"INSERT INTO knowledge_bases (id, tenant_id, deleted_at) VALUES (?, ?, NULL), (?, ?, ?), (?, ?, NULL)",
 		"kb-active", 1, "kb-deleted", 1, time.Now(), "kb-t2", 2,

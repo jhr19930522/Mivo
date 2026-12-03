@@ -1,9 +1,9 @@
 package runtime_test
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 
 	"github.com/Tencent/WeKnora/internal/models/api"
@@ -98,8 +98,15 @@ func overlayWithIcon(icon string) string {
 	return `{"providers": {"lab": {"icon": ` + quoteJSON(icon) + `}}}`
 }
 
-// quoteJSON is enough for the paths used here (no escaping needed).
-func quoteJSON(s string) string { return `"` + strings.ReplaceAll(s, `"`, `\"`) + `"` }
+// quoteJSON encodes s as a valid JSON string literal (preserving Windows
+// backslashes so absolute-path checks run instead of failing JSON decoding).
+func quoteJSON(s string) string {
+	b, err := json.Marshal(s)
+	if err != nil {
+		panic(err)
+	}
+	return string(b)
+}
 
 func TestApplyOverlay_IconAcceptsInlineAndContainedFiles(t *testing.T) {
 	registerTestVendors(t)

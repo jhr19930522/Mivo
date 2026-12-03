@@ -125,15 +125,15 @@ func newMemberMCPAuthTestEngine(
 		userID, _ := types.UserIDFromContext(ctx)
 		principal, _ := types.PrincipalFromContext(ctx)
 		*capture = map[string]any{
-			"endpoint":            ep,
-			"memberScope":         memberScope,
-			"hasMemberScope":      hasMemberScope,
+			"endpoint":             ep,
+			"memberScope":          memberScope,
+			"hasMemberScope":       hasMemberScope,
 			"hasTenantAPIKeyScope": hasTenantAPIKeyScope,
-			"tenantID":            tenantID,
-			"userID":              userID,
-			"caller":              types.CallerFromContext(ctx),
-			"principal":           principal,
-			"authSource":          types.PrincipalAuthSourceFromContext(ctx),
+			"tenantID":             tenantID,
+			"userID":               userID,
+			"caller":               types.CallerFromContext(ctx),
+			"principal":            principal,
+			"authSource":           types.PrincipalAuthSourceFromContext(ctx),
 		}
 		c.Status(http.StatusNoContent)
 	})
@@ -247,9 +247,9 @@ func TestMemberAPIKeyMCPAuthRejectsInvalidRevokedExpiredOrInactive(t *testing.T)
 	}
 	memberSvc := &fakeMemberMCPTenantMemberService{
 		members: map[string]*types.TenantMember{
-			"alice":         {TenantID: 42, UserID: "alice", Role: types.TenantRoleViewer, Status: types.TenantMemberStatusActive},
-			"alice-99":      {TenantID: 99, UserID: "alice-99", Role: types.TenantRoleViewer, Status: types.TenantMemberStatusActive},
-			"alice-100":     {TenantID: 100, UserID: "alice-100", Role: types.TenantRoleViewer, Status: types.TenantMemberStatusActive},
+			"alice":     {TenantID: 42, UserID: "alice", Role: types.TenantRoleViewer, Status: types.TenantMemberStatusActive},
+			"alice-99":  {TenantID: 99, UserID: "alice-99", Role: types.TenantRoleViewer, Status: types.TenantMemberStatusActive},
+			"alice-100": {TenantID: 100, UserID: "alice-100", Role: types.TenantRoleViewer, Status: types.TenantMemberStatusActive},
 		},
 	}
 
@@ -317,9 +317,9 @@ func TestRESTMemberAPIKeyAuthEnforcesIdenticalInactiveTenantAndUserChecks(t *tes
 	}
 	memberSvc := &fakeMemberMCPTenantMemberService{
 		members: map[string]*types.TenantMember{
-			"alice":         {TenantID: 42, UserID: "alice", Role: types.TenantRoleViewer, Status: types.TenantMemberStatusActive},
-			"alice-99":      {TenantID: 99, UserID: "alice-99", Role: types.TenantRoleViewer, Status: types.TenantMemberStatusActive},
-			"alice-100":     {TenantID: 100, UserID: "alice-100", Role: types.TenantRoleViewer, Status: types.TenantMemberStatusActive},
+			"alice":     {TenantID: 42, UserID: "alice", Role: types.TenantRoleViewer, Status: types.TenantMemberStatusActive},
+			"alice-99":  {TenantID: 99, UserID: "alice-99", Role: types.TenantRoleViewer, Status: types.TenantMemberStatusActive},
+			"alice-100": {TenantID: 100, UserID: "alice-100", Role: types.TenantRoleViewer, Status: types.TenantMemberStatusActive},
 		},
 	}
 

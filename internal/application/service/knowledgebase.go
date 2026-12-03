@@ -47,27 +47,27 @@ const kbDeleteTaskMaxRetry = 3
 
 // knowledgeBaseService implements the knowledge base service interface
 type knowledgeBaseService struct {
-	repo            interfaces.KnowledgeBaseRepository
-	kgRepo          interfaces.KnowledgeRepository
-	chunkRepo       interfaces.ChunkRepository
-	shareRepo       interfaces.KBShareRepository
-	kbShareService  interfaces.KBShareService
-	modelService    interfaces.ModelService
-	retrieveEngine  interfaces.RetrieveEngineRegistry
-	ownership       retriever.TenantStoreOwnership
-	tenantRepo      interfaces.TenantRepository
-	fileSvc         interfaces.FileService
-	storageResolver interfaces.StorageBackendResolver
-	graphEngine     interfaces.RetrieveGraphRepository
-	asynqClient     interfaces.TaskEnqueuer
-	taskInspector   interfaces.TaskInspector
-	taskPendingRepo interfaces.TaskPendingOpsRepository
-	dsRepo          interfaces.DataSourceRepository
-	syncLogRepo     interfaces.SyncLogRepository
-	dsScheduler     *datasource.Scheduler
-	audit              interfaces.AuditLogService
-	resourceCatalog    interfaces.ResourceCatalog
-	wikiRepo           interfaces.WikiPageRepository
+	repo                interfaces.KnowledgeBaseRepository
+	kgRepo              interfaces.KnowledgeRepository
+	chunkRepo           interfaces.ChunkRepository
+	shareRepo           interfaces.KBShareRepository
+	kbShareService      interfaces.KBShareService
+	modelService        interfaces.ModelService
+	retrieveEngine      interfaces.RetrieveEngineRegistry
+	ownership           retriever.TenantStoreOwnership
+	tenantRepo          interfaces.TenantRepository
+	fileSvc             interfaces.FileService
+	storageResolver     interfaces.StorageBackendResolver
+	graphEngine         interfaces.RetrieveGraphRepository
+	asynqClient         interfaces.TaskEnqueuer
+	taskInspector       interfaces.TaskInspector
+	taskPendingRepo     interfaces.TaskPendingOpsRepository
+	dsRepo              interfaces.DataSourceRepository
+	syncLogRepo         interfaces.SyncLogRepository
+	dsScheduler         *datasource.Scheduler
+	audit               interfaces.AuditLogService
+	resourceCatalog     interfaces.ResourceCatalog
+	wikiRepo            interfaces.WikiPageRepository
 	spaceMemberService  interfaces.SpaceMemberService
 	memberAPIKeyService interfaces.MemberAPIKeyService
 	indexScheduler      *indexscheduler.Scheduler

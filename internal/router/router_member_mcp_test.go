@@ -264,35 +264,35 @@ func newMemberMCPRouterTestEnv(t *testing.T) *memberMCPRouterTestEnv {
 			SpaceType: types.SpaceTypePublicPlaza, ExternalAPIEnabled: true,
 			TenantID: 1, CreatorID: "alice",
 			IndexingStrategy: types.IndexingStrategy{VectorEnabled: true, KeywordEnabled: true},
-			CreatedAt: now, UpdatedAt: now,
+			CreatedAt:        now, UpdatedAt: now,
 		},
 		{
 			ID: "space-eng-exposed", Name: "Engineering Exposed", Type: types.KnowledgeBaseTypeDocument,
 			SpaceType: types.SpaceTypeDepartmentProject, ExternalAPIEnabled: true,
 			TenantID: 1, CreatorID: "alice",
 			IndexingStrategy: types.IndexingStrategy{VectorEnabled: true, KeywordEnabled: true},
-			CreatedAt: now, UpdatedAt: now,
+			CreatedAt:        now, UpdatedAt: now,
 		},
 		{
 			ID: "space-eng-private", Name: "Engineering Private", Type: types.KnowledgeBaseTypeDocument,
 			SpaceType: types.SpaceTypeDepartmentProject, ExternalAPIEnabled: false,
 			TenantID: 1, CreatorID: "alice",
 			IndexingStrategy: types.IndexingStrategy{VectorEnabled: true, KeywordEnabled: true},
-			CreatedAt: now, UpdatedAt: now,
+			CreatedAt:        now, UpdatedAt: now,
 		},
 		{
 			ID: "space-alice-vault", Name: "Alice Personal Vault", Type: types.KnowledgeBaseTypeDocument,
 			SpaceType: types.SpaceTypePersonalVault, ExternalAPIEnabled: false,
 			TenantID: 1, CreatorID: "alice",
 			IndexingStrategy: types.IndexingStrategy{VectorEnabled: true, KeywordEnabled: true},
-			CreatedAt: now, UpdatedAt: now,
+			CreatedAt:        now, UpdatedAt: now,
 		},
 		{
 			ID: "space-bob-vault", Name: "Bob Personal Vault", Type: types.KnowledgeBaseTypeDocument,
 			SpaceType: types.SpaceTypePersonalVault, ExternalAPIEnabled: false,
 			TenantID: 1, CreatorID: "bob",
 			IndexingStrategy: types.IndexingStrategy{VectorEnabled: true, KeywordEnabled: true},
-			CreatedAt: now, UpdatedAt: now,
+			CreatedAt:        now, UpdatedAt: now,
 		},
 	}
 	for _, sp := range spaces {
@@ -337,7 +337,9 @@ func newMemberMCPRouterTestEnv(t *testing.T) *memberMCPRouterTestEnv {
 		kbRepo, kgRepo, nil, nil, nil, nil, nil, nil, tenantRepo, nil, nil, nil,
 		spaceRBACNoopEnqueuer{}, nil, nil, nil, nil, nil, nil, nil, nil, spaceSvc,
 	)
-	if aware, ok := realKBSvc.(interface{ SetMemberAPIKeyService(interfaces.MemberAPIKeyService) }); ok {
+	if aware, ok := realKBSvc.(interface {
+		SetMemberAPIKeyService(interfaces.MemberAPIKeyService)
+	}); ok {
 		aware.SetMemberAPIKeyService(memberKeySvc)
 	}
 
@@ -349,7 +351,7 @@ func newMemberMCPRouterTestEnv(t *testing.T) *memberMCPRouterTestEnv {
 				ID: "chunk-eng-1", KnowledgeID: "doc-eng-exposed", KnowledgeBaseID: "space-eng-exposed",
 				KnowledgeTitle: "GPU Architecture", KnowledgeFilename: "gpu-arch.pdf",
 				Content: "MIVO_GPU_CAP: RTX 5060 runs BAAI/bge-m3 at 1024 dimensions.",
-				Score: 0.95, ChunkType: string(types.ChunkTypeText),
+				Score:   0.95, ChunkType: string(types.ChunkTypeText),
 				SourceLocators: types.SourceLocators{
 					{Type: types.SourceLocatorPDF, Page: 4, Quote: "RTX 5060 runs BAAI/bge-m3 at 1024 dimensions"},
 				},
@@ -358,7 +360,7 @@ func newMemberMCPRouterTestEnv(t *testing.T) *memberMCPRouterTestEnv {
 				ID: "chunk-pub-1", KnowledgeID: "doc-public", KnowledgeBaseID: "space-public",
 				KnowledgeTitle: "Onboarding Guide", KnowledgeFilename: "onboarding.pdf",
 				Content: "Welcome to Mivo! BAAI/bge-m3 powers semantic retrieval.",
-				Score: 0.85, ChunkType: string(types.ChunkTypeText),
+				Score:   0.85, ChunkType: string(types.ChunkTypeText),
 				SourceLocators: types.SourceLocators{
 					{Type: types.SourceLocatorPDF, Page: 1, Quote: "BAAI/bge-m3 powers semantic retrieval"},
 				},
@@ -367,13 +369,13 @@ func newMemberMCPRouterTestEnv(t *testing.T) *memberMCPRouterTestEnv {
 				ID: "chunk-priv-1", KnowledgeID: "doc-eng-private", KnowledgeBaseID: "space-eng-private",
 				KnowledgeTitle: "Unexposed Specs", KnowledgeFilename: "unexposed.pdf",
 				Content: "PRIVATE_UNEXPOSED BAAI/bge-m3 internal benchmark",
-				Score: 0.99, ChunkType: string(types.ChunkTypeText),
+				Score:   0.99, ChunkType: string(types.ChunkTypeText),
 			},
 			{
 				ID: "chunk-vault-1", KnowledgeID: "doc-alice-vault", KnowledgeBaseID: "space-alice-vault",
 				KnowledgeTitle: "Alice Vault Secret", KnowledgeFilename: "secret.md",
 				Content: "ALICE_VAULT_SECRET BAAI/bge-m3 private notes",
-				Score: 0.99, ChunkType: string(types.ChunkTypeText),
+				Score:   0.99, ChunkType: string(types.ChunkTypeText),
 			},
 		},
 	}
@@ -786,7 +788,7 @@ func TestMivoMemberMCP_CrossWorkspaceKeyAccessAndPreviewEndpoint(t *testing.T) {
 			SpaceType: types.SpaceTypePersonalVault, ExternalAPIEnabled: false,
 			TenantID: personalTenant, CreatorID: "dave",
 			IndexingStrategy: types.IndexingStrategy{VectorEnabled: true, KeywordEnabled: true},
-			CreatedAt: now, UpdatedAt: now,
+			CreatedAt:        now, UpdatedAt: now,
 		},
 		// Team workspace has exposed Public Plaza, exposed joined Dept Space, unexposed Dept Space, and non-member Dept Space.
 		{
@@ -794,28 +796,28 @@ func TestMivoMemberMCP_CrossWorkspaceKeyAccessAndPreviewEndpoint(t *testing.T) {
 			SpaceType: types.SpaceTypePublicPlaza, ExternalAPIEnabled: true,
 			TenantID: teamTenant, CreatorID: "owner",
 			IndexingStrategy: types.IndexingStrategy{VectorEnabled: true, KeywordEnabled: true},
-			CreatedAt: now, UpdatedAt: now,
+			CreatedAt:        now, UpdatedAt: now,
 		},
 		{
 			ID: "team-eng", Name: "Acme Engineering", Type: types.KnowledgeBaseTypeDocument,
 			SpaceType: types.SpaceTypeDepartmentProject, ExternalAPIEnabled: true,
 			TenantID: teamTenant, CreatorID: "owner",
 			IndexingStrategy: types.IndexingStrategy{VectorEnabled: true, KeywordEnabled: true},
-			CreatedAt: now, UpdatedAt: now,
+			CreatedAt:        now, UpdatedAt: now,
 		},
 		{
 			ID: "team-eng-unexposed", Name: "Acme Drafts", Type: types.KnowledgeBaseTypeDocument,
 			SpaceType: types.SpaceTypeDepartmentProject, ExternalAPIEnabled: false,
 			TenantID: teamTenant, CreatorID: "owner",
 			IndexingStrategy: types.IndexingStrategy{VectorEnabled: true, KeywordEnabled: true},
-			CreatedAt: now, UpdatedAt: now,
+			CreatedAt:        now, UpdatedAt: now,
 		},
 		{
 			ID: "team-hr-nonmember", Name: "Acme HR", Type: types.KnowledgeBaseTypeDocument,
 			SpaceType: types.SpaceTypeDepartmentProject, ExternalAPIEnabled: true,
 			TenantID: teamTenant, CreatorID: "owner",
 			IndexingStrategy: types.IndexingStrategy{VectorEnabled: true, KeywordEnabled: true},
-			CreatedAt: now, UpdatedAt: now,
+			CreatedAt:        now, UpdatedAt: now,
 		},
 		// Disabled workspace Space must never appear.
 		{
@@ -823,7 +825,7 @@ func TestMivoMemberMCP_CrossWorkspaceKeyAccessAndPreviewEndpoint(t *testing.T) {
 			SpaceType: types.SpaceTypePublicPlaza, ExternalAPIEnabled: true,
 			TenantID: disabledTenant, CreatorID: "owner",
 			IndexingStrategy: types.IndexingStrategy{VectorEnabled: true, KeywordEnabled: true},
-			CreatedAt: now, UpdatedAt: now,
+			CreatedAt:        now, UpdatedAt: now,
 		},
 	}
 	for _, sp := range spaces {
@@ -860,7 +862,9 @@ func TestMivoMemberMCP_CrossWorkspaceKeyAccessAndPreviewEndpoint(t *testing.T) {
 		kbRepo, kgRepo, nil, nil, nil, nil, nil, nil, tenantRepo, nil, nil, nil,
 		spaceRBACNoopEnqueuer{}, nil, nil, nil, nil, nil, nil, nil, nil, spaceSvc,
 	)
-	if aware, ok := realKBSvc.(interface{ SetMemberAPIKeyService(interfaces.MemberAPIKeyService) }); ok {
+	if aware, ok := realKBSvc.(interface {
+		SetMemberAPIKeyService(interfaces.MemberAPIKeyService)
+	}); ok {
 		aware.SetMemberAPIKeyService(memberKeySvc)
 	}
 

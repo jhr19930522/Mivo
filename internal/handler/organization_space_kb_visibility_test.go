@@ -9,52 +9,18 @@ import (
 
 	"github.com/Tencent/WeKnora/internal/application/repository"
 	"github.com/Tencent/WeKnora/internal/application/service"
+	"github.com/Tencent/WeKnora/internal/testutil/mivosqlite"
 	"github.com/Tencent/WeKnora/internal/types"
 	"github.com/Tencent/WeKnora/internal/types/interfaces"
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/require"
-	"gorm.io/driver/sqlite"
 	"gorm.io/gorm"
 )
 
-// spaceVisibilityDDL mirrors the tables the per-space KB listing reads, taken
-// from migrations/sqlite/000000_init.up.sql (plus the knowledge_bases DDL kept
-// in sync with repository/knowledgebase_sqlite_test.go).
+// spaceVisibilityDDL mirrors the organization/share tables the per-space KB
+// listing reads, while `knowledge_bases` comes from the shared canonical
+// mivosqlite.KnowledgeBasesDDL so schema additions never silently drift.
 const spaceVisibilityDDL = `
-CREATE TABLE IF NOT EXISTS knowledge_bases (
-    profile_config TEXT,
-    generated_profile TEXT,
-    id VARCHAR(36) PRIMARY KEY,
-    name VARCHAR(255) NOT NULL,
-    description TEXT,
-    tenant_id INTEGER NOT NULL,
-    type VARCHAR(32) NOT NULL DEFAULT 'document',
-    space_type VARCHAR(32) NOT NULL DEFAULT 'department_project',
-    external_api_enabled BOOLEAN NOT NULL DEFAULT 0,
-    chunking_config TEXT NOT NULL DEFAULT '{}',
-    image_processing_config TEXT NOT NULL DEFAULT '{}',
-    embedding_model_id VARCHAR(64) NOT NULL,
-    summary_model_id VARCHAR(64) NOT NULL,
-    cos_config TEXT NOT NULL DEFAULT '{}',
-    storage_provider_config TEXT DEFAULT NULL,
-    vlm_config TEXT NOT NULL DEFAULT '{}',
-    extract_config TEXT NULL DEFAULT NULL,
-    faq_config TEXT,
-    question_generation_config TEXT NULL,
-    auto_tag_config TEXT NULL,
-    is_temporary BOOLEAN NOT NULL DEFAULT 0,
-    is_pinned INTEGER NOT NULL DEFAULT 0,
-    pinned_at DATETIME NULL,
-    asr_config TEXT,
-    vector_store_id VARCHAR(36),
-    storage_backend_id VARCHAR(36),
-    wiki_config TEXT,
-    indexing_strategy TEXT,
-    creator_id VARCHAR(36),
-    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
-    updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
-    deleted_at DATETIME
-);
 CREATE TABLE IF NOT EXISTS organizations (
     id VARCHAR(36) PRIMARY KEY,
     name VARCHAR(255) NOT NULL,
@@ -185,9 +151,7 @@ const (
 
 func newSpaceVisibilityEnv(t *testing.T) *spaceVisibilityEnv {
 	t.Helper()
-	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
-	require.NoError(t, err)
-	require.NoError(t, db.Exec(spaceVisibilityDDL).Error)
+	db := mivosqlite.OpenInMemoryDB(t, mivosqlite.KnowledgeBasesDDL, spaceVisibilityDDL)
 
 	orgRepo := repository.NewOrganizationRepository(db)
 	kbRepo := repository.NewKnowledgeBaseRepository(db)

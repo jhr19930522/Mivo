@@ -210,7 +210,9 @@ func newIndexingTestEnv(t *testing.T) *indexingTestEnv {
 		kbRepo, kgRepo, chunkRepo, nil, nil, modelSvc, nil, nil, nil, fileSvc, nil, nil,
 		queue, nil, nil, nil, nil, nil, nil, nil, nil, spaceSvc,
 	)
-	if aware, ok := kbSvc.(interface{ SetIndexScheduler(*indexscheduler.Scheduler) }); ok {
+	if aware, ok := kbSvc.(interface {
+		SetIndexScheduler(*indexscheduler.Scheduler)
+	}); ok {
 		aware.SetIndexScheduler(sched)
 	}
 

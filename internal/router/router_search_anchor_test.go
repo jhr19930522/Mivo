@@ -106,8 +106,8 @@ func TestSearchEndpointsReturnSourceLocatorsAndStructuredAnchors(t *testing.T) {
 	var globalResp struct {
 		Success bool `json:"success"`
 		Data    []struct {
-			ID             string               `json:"id"`
-			SourceLocators types.SourceLocators `json:"source_locators"`
+			ID             string                 `json:"id"`
+			SourceLocators types.SourceLocators   `json:"source_locators"`
 			Anchor         *types.SearchHitAnchor `json:"anchor"`
 		} `json:"data"`
 	}

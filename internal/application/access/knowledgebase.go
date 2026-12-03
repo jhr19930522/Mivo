@@ -169,6 +169,12 @@ func ResolveKB(ctx context.Context, request KBRequest, kb *types.KnowledgeBase, 
 		// Evaluate Mivo Space Role via the single canonical Space-tier resolver
 		// whenever the target is a Public Plaza or SpaceRoles is wired for a human Member.
 		hasHumanCaller := request.Caller.UserID != "" && !types.IsSyntheticUserID(request.Caller.UserID)
+		// Fail closed on Department/Project Spaces whenever SpaceRoles is not
+		// wired or the caller lacks a concrete human Member identity; never
+		// silently promote a same-tenant non-member to SpaceRoleSpaceAdmin.
+		if kb.SpaceType == types.SpaceTypeDepartmentProject && (request.SpaceRoles == nil || !hasHumanCaller) {
+			return nil, ErrForbidden
+		}
 		if kb.SpaceType == types.SpaceTypePublicPlaza || (request.SpaceRoles != nil && hasHumanCaller) {
 			var explicitRole types.SpaceRole
 			var hasExplicit bool
@@ -199,9 +205,9 @@ func ResolveKB(ctx context.Context, request KBRequest, kb *types.KnowledgeBase, 
 			return grantForCaller(perm, role)
 		}
 
-		// Fail closed for cross-workspace Member API Key access to non-Public-Plaza
-		// Spaces if SpaceRoles is not wired.
-		if isMemberAPIKey && kb.TenantID != request.Caller.TenantID {
+		// Fail closed for Member API Key access to non-Public-Plaza Spaces
+		// whenever SpaceRoles is not wired (same-workspace or cross-workspace).
+		if isMemberAPIKey {
 			return nil, ErrForbidden
 		}
 

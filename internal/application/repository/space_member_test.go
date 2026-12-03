@@ -5,18 +5,15 @@ import (
 	"errors"
 	"testing"
 
+	"github.com/Tencent/WeKnora/internal/testutil/mivosqlite"
 	"github.com/Tencent/WeKnora/internal/types"
 	"github.com/stretchr/testify/require"
-	"gorm.io/driver/sqlite"
 	"gorm.io/gorm"
 )
 
 func openSpaceMemberTestDB(t *testing.T) *gorm.DB {
 	t.Helper()
-	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
-	require.NoError(t, err)
-	require.NoError(t, db.AutoMigrate(&types.SpaceMember{}))
-	return db
+	return mivosqlite.OpenInMemoryDB(t, mivosqlite.SpaceMembersDDL)
 }
 
 func TestSpaceMemberRepositoryCRUDAndIdempotency(t *testing.T) {

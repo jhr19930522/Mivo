@@ -89,8 +89,13 @@ func AuthorizeSpaceKBAccessWithContext(
 			return ctx, apperrors.NewNotFoundError("knowledge base not found")
 		}
 		// Enforce Mivo three-tier Space boundaries whenever SpaceRoles is wired,
-		// the caller uses a Member API Key, OR the target Space is a Personal Vault.
-		if isMemberAPIKey || kb.SpaceType == types.SpaceTypePersonalVault || (spaceRoles != nil && kb.TenantID == requestTenantID) {
+		// the caller uses a Member API Key, the target Space is a Personal Vault,
+		// OR the target Space carries an explicit Mivo SpaceType inside the
+		// caller's workspace (ensuring Department/Project Spaces fail closed when
+		// SpaceRoles is nil instead of silently granting tenant-wide read access).
+		if isMemberAPIKey ||
+			kb.SpaceType == types.SpaceTypePersonalVault ||
+			(kb.TenantID == requestTenantID && (spaceRoles != nil || kb.SpaceType.IsValid())) {
 			if !isMemberAPIKey && HasKBGrant(ctx, kb.ID, kb.TenantID, types.OrgRoleViewer) && kb.SpaceType != types.SpaceTypePersonalVault {
 				continue
 			}
