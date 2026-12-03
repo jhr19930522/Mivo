@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Tencent/WeKnora/internal/testutil/mivosqlite"
 	"github.com/Tencent/WeKnora/internal/types"
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
@@ -12,8 +13,7 @@ import (
 )
 
 func TestGlobalTagDictionaryRepository_CRUDAndActiveNameLookup(t *testing.T) {
-	db := setupKnowledgeTestDB(t)
-	require.NoError(t, db.AutoMigrate(&types.GlobalTagDictionaryEntry{}))
+	db := mivosqlite.OpenInMemoryDB(t, mivosqlite.GlobalTagDictionaryDDL)
 
 	repo := NewGlobalTagDictionaryRepository(db)
 	ctx := context.Background()

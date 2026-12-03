@@ -119,6 +119,34 @@ func resolveMemberAPIKeySession(
 		}
 	}
 
+	activeTenantIDs := []uint64{key.TenantID}
+	if memberSvc != nil {
+		if memberships, listErr := memberSvc.ListByUser(ctx, user.ID); listErr == nil {
+			seenTenants := map[uint64]struct{}{key.TenantID: {}}
+			for _, m := range memberships {
+				if m == nil || m.TenantID == 0 {
+					continue
+				}
+				if _, dup := seenTenants[m.TenantID]; dup {
+					continue
+				}
+				if m.Status != "" && !strings.EqualFold(string(m.Status), string(types.TenantMemberStatusActive)) {
+					continue
+				}
+				if tenantSvc != nil {
+					t, tErr := tenantSvc.GetTenantByID(ctx, m.TenantID)
+					if tErr != nil || t == nil ||
+						strings.EqualFold(t.Status, "inactive") ||
+						strings.EqualFold(t.Status, "disabled") {
+						continue
+					}
+				}
+				seenTenants[m.TenantID] = struct{}{}
+				activeTenantIDs = append(activeTenantIDs, m.TenantID)
+			}
+		}
+	}
+
 	session := authSession{
 		User:        user,
 		Principal:   types.Principal{Type: types.PrincipalMemberAPIKey, ID: fmt.Sprintf("%s:%d", user.ID, key.ID)},
@@ -128,11 +156,12 @@ func resolveMemberAPIKeySession(
 		SystemAdmin: false,
 		AuthSource:  types.AuthSourceMemberAPIKey,
 		MemberAPIKeyScope: &types.MemberAPIKeyScope{
-			KeyID:     key.ID,
-			Name:      key.Name,
-			UserID:    user.ID,
-			TenantID:  key.TenantID,
-			KeyPrefix: key.KeyPrefix,
+			KeyID:           key.ID,
+			Name:            key.Name,
+			UserID:          user.ID,
+			TenantID:        key.TenantID,
+			KeyPrefix:       key.KeyPrefix,
+			ActiveTenantIDs: activeTenantIDs,
 		},
 	}
 	return key, session, true

@@ -3,66 +3,24 @@ package repository
 import (
 	"testing"
 
+	"github.com/Tencent/WeKnora/internal/testutil/mivosqlite"
 	"github.com/Tencent/WeKnora/internal/types"
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	"gorm.io/driver/sqlite"
 	"gorm.io/gorm"
 )
 
-// knowledgeBasesTestDDL mirrors the `knowledge_bases` section of
-// migrations/sqlite/000000_init.up.sql. We inline the DDL here instead of
-// using GORM AutoMigrate because KnowledgeBase carries fields tagged with
-// `type:jsonb`, which AutoMigrate does not map cleanly onto SQLite.
-const knowledgeBasesTestDDL = `
-CREATE TABLE IF NOT EXISTS knowledge_bases (
-    profile_config TEXT,
-    generated_profile TEXT,
-    id VARCHAR(36) PRIMARY KEY,
-    name VARCHAR(255) NOT NULL,
-    description TEXT,
-    tenant_id INTEGER NOT NULL,
-    type VARCHAR(32) NOT NULL DEFAULT 'document',
-    space_type VARCHAR(32) NOT NULL DEFAULT 'department_project',
-    external_api_enabled BOOLEAN NOT NULL DEFAULT 0,
-    index_schedule_mode VARCHAR(16) NOT NULL DEFAULT 'realtime',
-    index_cron_expr VARCHAR(64) NOT NULL DEFAULT '',
-    chunking_config TEXT NOT NULL DEFAULT '{}',
-    image_processing_config TEXT NOT NULL DEFAULT '{}',
-    embedding_model_id VARCHAR(64) NOT NULL,
-    summary_model_id VARCHAR(64) NOT NULL,
-    cos_config TEXT NOT NULL DEFAULT '{}',
-    storage_provider_config TEXT DEFAULT NULL,
-    vlm_config TEXT NOT NULL DEFAULT '{}',
-    extract_config TEXT NULL DEFAULT NULL,
-    faq_config TEXT,
-    question_generation_config TEXT NULL,
-    auto_tag_config TEXT NULL,
-    is_temporary BOOLEAN NOT NULL DEFAULT 0,
-    is_pinned INTEGER NOT NULL DEFAULT 0,
-    pinned_at DATETIME NULL,
-    asr_config TEXT,
-    vector_store_id VARCHAR(36),
-    storage_backend_id VARCHAR(36),
-    wiki_config TEXT,
-    indexing_strategy TEXT,
-    creator_id VARCHAR(36),
-    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
-    updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
-    deleted_at DATETIME
-);
-`
+// knowledgeBasesTestDDL aliases the single shared canonical SQLite DDL for
+// `knowledge_bases` so every repository test stays in lockstep with
+// types.KnowledgeBase and Mivo migrations (000138+).
+const knowledgeBasesTestDDL = mivosqlite.KnowledgeBasesDDL
 
-// setupKBTestDB creates an in-memory SQLite database containing the
-// knowledge_bases table with the vector_store_id column included, so that
-// tests can exercise the GORM behavior of the VectorStoreID field.
+// setupKBTestDB creates an in-memory SQLite database containing the canonical
+// knowledge_bases table so tests can exercise GORM behavior on KnowledgeBase.
 func setupKBTestDB(t *testing.T) *gorm.DB {
 	t.Helper()
-	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
-	require.NoError(t, err)
-	require.NoError(t, db.Exec(knowledgeBasesTestDDL).Error)
-	return db
+	return mivosqlite.OpenInMemoryDB(t, mivosqlite.KnowledgeBasesDDL)
 }
 
 // makeKB builds a minimal KnowledgeBase suitable for insert. Only the columns

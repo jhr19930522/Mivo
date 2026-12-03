@@ -32,14 +32,14 @@ import (
 
 // KnowledgeHandler processes HTTP requests related to knowledge resources
 type KnowledgeHandler struct {
-	cfg               *config.Config
-	kgService         interfaces.KnowledgeService
-	kbService         interfaces.KnowledgeBaseService
-	kbShareService    interfaces.KBShareService
-	agentShareService interfaces.AgentShareService
-	chunkService      interfaces.ChunkService
-	systemSettingSvc  interfaces.SystemSettingService
-	userSvc           interfaces.UserService
+	cfg                *config.Config
+	kgService          interfaces.KnowledgeService
+	kbService          interfaces.KnowledgeBaseService
+	kbShareService     interfaces.KBShareService
+	agentShareService  interfaces.AgentShareService
+	chunkService       interfaces.ChunkService
+	systemSettingSvc   interfaces.SystemSettingService
+	userSvc            interfaces.UserService
 	asynqClient        interfaces.TaskEnqueuer
 	spanRepo           repository.KnowledgeSpanRepository
 	backlog            backlogProbe

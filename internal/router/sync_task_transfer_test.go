@@ -47,6 +47,7 @@ func newLiteTransferHarness(t *testing.T) *liteTransferHarness {
 	require.NoError(t, db.AutoMigrate(
 		&types.Tenant{},
 		&types.KnowledgeBase{},
+		&types.SpaceMember{},
 		&types.Knowledge{},
 		&types.Chunk{},
 		&types.KnowledgeTag{},
@@ -61,18 +62,20 @@ func newLiteTransferHarness(t *testing.T) *liteTransferHarness {
 	cfg := &config.Config{Tenant: &config.TenantConfig{EnableRBAC: &enabled}}
 
 	kbRepository := repository.NewKnowledgeBaseRepository(db)
+	spaceMemberRepo := repository.NewSpaceMemberRepository(db)
 	kgRepository := repository.NewKnowledgeRepository(db)
 	chunkRepository := repository.NewChunkRepository(db)
 	tagRepository := repository.NewKnowledgeTagRepository(db)
 	tenantRepository := repository.NewTenantRepository(db)
 	localFiles := filesvc.NewLocalFileService(t.TempDir(), "")
 
+	spaceSvc := service.NewSpaceMemberService(spaceMemberRepo, kbRepository, nil, nil)
 	syncExec := NewSyncTaskExecutor()
 	kbService := service.NewKnowledgeBaseService(
 		kbRepository, kgRepository, chunkRepository,
 		nil, nil, nil, nil, nil,
 		tenantRepository, localFiles, nil, nil,
-		syncExec, nil, nil, nil, nil, nil, nil, nil, nil, nil,
+		syncExec, nil, nil, nil, nil, nil, nil, nil, nil, spaceSvc,
 	)
 	chunkSvc := service.NewChunkService(chunkRepository, kgRepository, kbRepository, nil, nil, nil, syncExec, nil)
 	// Lite / Desktop mode: redisClient is nil, tasks execute via SyncTaskExecutor.
@@ -89,10 +92,10 @@ func newLiteTransferHarness(t *testing.T) *liteTransferHarness {
 	syncExec.RegisterHandler(types.TypeKnowledgeMove, kgService.ProcessKnowledgeMove)
 
 	kbHandler := handler.NewKnowledgeBaseHandler(
-		cfg, kbService, kgService, nil, nil, syncExec, nil, nil, localFiles, nil, nil, nil,
+		cfg, kbService, kgService, nil, nil, syncExec, nil, nil, localFiles, nil, nil, spaceSvc,
 	)
 	kgHandler := handler.NewKnowledgeHandler(
-		cfg, kgService, kbService, nil, nil, chunkSvc, nil, nil, syncExec, nil, nil, nil,
+		cfg, kgService, kbService, nil, nil, chunkSvc, nil, nil, syncExec, nil, nil, spaceSvc,
 	)
 
 	r := gin.New()

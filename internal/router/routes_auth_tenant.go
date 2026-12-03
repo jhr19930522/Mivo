@@ -238,6 +238,7 @@ func RegisterMemberAPIKeyRoutes(r *gin.RouterGroup, h *handler.MemberAPIKeyHandl
 	me := r.Group("/me/api-keys", g.Viewer())
 	{
 		me.GET("", h.ListMyAPIKeys)
+		me.GET("/spaces", h.ListMyAccessibleSpaces)
 		me.POST("", h.CreateMyAPIKey)
 		me.DELETE("/:id", h.RevokeMyAPIKey)
 	}

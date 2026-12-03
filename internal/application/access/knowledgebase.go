@@ -126,7 +126,7 @@ func ResolveKB(ctx context.Context, request KBRequest, kb *types.KnowledgeBase, 
 	}
 
 	_, isAPIKey := types.TenantAPIKeyScopeFromContext(ctx)
-	isMemberAPIKey := types.IsMemberAPIKeyContext(ctx)
+	memberScope, isMemberAPIKey := types.MemberAPIKeyScopeFromContext(ctx)
 
 	// Member API Keys (ADR-0005) are strictly read-only and restricted to
 	// non-Personal-Vault Spaces with External API Exposure explicitly enabled.
@@ -159,7 +159,9 @@ func ResolveKB(ctx context.Context, request KBRequest, kb *types.KnowledgeBase, 
 		return grant(permission, spaceRole)
 	}
 
-	if kb.TenantID == request.Caller.TenantID {
+	inCallerWorkspace := kb.TenantID == request.Caller.TenantID ||
+		(isMemberAPIKey && memberScope.AllowsTenant(kb.TenantID))
+	if inCallerWorkspace {
 		if isAPIKey {
 			return grant(types.OrgRoleAdmin, types.SpaceRoleSpaceAdmin)
 		}
@@ -167,6 +169,12 @@ func ResolveKB(ctx context.Context, request KBRequest, kb *types.KnowledgeBase, 
 		// Evaluate Mivo Space Role via the single canonical Space-tier resolver
 		// whenever the target is a Public Plaza or SpaceRoles is wired for a human Member.
 		hasHumanCaller := request.Caller.UserID != "" && !types.IsSyntheticUserID(request.Caller.UserID)
+		// Fail closed on Department/Project Spaces whenever SpaceRoles is not
+		// wired or the caller lacks a concrete human Member identity; never
+		// silently promote a same-tenant non-member to SpaceRoleSpaceAdmin.
+		if kb.SpaceType == types.SpaceTypeDepartmentProject && (request.SpaceRoles == nil || !hasHumanCaller) {
+			return nil, ErrForbidden
+		}
 		if kb.SpaceType == types.SpaceTypePublicPlaza || (request.SpaceRoles != nil && hasHumanCaller) {
 			var explicitRole types.SpaceRole
 			var hasExplicit bool
@@ -195,6 +203,12 @@ func ResolveKB(ctx context.Context, request KBRequest, kb *types.KnowledgeBase, 
 				return nil, ErrForbidden
 			}
 			return grantForCaller(perm, role)
+		}
+
+		// Fail closed for Member API Key access to non-Public-Plaza Spaces
+		// whenever SpaceRoles is not wired (same-workspace or cross-workspace).
+		if isMemberAPIKey {
+			return nil, ErrForbidden
 		}
 
 		return grantForCaller(types.OrgRoleAdmin, types.SpaceRoleSpaceAdmin)

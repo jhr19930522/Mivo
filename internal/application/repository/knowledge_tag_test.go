@@ -4,6 +4,7 @@ import (
 	"context"
 	"testing"
 
+	"github.com/Tencent/WeKnora/internal/testutil/mivosqlite"
 	"github.com/Tencent/WeKnora/internal/types"
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
@@ -11,35 +12,7 @@ import (
 	"gorm.io/gorm"
 )
 
-const knowledgeTagTestDDL = `
-CREATE TABLE IF NOT EXISTS knowledges (
-    profile TEXT,
-    id VARCHAR(36) PRIMARY KEY,
-    tenant_id INTEGER NOT NULL,
-    knowledge_base_id VARCHAR(36) NOT NULL,
-    type VARCHAR(50) NOT NULL DEFAULT 'file',
-    title VARCHAR(255) NOT NULL DEFAULT '',
-    parse_status VARCHAR(50) NOT NULL DEFAULT 'completed',
-    deleted_at DATETIME
-);
-CREATE TABLE IF NOT EXISTS knowledge_tags (
-    id VARCHAR(36) PRIMARY KEY,
-    seq_id INTEGER NOT NULL,
-    tenant_id INTEGER NOT NULL,
-    knowledge_base_id VARCHAR(36) NOT NULL,
-    name VARCHAR(128) NOT NULL,
-    color VARCHAR(32),
-    sort_order INTEGER NOT NULL DEFAULT 0,
-    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
-    updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
-);
-CREATE TABLE IF NOT EXISTS knowledge_tag_relations (
-    knowledge_id VARCHAR(36) NOT NULL,
-    tag_id VARCHAR(36) NOT NULL,
-    source VARCHAR(16) NOT NULL DEFAULT 'manual',
-    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
-    PRIMARY KEY (knowledge_id, tag_id)
-);
+const knowledgeTagChunksTestDDL = `
 CREATE TABLE IF NOT EXISTS chunks (
     id VARCHAR(36) PRIMARY KEY,
     tenant_id INTEGER NOT NULL,
@@ -52,7 +25,13 @@ CREATE TABLE IF NOT EXISTS chunks (
 func setupKnowledgeTagTestDB(t *testing.T) *gorm.DB {
 	t.Helper()
 	db := setupKnowledgeTestDB(t)
-	require.NoError(t, db.Exec(knowledgeTagTestDDL).Error)
+	mivosqlite.ApplyDDLs(
+		t,
+		db,
+		mivosqlite.KnowledgeTagsDDL,
+		mivosqlite.KnowledgeTagRelationsDDL,
+		knowledgeTagChunksTestDDL,
+	)
 	return db
 }
 

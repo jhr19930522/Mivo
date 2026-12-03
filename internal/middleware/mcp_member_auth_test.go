@@ -58,10 +58,19 @@ func (f *fakeMemberMCPTenantService) GetTenantByID(_ context.Context, id uint64)
 
 type fakeMemberMCPTenantMemberService struct {
 	interfaces.TenantMemberService
-	members map[string]*types.TenantMember
+	members     map[string]*types.TenantMember
+	membersList map[string][]*types.TenantMember
 }
 
 func (f *fakeMemberMCPTenantMemberService) GetMembership(_ context.Context, userID string, tenantID uint64) (*types.TenantMember, error) {
+	if list, ok := f.membersList[userID]; ok {
+		for _, m := range list {
+			if m != nil && m.TenantID == tenantID {
+				return m, nil
+			}
+		}
+		return nil, errors.New("member not found")
+	}
 	m, ok := f.members[userID]
 	if !ok || m == nil || m.TenantID != tenantID {
 		return nil, errors.New("member not found")
@@ -69,7 +78,24 @@ func (f *fakeMemberMCPTenantMemberService) GetMembership(_ context.Context, user
 	return m, nil
 }
 
+func (f *fakeMemberMCPTenantMemberService) ListByUser(_ context.Context, userID string) ([]*types.TenantMember, error) {
+	if list, ok := f.membersList[userID]; ok {
+		return list, nil
+	}
+	if m, ok := f.members[userID]; ok && m != nil {
+		return []*types.TenantMember{m}, nil
+	}
+	return []*types.TenantMember{}, nil
+}
+
 func (f *fakeMemberMCPTenantMemberService) HasAnyMembers(_ context.Context, tenantID uint64) (bool, error) {
+	for _, list := range f.membersList {
+		for _, m := range list {
+			if m != nil && m.TenantID == tenantID {
+				return true, nil
+			}
+		}
+	}
 	for _, m := range f.members {
 		if m != nil && m.TenantID == tenantID {
 			return true, nil
@@ -99,15 +125,15 @@ func newMemberMCPAuthTestEngine(
 		userID, _ := types.UserIDFromContext(ctx)
 		principal, _ := types.PrincipalFromContext(ctx)
 		*capture = map[string]any{
-			"endpoint":            ep,
-			"memberScope":         memberScope,
-			"hasMemberScope":      hasMemberScope,
+			"endpoint":             ep,
+			"memberScope":          memberScope,
+			"hasMemberScope":       hasMemberScope,
 			"hasTenantAPIKeyScope": hasTenantAPIKeyScope,
-			"tenantID":            tenantID,
-			"userID":              userID,
-			"caller":              types.CallerFromContext(ctx),
-			"principal":           principal,
-			"authSource":          types.PrincipalAuthSourceFromContext(ctx),
+			"tenantID":             tenantID,
+			"userID":               userID,
+			"caller":               types.CallerFromContext(ctx),
+			"principal":            principal,
+			"authSource":           types.PrincipalAuthSourceFromContext(ctx),
 		}
 		c.Status(http.StatusNoContent)
 	})
@@ -221,9 +247,9 @@ func TestMemberAPIKeyMCPAuthRejectsInvalidRevokedExpiredOrInactive(t *testing.T)
 	}
 	memberSvc := &fakeMemberMCPTenantMemberService{
 		members: map[string]*types.TenantMember{
-			"alice":         {TenantID: 42, UserID: "alice", Role: types.TenantRoleViewer, Status: types.TenantMemberStatusActive},
-			"alice-99":      {TenantID: 99, UserID: "alice-99", Role: types.TenantRoleViewer, Status: types.TenantMemberStatusActive},
-			"alice-100":     {TenantID: 100, UserID: "alice-100", Role: types.TenantRoleViewer, Status: types.TenantMemberStatusActive},
+			"alice":     {TenantID: 42, UserID: "alice", Role: types.TenantRoleViewer, Status: types.TenantMemberStatusActive},
+			"alice-99":  {TenantID: 99, UserID: "alice-99", Role: types.TenantRoleViewer, Status: types.TenantMemberStatusActive},
+			"alice-100": {TenantID: 100, UserID: "alice-100", Role: types.TenantRoleViewer, Status: types.TenantMemberStatusActive},
 		},
 	}
 
@@ -291,9 +317,9 @@ func TestRESTMemberAPIKeyAuthEnforcesIdenticalInactiveTenantAndUserChecks(t *tes
 	}
 	memberSvc := &fakeMemberMCPTenantMemberService{
 		members: map[string]*types.TenantMember{
-			"alice":         {TenantID: 42, UserID: "alice", Role: types.TenantRoleViewer, Status: types.TenantMemberStatusActive},
-			"alice-99":      {TenantID: 99, UserID: "alice-99", Role: types.TenantRoleViewer, Status: types.TenantMemberStatusActive},
-			"alice-100":     {TenantID: 100, UserID: "alice-100", Role: types.TenantRoleViewer, Status: types.TenantMemberStatusActive},
+			"alice":     {TenantID: 42, UserID: "alice", Role: types.TenantRoleViewer, Status: types.TenantMemberStatusActive},
+			"alice-99":  {TenantID: 99, UserID: "alice-99", Role: types.TenantRoleViewer, Status: types.TenantMemberStatusActive},
+			"alice-100": {TenantID: 100, UserID: "alice-100", Role: types.TenantRoleViewer, Status: types.TenantMemberStatusActive},
 		},
 	}
 

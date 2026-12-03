@@ -8828,6 +8828,84 @@
                     "target": "knowledge_base.get"
                 },
                 "x-agent-hint": "Moves a document folder and everything under it to a new path; an existing path is merged into."
+            },
+            "delete": {
+                "description": "删除指定文件夹及其所有子文件夹下的文档（异步清理分块、向量与文件）。Space Admin / Editor 可删除空间内任意文件夹；Contributor 仅当该文件夹及子文件夹内全部文档均由本人上传时才可删除。",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "知识管理"
+                ],
+                "summary": "删除文件夹及其中所有文档",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "x-agent": "knowledge_base_id",
+                        "description": "知识库ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "文件夹路径（未传 JSON body 时可作为查询参数传入）",
+                        "name": "folder_path",
+                        "in": "query"
+                    },
+                    {
+                        "description": "删除文件夹请求",
+                        "name": "request",
+                        "in": "body",
+                        "schema": {
+                            "$ref": "#/definitions/internal_handler.DeleteKnowledgeFolderRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "删除任务已提交",
+                        "schema": {
+                            "$ref": "#/definitions/internal_handler.SubmittedTaskResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "请求参数错误",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_Tencent_WeKnora_internal_errors.AppError"
+                        }
+                    },
+                    "403": {
+                        "description": "权限不足",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_Tencent_WeKnora_internal_errors.AppError"
+                        }
+                    },
+                    "409": {
+                        "description": "文档迁移中不可删除",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_Tencent_WeKnora_internal_errors.AppError"
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "Bearer": []
+                    },
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "x-agent": {
+                    "id": "knowledge.delete_folder",
+                    "label": "name",
+                    "risk": "destructive",
+                    "target": "knowledge_base.get"
+                },
+                "x-agent-hint": "Deletes a folder and every document inside its subtree (chunks, embeddings, files). Cannot be undone; empty/root path is rejected."
             }
         },
         "/knowledge-bases/{id}/knowledge/manual": {
@@ -10128,6 +10206,11 @@
                     "target": "knowledge_base.get"
                 },
                 "x-agent-hint": "Reparses several documents of one knowledge base in the background; check them afterwards with knowledge.list parse_status. Search results change meanwhile."
+            }
+        },
+        "/knowledge/fast-search": {
+            "get": {
+                "responses": {}
             }
         },
         "/knowledge/folder": {
@@ -31310,6 +31393,19 @@
                 }
             }
         },
+        "github_com_Tencent_WeKnora_internal_types.IndexScheduleMode": {
+            "type": "string",
+            "enum": [
+                "realtime",
+                "cron",
+                "realtime"
+            ],
+            "x-enum-varnames": [
+                "IndexScheduleModeRealtime",
+                "IndexScheduleModeCron",
+                "DefaultIndexScheduleMode"
+            ]
+        },
         "github_com_Tencent_WeKnora_internal_types.IndexingStrategy": {
             "type": "object",
             "properties": {
@@ -31603,6 +31699,11 @@
                     "type": "string",
                     "x-agent": true
                 },
+                "creator_id": {
+                    "description": "CreatorID records the uploading Member's user ID for Contributor mutation ownership checks (ADR-0002).",
+                    "type": "string",
+                    "x-agent": true
+                },
                 "custom_metadata": {
                     "description": "CustomMetadata is user-authored descriptive metadata. It is deliberately\nseparate from Metadata, which contains internal ingestion state and IDs.",
                     "type": "object"
@@ -31698,6 +31799,23 @@
                     "description": "PendingSubtasksCount is the outstanding enrichment subtask count\n(summary + question + graph chunks). Only meaningful while\nParseStatus == \"finalizing\"; defaults to 0 in any terminal state.",
                     "type": "integer"
                 },
+                "pinyin": {
+                    "description": "Pinyin stores pre-computed lowercase full Chinese pinyin across file_name,\ntitle, and folder_path for sub-20ms PostgreSQL pg_trgm metadata search (ADR-0003).",
+                    "type": "string"
+                },
+                "pinyin_initials": {
+                    "description": "PinyinInitials stores pre-computed lowercase Chinese pinyin initials (e.g.\n\"zpzd\" for \"招聘制度.pdf\") for Everything-style lookup (ADR-0003).",
+                    "type": "string"
+                },
+                "preview_pdf_path": {
+                    "description": "PreviewPDFPath stores the object-storage path of the cached preview PDF\nconverted asynchronously from Word/PowerPoint Documents (ADR-0004).",
+                    "type": "string"
+                },
+                "preview_status": {
+                    "description": "PreviewStatus tracks preview PDF availability: pending | ready | failed | not_applicable.",
+                    "type": "string",
+                    "x-agent": true
+                },
                 "processed_at": {
                     "description": "Processed time of the knowledge",
                     "type": "string",
@@ -31715,6 +31833,14 @@
                     "description": "Source of the knowledge (e.g. URL address for url type, \"manual\" for manual type)",
                     "type": "string",
                     "x-agent": true
+                },
+                "space_type": {
+                    "description": "SpaceType of the owning Space (not stored in knowledges, populated on metadata search queries)",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/github_com_Tencent_WeKnora_internal_types.SpaceType"
+                        }
+                    ]
                 },
                 "stall_state": {
                     "description": "Verdict on an in-flight row gone quiet: StallStateQueued (its work is\nstill queued, i.e. backlogged) or StallStateStalled (nothing left to\nrun it). Empty while it is progressing or the probe failed. Not stored.",
@@ -31831,6 +31957,11 @@
                     "type": "string",
                     "x-agent": "embedding_model_id"
                 },
+                "external_api_enabled": {
+                    "description": "ExternalAPIEnabled controls whether this Space may be queried via external\nREST/MCP APIs using Member API Keys (ADR-0005). Defaults to false and is\npermanently forbidden on Personal Vaults.",
+                    "type": "boolean",
+                    "x-agent": true
+                },
                 "extract_config": {
                     "description": "Extract config",
                     "allOf": [
@@ -31875,6 +32006,24 @@
                     "x-agent": true,
                     "x-agent-detail": true
                 },
+                "index_cron_expr": {
+                    "description": "IndexCronExpr stores the Cron expression evaluated when IndexScheduleMode is \"cron\".",
+                    "type": "string",
+                    "x-agent": true
+                },
+                "index_schedule_mode": {
+                    "description": "IndexScheduleMode controls whether newly uploaded Documents in this Space\ndispatch indexing immediately (\"realtime\", default) or wait for the Space's\nscheduled Cron batch window (\"cron\") (ADR-0006, Issue #5).",
+                    "enum": [
+                        "realtime",
+                        "cron"
+                    ],
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/github_com_Tencent_WeKnora_internal_types.IndexScheduleMode"
+                        }
+                    ],
+                    "x-agent": true
+                },
                 "indexing_strategy": {
                     "description": "IndexingStrategy controls which indexing pipelines are active for this knowledge base.\nPipelines: vector search, keyword search, wiki generation, knowledge graph extraction.",
                     "allOf": [
@@ -31904,6 +32053,14 @@
                     "type": "integer",
                     "x-agent": true,
                     "x-agent-response": true
+                },
+                "my_role": {
+                    "description": "MyRole holds the authenticated caller's effective Space Role in this Space\n(space_admin, editor, contributor, or viewer). Populated per-request, never persisted.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/github_com_Tencent_WeKnora_internal_types.SpaceRole"
+                        }
+                    ]
                 },
                 "name": {
                     "description": "Name of the knowledge base",
@@ -31944,6 +32101,20 @@
                 "share_count": {
                     "description": "ShareCount indicates the number of organizations this knowledge base is shared with (not stored in database)",
                     "type": "integer"
+                },
+                "space_type": {
+                    "description": "SpaceType classifies this Space into one of Mivo's three tiers:\npublic_plaza, department_project, or personal_vault.",
+                    "enum": [
+                        "public_plaza",
+                        "department_project",
+                        "personal_vault"
+                    ],
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/github_com_Tencent_WeKnora_internal_types.SpaceType"
+                        }
+                    ],
+                    "x-agent": true
                 },
                 "storage_backend_id": {
                     "description": "StorageBackendID binds this KB to one concrete storage instance. The\nlegacy provider field remains readable during migration only.",
@@ -32049,6 +32220,10 @@
                     "description": "EmbeddingModelID changes the embedding model. nil means no change.\nA knowledge base that already has documents cannot switch models.",
                     "type": "string"
                 },
+                "external_api_enabled": {
+                    "description": "ExternalAPIEnabled toggles Space External API Exposure when set (nil means no change).\nAttempting to set this to true on a Personal Vault is rejected.",
+                    "type": "boolean"
+                },
                 "extract_config": {
                     "description": "ExtractConfig replaces graph extraction settings when set. nil means no change.",
                     "allOf": [
@@ -32070,6 +32245,18 @@
                     "allOf": [
                         {
                             "$ref": "#/definitions/github_com_Tencent_WeKnora_internal_types.ImageProcessingConfig"
+                        }
+                    ]
+                },
+                "index_cron_expr": {
+                    "description": "IndexCronExpr changes the Space's Cron expression for batch indexing. nil means no change.",
+                    "type": "string"
+                },
+                "index_schedule_mode": {
+                    "description": "IndexScheduleMode changes the Space's indexing schedule mode (\"realtime\" or \"cron\"). nil means no change.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/github_com_Tencent_WeKnora_internal_types.IndexScheduleMode"
                         }
                     ]
                 },
@@ -32609,6 +32796,10 @@
                     "description": "Sort order within the same knowledge base",
                     "type": "integer"
                 },
+                "source": {
+                    "description": "Source holds relation provenance (\"manual\" | \"ai\") when attached to a Document.\nNot stored on knowledge_tags itself; populated from knowledge_tag_relations.source.",
+                    "type": "string"
+                },
                 "tenant_id": {
                     "description": "Workspace ID",
                     "type": "integer"
@@ -32659,6 +32850,10 @@
                 "sort_order": {
                     "description": "Sort order within the same knowledge base",
                     "type": "integer"
+                },
+                "source": {
+                    "description": "Source holds relation provenance (\"manual\" | \"ai\") when attached to a Document.\nNot stored on knowledge_tags itself; populated from knowledge_tag_relations.source.",
+                    "type": "string"
                 },
                 "tenant_id": {
                     "description": "Workspace ID",
@@ -35694,6 +35889,41 @@
                 }
             }
         },
+        "github_com_Tencent_WeKnora_internal_types.SearchHitAnchor": {
+            "type": "object",
+            "properties": {
+                "char_end": {
+                    "type": "integer"
+                },
+                "char_start": {
+                    "type": "integer"
+                },
+                "excerpt": {
+                    "type": "string"
+                },
+                "line_end": {
+                    "type": "integer"
+                },
+                "line_start": {
+                    "type": "integer"
+                },
+                "page_no": {
+                    "type": "integer"
+                },
+                "row_end": {
+                    "type": "integer"
+                },
+                "row_start": {
+                    "type": "integer"
+                },
+                "sheet": {
+                    "type": "string"
+                },
+                "type": {
+                    "type": "string"
+                }
+            }
+        },
         "github_com_Tencent_WeKnora_internal_types.SearchParams": {
             "type": "object",
             "properties": {
@@ -35784,6 +36014,14 @@
         "github_com_Tencent_WeKnora_internal_types.SearchResult": {
             "type": "object",
             "properties": {
+                "anchor": {
+                    "description": "Anchor summarizes the primary highlight anchor (page_no, sheet + row range,\nor line/char range + excerpt) derived from SourceLocators for search-hit\nhighlight anchoring in the slide-over reading drawer.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/github_com_Tencent_WeKnora_internal_types.SearchHitAnchor"
+                        }
+                    ]
+                },
                 "chunk_index": {
                     "description": "Chunk index",
                     "type": "integer",
@@ -36304,6 +36542,13 @@
                 "end_ms": {
                     "type": "integer"
                 },
+                "line_end": {
+                    "type": "integer"
+                },
+                "line_start": {
+                    "description": "LineStart/LineEnd are 1-based inclusive line numbers for Markdown, TXT,\nand source code files.",
+                    "type": "integer"
+                },
                 "mapping": {
                     "description": "Mapping records verified text-to-source alignment. Empty means legacy.",
                     "type": "string"
@@ -36362,6 +36607,36 @@
                     "type": "string"
                 }
             }
+        },
+        "github_com_Tencent_WeKnora_internal_types.SpaceRole": {
+            "type": "string",
+            "enum": [
+                "space_admin",
+                "editor",
+                "contributor",
+                "viewer"
+            ],
+            "x-enum-varnames": [
+                "SpaceRoleSpaceAdmin",
+                "SpaceRoleEditor",
+                "SpaceRoleContributor",
+                "SpaceRoleViewer"
+            ]
+        },
+        "github_com_Tencent_WeKnora_internal_types.SpaceType": {
+            "type": "string",
+            "enum": [
+                "public_plaza",
+                "department_project",
+                "personal_vault",
+                "department_project"
+            ],
+            "x-enum-varnames": [
+                "SpaceTypePublicPlaza",
+                "SpaceTypeDepartmentProject",
+                "SpaceTypePersonalVault",
+                "DefaultSpaceType"
+            ]
         },
         "github_com_Tencent_WeKnora_internal_types.SpanTreeNode": {
             "type": "object",
@@ -39942,6 +40217,16 @@
                 }
             }
         },
+        "internal_handler.DeleteKnowledgeFolderRequest": {
+            "type": "object",
+            "properties": {
+                "folder_path": {
+                    "description": "Folder path to delete together with all descendant subfolders and documents.",
+                    "type": "string",
+                    "x-agent": "folder_path"
+                }
+            }
+        },
         "internal_handler.DeleteTagRequest": {
             "type": "object",
             "properties": {
@@ -40563,9 +40848,6 @@
         },
         "internal_handler.KBModelConfigRequest": {
             "type": "object",
-            "required": [
-                "llmModelId"
-            ],
             "properties": {
                 "asr_config": {
                     "type": "object",
@@ -40635,6 +40917,7 @@
                     "type": "string"
                 },
                 "llmModelId": {
+                    "description": "optional in Mivo Phase 1 workbench mode (no local generative LLM required)",
                     "type": "string"
                 },
                 "multimodal": {
@@ -40810,6 +41093,11 @@
                     "type": "string",
                     "x-agent": "embedding_model_id"
                 },
+                "external_api_enabled": {
+                    "description": "ExternalAPIEnabled controls whether this Space may be queried via external\nREST/MCP APIs using Member API Keys (ADR-0005). Defaults to false and is\npermanently forbidden on Personal Vaults.",
+                    "type": "boolean",
+                    "x-agent": true
+                },
                 "extract_config": {
                     "description": "Extract config",
                     "allOf": [
@@ -40854,6 +41142,24 @@
                     "x-agent": true,
                     "x-agent-detail": true
                 },
+                "index_cron_expr": {
+                    "description": "IndexCronExpr stores the Cron expression evaluated when IndexScheduleMode is \"cron\".",
+                    "type": "string",
+                    "x-agent": true
+                },
+                "index_schedule_mode": {
+                    "description": "IndexScheduleMode controls whether newly uploaded Documents in this Space\ndispatch indexing immediately (\"realtime\", default) or wait for the Space's\nscheduled Cron batch window (\"cron\") (ADR-0006, Issue #5).",
+                    "enum": [
+                        "realtime",
+                        "cron"
+                    ],
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/github_com_Tencent_WeKnora_internal_types.IndexScheduleMode"
+                        }
+                    ],
+                    "x-agent": true
+                },
                 "indexing_strategy": {
                     "description": "IndexingStrategy controls which indexing pipelines are active for this knowledge base.\nPipelines: vector search, keyword search, wiki generation, knowledge graph extraction.",
                     "allOf": [
@@ -40894,6 +41200,14 @@
                     ],
                     "x-agent": true
                 },
+                "my_role": {
+                    "description": "MyRole holds the authenticated caller's effective Space Role in this Space\n(space_admin, editor, contributor, or viewer). Populated per-request, never persisted.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/github_com_Tencent_WeKnora_internal_types.SpaceRole"
+                        }
+                    ]
+                },
                 "name": {
                     "description": "Name of the knowledge base",
                     "type": "string",
@@ -40933,6 +41247,20 @@
                 "share_count": {
                     "description": "ShareCount indicates the number of organizations this knowledge base is shared with (not stored in database)",
                     "type": "integer"
+                },
+                "space_type": {
+                    "description": "SpaceType classifies this Space into one of Mivo's three tiers:\npublic_plaza, department_project, or personal_vault.",
+                    "enum": [
+                        "public_plaza",
+                        "department_project",
+                        "personal_vault"
+                    ],
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/github_com_Tencent_WeKnora_internal_types.SpaceType"
+                        }
+                    ],
+                    "x-agent": true
                 },
                 "storage_backend_id": {
                     "description": "StorageBackendID binds this KB to one concrete storage instance. The\nlegacy provider field remains readable during migration only.",
@@ -42045,6 +42373,11 @@
                     "type": "string",
                     "x-agent": "embedding_model_id"
                 },
+                "external_api_enabled": {
+                    "description": "ExternalAPIEnabled toggles Mivo Space External API Exposure (ADR-0005).",
+                    "type": "boolean",
+                    "x-agent": true
+                },
                 "extract_config": {
                     "description": "Graph extraction. Node types stay in the knowledge base editor.",
                     "allOf": [
@@ -42078,6 +42411,20 @@
                             "$ref": "#/definitions/github_com_Tencent_WeKnora_internal_types.ImageProcessingConfig"
                         }
                     ]
+                },
+                "index_cron_expr": {
+                    "description": "Space Cron expression evaluated when index_schedule_mode is \"cron\".",
+                    "type": "string",
+                    "x-agent": true
+                },
+                "index_schedule_mode": {
+                    "description": "Space indexing schedule mode (\"realtime\" or \"cron\").",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/github_com_Tencent_WeKnora_internal_types.IndexScheduleMode"
+                        }
+                    ],
+                    "x-agent": true
                 },
                 "indexing_strategy": {
                     "description": "Indexing pipelines. A flag left out stays as it is.",
@@ -43299,6 +43646,21 @@
                 },
                 "description": {
                     "type": "string"
+                },
+                "external_api_enabled": {
+                    "description": "ExternalAPIEnabled toggles Mivo Space External API Exposure (ADR-0005).\nOptional: nil means \"no change\". Forbidden (400) when true on Personal Vaults.",
+                    "type": "boolean"
+                },
+                "index_cron_expr": {
+                    "type": "string"
+                },
+                "index_schedule_mode": {
+                    "description": "IndexScheduleMode / IndexCronExpr allow updating Space indexing schedule\neither at top level or inside config.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/github_com_Tencent_WeKnora_internal_types.IndexScheduleMode"
+                        }
+                    ]
                 },
                 "name": {
                     "type": "string"

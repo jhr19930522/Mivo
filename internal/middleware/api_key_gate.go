@@ -166,8 +166,8 @@ var memberAPIKeyAllowedRoutes = map[string]map[string]struct{}{
 		"/api/v1/knowledge/:id/preview-pdf": {},
 	},
 	http.MethodPost: {
-		"/api/v1/knowledge-search":                           {},
-		"/api/v1/knowledge-bases/:id/hybrid-search":          {},
+		"/api/v1/knowledge-search":                             {},
+		"/api/v1/knowledge-bases/:id/hybrid-search":            {},
 		"/api/v1/knowledge-bases/:id/knowledge/batch-download": {},
 	},
 }

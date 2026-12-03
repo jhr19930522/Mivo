@@ -180,6 +180,7 @@ func (s *Server) handleSearchKnowledge(ctx context.Context, req mcp.CallToolRequ
 	if types.IsMemberAPIKeyContext(ctx) && len(kbs) == 0 && !hasDocScope {
 		return emptyMemberSearchResult(trimmedQuery, mode)
 	}
+	ctx = withResolvedMemberSpaceTenants(ctx, kbs)
 	kbs = retrievableKnowledgeBases(kbs)
 	if len(kbs) == 0 && !hasDocScope {
 		return mcp.NewToolResultError(
@@ -243,6 +244,7 @@ func (s *Server) handleGrepChunks(ctx context.Context, req mcp.CallToolRequest) 
 	if types.IsMemberAPIKeyContext(ctx) && len(kbs) == 0 {
 		return emptyMemberSearchResult(trimmedQuery, tools.SearchModeKeyword)
 	}
+	ctx = withResolvedMemberSpaceTenants(ctx, kbs)
 	kbs = retrievableKnowledgeBases(kbs)
 	if len(kbs) == 0 {
 		return mcp.NewToolResultError(
@@ -333,6 +335,7 @@ func (s *Server) handleListDocuments(ctx context.Context, req mcp.CallToolReques
 		return mcp.NewToolResultError(err.Error()), nil
 	}
 	kb := kbs[0]
+	ctx = withResolvedMemberSpaceTenants(ctx, kbs)
 	// Documents live under the knowledge base owner; run the listing there.
 	ctx, err = s.scopedKBContext(ctx, kb, types.OrgRoleViewer)
 	if err != nil {
@@ -391,6 +394,7 @@ func (s *Server) handleReadDocument(ctx context.Context, req mcp.CallToolRequest
 	if err != nil {
 		return mcp.NewToolResultError(err.Error()), nil
 	}
+	ctx = withResolvedMemberSpaceTenants(ctx, []*types.KnowledgeBase{kb})
 	ctx, err = s.scopedKBContext(ctx, kb, types.OrgRoleViewer)
 	if err != nil {
 		return mcp.NewToolResultError(err.Error()), nil

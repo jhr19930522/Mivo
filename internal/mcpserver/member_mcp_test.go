@@ -21,9 +21,10 @@ import (
 
 type stubMemberAPIKeyServiceForMCP struct {
 	interfaces.MemberAPIKeyService
-	mu         sync.RWMutex
-	allSpaces  []*types.KnowledgeBase
-	memberRole map[string]map[string]types.SpaceRole // userID -> spaceID -> role
+	mu            sync.RWMutex
+	allSpaces     []*types.KnowledgeBase
+	memberRole    map[string]map[string]types.SpaceRole // userID -> spaceID -> role
+	activeTenants map[string][]uint64                   // optional userID -> active workspace tenant IDs
 	// leakPersonalVaultForDefenseInDepthTest simulates a buggy upstream list returning a Personal Vault
 	// to verify mcpserver enforces defense-in-depth exclusion.
 	leakPersonalVaultForDefenseInDepthTest bool
@@ -34,10 +35,14 @@ func (s *stubMemberAPIKeyServiceForMCP) ResolveExternalExposedSpaces(
 ) ([]*types.KnowledgeBase, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
+	allowedTenants := map[uint64]bool{tenantID: true}
+	for _, tid := range s.activeTenants[userID] {
+		allowedTenants[tid] = true
+	}
 	roles := s.memberRole[userID]
 	out := make([]*types.KnowledgeBase, 0)
 	for _, sp := range s.allSpaces {
-		if sp == nil || sp.TenantID != tenantID {
+		if sp == nil || !allowedTenants[sp.TenantID] {
 			continue
 		}
 		if sp.SpaceType == types.SpaceTypePersonalVault {
@@ -218,7 +223,7 @@ func newMemberMCPFixture(t *testing.T, withScope bool) *memberMCPFixture {
 				ID: "chunk-eng-1", KnowledgeID: "doc-eng", KnowledgeBaseID: spaceEng.ID,
 				KnowledgeTitle: "RTX 5060 Deployment Guide", KnowledgeFilename: "rtx5060-guide.pdf",
 				Content: "ERR_RTX_OOM_5060: cap BAAI/bge-m3 batch tokens on RTX 5060 8GB GPU.",
-				Score: 0.96, ChunkType: string(types.ChunkTypeText),
+				Score:   0.96, ChunkType: string(types.ChunkTypeText),
 				SourceLocators: types.SourceLocators{
 					{Type: types.SourceLocatorPDF, Page: 7, Quote: "cap BAAI/bge-m3 batch tokens on RTX 5060 8GB GPU"},
 				},
@@ -227,7 +232,7 @@ func newMemberMCPFixture(t *testing.T, withScope bool) *memberMCPFixture {
 				ID: "chunk-public-1", KnowledgeID: "doc-public", KnowledgeBaseID: spacePublic.ID,
 				KnowledgeTitle: "Employee Handbook", KnowledgeFilename: "handbook.pdf",
 				Content: "Company holiday schedule and RTX workstation request policy.",
-				Score: 0.88, ChunkType: string(types.ChunkTypeText),
+				Score:   0.88, ChunkType: string(types.ChunkTypeText),
 				SourceLocators: types.SourceLocators{
 					{Type: types.SourceLocatorPDF, Page: 2, Quote: "RTX workstation request policy"},
 				},
@@ -236,19 +241,19 @@ func newMemberMCPFixture(t *testing.T, withScope bool) *memberMCPFixture {
 				ID: "chunk-secret-1", KnowledgeID: "doc-secret", KnowledgeBaseID: spaceSecret.ID,
 				KnowledgeTitle: "Unexposed Patent Draft", KnowledgeFilename: "patent.docx",
 				Content: "SECRET_PATENT_TOKEN RTX 5060 secret formula",
-				Score: 0.99, ChunkType: string(types.ChunkTypeText),
+				Score:   0.99, ChunkType: string(types.ChunkTypeText),
 			},
 			{
 				ID: "chunk-hr-1", KnowledgeID: "doc-hr", KnowledgeBaseID: spaceHR.ID,
 				KnowledgeTitle: "Executive Compensation", KnowledgeFilename: "comp.xlsx",
 				Content: "HR_COMP_SECRET RTX 5060 bonus table",
-				Score: 0.99, ChunkType: string(types.ChunkTypeText),
+				Score:   0.99, ChunkType: string(types.ChunkTypeText),
 			},
 			{
 				ID: "chunk-vault-1", KnowledgeID: "doc-vault", KnowledgeBaseID: spaceVault.ID,
 				KnowledgeTitle: "Alice Private Diary", KnowledgeFilename: "diary.md",
 				Content: "VAULT_PRIVATE_NOTE RTX 5060 personal memo",
-				Score: 0.99, ChunkType: string(types.ChunkTypeText),
+				Score:   0.99, ChunkType: string(types.ChunkTypeText),
 			},
 		},
 	}
@@ -678,4 +683,166 @@ func TestMemberMCPSearchGrepListReadAndDynamicRevocation(t *testing.T) {
 	})
 	missingDocText := missingDoc["result"].(map[string]any)["content"].([]any)[0].(map[string]any)["text"].(string)
 	require.Equal(t, "document_id is required", missingDocText)
+}
+
+func TestMemberMCPServer_CrossWorkspaceExposedSpacesAndZeroLeakage(t *testing.T) {
+	now := time.Now().UTC()
+	const personalTenantID uint64 = 10002
+	const teamTenantID uint64 = 10000
+
+	teamPublic := &types.KnowledgeBase{
+		ID: "team-public", Name: "Company Plaza", Type: types.KnowledgeBaseTypeDocument,
+		SpaceType: types.SpaceTypePublicPlaza, ExternalAPIEnabled: true,
+		TenantID: teamTenantID, CreatorID: "owner-1",
+		IndexingStrategy: types.IndexingStrategy{VectorEnabled: true, KeywordEnabled: true},
+	}
+	teamEngExposed := &types.KnowledgeBase{
+		ID: "team-eng-exposed", Name: "Team Engineering", Type: types.KnowledgeBaseTypeDocument,
+		SpaceType: types.SpaceTypeDepartmentProject, ExternalAPIEnabled: true,
+		TenantID: teamTenantID, CreatorID: "owner-1",
+		IndexingStrategy: types.IndexingStrategy{VectorEnabled: true, KeywordEnabled: true},
+	}
+	teamEngUnexposed := &types.KnowledgeBase{
+		ID: "team-eng-unexposed", Name: "Team Drafts", Type: types.KnowledgeBaseTypeDocument,
+		SpaceType: types.SpaceTypeDepartmentProject, ExternalAPIEnabled: false,
+		TenantID: teamTenantID, CreatorID: "owner-1",
+		IndexingStrategy: types.IndexingStrategy{VectorEnabled: true, KeywordEnabled: true},
+	}
+	teamNonMember := &types.KnowledgeBase{
+		ID: "team-finance-nonmember", Name: "Team Finance", Type: types.KnowledgeBaseTypeDocument,
+		SpaceType: types.SpaceTypeDepartmentProject, ExternalAPIEnabled: true,
+		TenantID: teamTenantID, CreatorID: "owner-1",
+		IndexingStrategy: types.IndexingStrategy{VectorEnabled: true, KeywordEnabled: true},
+	}
+	personalVault := &types.KnowledgeBase{
+		ID: "alice-personal-vault", Name: "Alice Vault", Type: types.KnowledgeBaseTypeDocument,
+		SpaceType: types.SpaceTypePersonalVault, ExternalAPIEnabled: false,
+		TenantID: personalTenantID, CreatorID: "alice",
+		IndexingStrategy: types.IndexingStrategy{VectorEnabled: true, KeywordEnabled: true},
+	}
+
+	allSpaces := []*types.KnowledgeBase{teamPublic, teamEngExposed, teamEngUnexposed, teamNonMember, personalVault}
+	spacesMap := map[string]*types.KnowledgeBase{}
+	for _, sp := range allSpaces {
+		spacesMap[sp.ID] = sp
+	}
+
+	docs := map[string]*types.Knowledge{
+		"doc-team-pub":       {ID: "doc-team-pub", TenantID: teamTenantID, KnowledgeBaseID: "team-public", Title: "Company Handbook", FileName: "handbook.pdf", ParseStatus: "completed", CreatedAt: now, UpdatedAt: now},
+		"doc-team-eng":       {ID: "doc-team-eng", TenantID: teamTenantID, KnowledgeBaseID: "team-eng-exposed", Title: "Cross-Workspace Spec", FileName: "spec.pdf", ParseStatus: "completed", CreatedAt: now, UpdatedAt: now},
+		"doc-team-unexposed": {ID: "doc-team-unexposed", TenantID: teamTenantID, KnowledgeBaseID: "team-eng-unexposed", Title: "Internal Draft", FileName: "draft.pdf", ParseStatus: "completed", CreatedAt: now, UpdatedAt: now},
+		"doc-team-finance":   {ID: "doc-team-finance", TenantID: teamTenantID, KnowledgeBaseID: "team-finance-nonmember", Title: "Payroll", FileName: "payroll.pdf", ParseStatus: "completed", CreatedAt: now, UpdatedAt: now},
+	}
+
+	kbSvc := &documentSearchKBService{
+		stubKBService: &stubKBService{kbs: spacesMap},
+		rows: []*types.SearchResult{
+			{ID: "ch-team-pub", KnowledgeID: "doc-team-pub", KnowledgeBaseID: "team-public", KnowledgeTitle: "Company Handbook", Content: "CROSS_WORKSPACE_MATCH handbook policy", Score: 0.9, ChunkType: string(types.ChunkTypeText)},
+			{ID: "ch-team-eng", KnowledgeID: "doc-team-eng", KnowledgeBaseID: "team-eng-exposed", KnowledgeTitle: "Cross-Workspace Spec", Content: "CROSS_WORKSPACE_MATCH architecture spec", Score: 0.95, ChunkType: string(types.ChunkTypeText)},
+			{ID: "ch-team-unexp", KnowledgeID: "doc-team-unexposed", KnowledgeBaseID: "team-eng-unexposed", KnowledgeTitle: "Internal Draft", Content: "CROSS_WORKSPACE_MATCH unexposed draft", Score: 0.99, ChunkType: string(types.ChunkTypeText)},
+			{ID: "ch-team-fin", KnowledgeID: "doc-team-finance", KnowledgeBaseID: "team-finance-nonmember", KnowledgeTitle: "Payroll", Content: "CROSS_WORKSPACE_MATCH finance secret", Score: 0.99, ChunkType: string(types.ChunkTypeText)},
+		},
+	}
+
+	chunkRepo := &memberMCPChunkRepo{
+		chunksByDoc: map[string][]*types.Chunk{
+			"doc-team-pub": {{ID: "ch-team-pub", TenantID: teamTenantID, KnowledgeID: "doc-team-pub", KnowledgeBaseID: "team-public", ChunkIndex: 0, ChunkType: types.ChunkTypeText, IsEnabled: true, Content: "CROSS_WORKSPACE_MATCH handbook policy"}},
+			"doc-team-eng": {{ID: "ch-team-eng", TenantID: teamTenantID, KnowledgeID: "doc-team-eng", KnowledgeBaseID: "team-eng-exposed", ChunkIndex: 0, ChunkType: types.ChunkTypeText, IsEnabled: true, Content: "CROSS_WORKSPACE_MATCH architecture spec"}},
+		},
+	}
+
+	memberRoles := map[string]map[string]types.SpaceRole{
+		"alice": {
+			"team-eng-exposed":   types.SpaceRoleViewer,
+			"team-eng-unexposed": types.SpaceRoleViewer,
+		},
+	}
+
+	memberKeySvc := &stubMemberAPIKeyServiceForMCP{
+		allSpaces:     allSpaces,
+		memberRole:    memberRoles,
+		activeTenants: map[string][]uint64{"alice": {personalTenantID, teamTenantID}},
+	}
+	spaceMemberSvc := &stubSpaceMemberServiceForMCP{memberRole: memberRoles}
+
+	cfg := &config.Config{
+		Conversation: &config.ConversationConfig{EmbeddingTopK: 10, VectorThreshold: 0.5, KeywordThreshold: 0.5},
+	}
+	srv := NewServer(
+		kbSvc,
+		&memberMCPKnowledgeService{stubKnowledgeService: &stubKnowledgeService{docs: docs}},
+		&memberMCPChunkService{repo: chunkRepo},
+		nil, nil, nil, nil, nil, nil, nil, nil, cfg, nil, nil, nil, nil,
+	).WithMemberAPIKeyService(memberKeySvc).WithSpaceMemberService(spaceMemberSvc)
+
+	gin.SetMode(gin.TestMode)
+	engine := gin.New()
+	engine.POST("/mcp", func(c *gin.Context) {
+		ctx := c.Request.Context()
+		ctx = context.WithValue(ctx, types.TenantIDContextKey, personalTenantID)
+		ctx = context.WithValue(ctx, types.UserIDContextKey, "alice")
+		ctx = types.WithCaller(ctx, types.Caller{TenantID: personalTenantID, UserID: "alice", Role: types.TenantRoleViewer})
+		ctx = types.WithMemberAPIKeyScope(ctx, types.MemberAPIKeyScope{
+			KeyID:           99,
+			Name:            "Alice Personal Key",
+			UserID:          "alice",
+			TenantID:        personalTenantID,
+			KeyPrefix:       "mvk_alice99",
+			ActiveTenantIDs: []uint64{personalTenantID, teamTenantID},
+		})
+		ctx = context.WithValue(ctx, types.MCPEndpointContextKey, &types.MCPEndpoint{
+			ID:                 "member-key:99",
+			TenantID:           personalTenantID,
+			Enabled:            true,
+			Tools:              types.StringArray(types.MemberMCPPhase1Tools()),
+			RateLimitPerMinute: 100,
+		})
+		c.Request = c.Request.WithContext(ctx)
+		c.Next()
+	}, gin.WrapH(srv.MemberHandler()))
+
+	// 1. list_spaces returns team workspace's exposed Public Plaza & joined Dept Space.
+	listResp := memberRPC(t, engine, "tools/call", map[string]any{
+		"name": types.MCPEndpointToolListSpaces, "arguments": map[string]any{},
+	})
+	listed := listResp["result"].(map[string]any)["structuredContent"].(map[string]any)["spaces"].([]any)
+	gotIDs := make([]string, 0, len(listed))
+	for _, s := range listed {
+		gotIDs = append(gotIDs, s.(map[string]any)["id"].(string))
+	}
+	require.ElementsMatch(t, []string{"team-public", "team-eng-exposed"}, gotIDs)
+
+	// 2. search_knowledge searches cross-workspace exposed Spaces with zero leakage.
+	searchResp := memberRPC(t, engine, "tools/call", map[string]any{
+		"name":      types.MCPEndpointToolSearchKnowledge,
+		"arguments": map[string]any{"query": "CROSS_WORKSPACE_MATCH"},
+	})
+	searchRes := searchResp["result"].(map[string]any)
+	require.NotEqual(t, true, searchRes["isError"], "%+v", searchRes)
+	rows := searchRes["structuredContent"].(map[string]any)["results"].([]any)
+	require.Len(t, rows, 2)
+	docIDs := []string{rows[0].(map[string]any)["document_id"].(string), rows[1].(map[string]any)["document_id"].(string)}
+	require.ElementsMatch(t, []string{"doc-team-pub", "doc-team-eng"}, docIDs)
+
+	// 3. list_documents & read_document succeed on cross-workspace Spaces and deny unexposed/non-member Spaces.
+	listDocs := memberRPC(t, engine, "tools/call", map[string]any{
+		"name":      types.MCPEndpointToolListDocuments,
+		"arguments": map[string]any{"space_id": "team-eng-exposed"},
+	})
+	require.NotEqual(t, true, listDocs["result"].(map[string]any)["isError"], "%+v", listDocs)
+
+	readDoc := memberRPC(t, engine, "tools/call", map[string]any{
+		"name":      types.MCPEndpointToolReadDocument,
+		"arguments": map[string]any{"document_id": "doc-team-eng"},
+	})
+	require.NotEqual(t, true, readDoc["result"].(map[string]any)["isError"], "%+v", readDoc)
+	require.Equal(t, "doc-team-eng", readDoc["result"].(map[string]any)["structuredContent"].(map[string]any)["knowledge_id"])
+
+	for _, forbiddenSpace := range []string{"team-eng-unexposed", "team-finance-nonmember", "alice-personal-vault"} {
+		denied := memberRPC(t, engine, "tools/call", map[string]any{
+			"name":      types.MCPEndpointToolListDocuments,
+			"arguments": map[string]any{"space_id": forbiddenSpace},
+		})
+		require.Equal(t, true, denied["result"].(map[string]any)["isError"], "space %s must be denied", forbiddenSpace)
+	}
 }

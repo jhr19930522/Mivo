@@ -4553,6 +4553,16 @@ definitions:
         description: 'Milvus: number of shards per collection (CreateCollection)'
         type: integer
     type: object
+  github_com_Tencent_WeKnora_internal_types.IndexScheduleMode:
+    enum:
+    - realtime
+    - cron
+    - realtime
+    type: string
+    x-enum-varnames:
+    - IndexScheduleModeRealtime
+    - IndexScheduleModeCron
+    - DefaultIndexScheduleMode
   github_com_Tencent_WeKnora_internal_types.IndexingStrategy:
     properties:
       graph_enabled:
@@ -4768,6 +4778,11 @@ definitions:
         description: Creation time of the knowledge
         type: string
         x-agent: true
+      creator_id:
+        description: CreatorID records the uploading Member's user ID for Contributor
+          mutation ownership checks (ADR-0002).
+        type: string
+        x-agent: true
       custom_metadata:
         description: |-
           CustomMetadata is user-authored descriptive metadata. It is deliberately
@@ -4852,6 +4867,26 @@ definitions:
           (summary + question + graph chunks). Only meaningful while
           ParseStatus == "finalizing"; defaults to 0 in any terminal state.
         type: integer
+      pinyin:
+        description: |-
+          Pinyin stores pre-computed lowercase full Chinese pinyin across file_name,
+          title, and folder_path for sub-20ms PostgreSQL pg_trgm metadata search (ADR-0003).
+        type: string
+      pinyin_initials:
+        description: |-
+          PinyinInitials stores pre-computed lowercase Chinese pinyin initials (e.g.
+          "zpzd" for "招聘制度.pdf") for Everything-style lookup (ADR-0003).
+        type: string
+      preview_pdf_path:
+        description: |-
+          PreviewPDFPath stores the object-storage path of the cached preview PDF
+          converted asynchronously from Word/PowerPoint Documents (ADR-0004).
+        type: string
+      preview_status:
+        description: 'PreviewStatus tracks preview PDF availability: pending | ready
+          | failed | not_applicable.'
+        type: string
+        x-agent: true
       processed_at:
         description: Processed time of the knowledge
         type: string
@@ -4869,6 +4904,11 @@ definitions:
           for manual type)
         type: string
         x-agent: true
+      space_type:
+        allOf:
+        - $ref: '#/definitions/github_com_Tencent_WeKnora_internal_types.SpaceType'
+        description: SpaceType of the owning Space (not stored in knowledges, populated
+          on metadata search queries)
       stall_state:
         description: |-
           Verdict on an in-flight row gone quiet: StallStateQueued (its work is
@@ -4962,6 +5002,13 @@ definitions:
           change after the knowledge base has documents.
         type: string
         x-agent: embedding_model_id
+      external_api_enabled:
+        description: |-
+          ExternalAPIEnabled controls whether this Space may be queried via external
+          REST/MCP APIs using Member API Keys (ADR-0005). Defaults to false and is
+          permanently forbidden on Personal Vaults.
+        type: boolean
+        x-agent: true
       extract_config:
         allOf:
         - $ref: '#/definitions/github_com_Tencent_WeKnora_internal_types.ExtractConfig'
@@ -4993,6 +5040,22 @@ definitions:
         description: Image processing configuration
         x-agent: true
         x-agent-detail: true
+      index_cron_expr:
+        description: IndexCronExpr stores the Cron expression evaluated when IndexScheduleMode
+          is "cron".
+        type: string
+        x-agent: true
+      index_schedule_mode:
+        allOf:
+        - $ref: '#/definitions/github_com_Tencent_WeKnora_internal_types.IndexScheduleMode'
+        description: |-
+          IndexScheduleMode controls whether newly uploaded Documents in this Space
+          dispatch indexing immediately ("realtime", default) or wait for the Space's
+          scheduled Cron batch window ("cron") (ADR-0006, Issue #5).
+        enum:
+        - realtime
+        - cron
+        x-agent: true
       indexing_strategy:
         allOf:
         - $ref: '#/definitions/github_com_Tencent_WeKnora_internal_types.IndexingStrategy'
@@ -5027,6 +5090,12 @@ definitions:
         type: integer
         x-agent: true
         x-agent-response: true
+      my_role:
+        allOf:
+        - $ref: '#/definitions/github_com_Tencent_WeKnora_internal_types.SpaceRole'
+        description: |-
+          MyRole holds the authenticated caller's effective Space Role in this Space
+          (space_admin, editor, contributor, or viewer). Populated per-request, never persisted.
       name:
         description: Name of the knowledge base
         type: string
@@ -5062,6 +5131,17 @@ definitions:
         description: ShareCount indicates the number of organizations this knowledge
           base is shared with (not stored in database)
         type: integer
+      space_type:
+        allOf:
+        - $ref: '#/definitions/github_com_Tencent_WeKnora_internal_types.SpaceType'
+        description: |-
+          SpaceType classifies this Space into one of Mivo's three tiers:
+          public_plaza, department_project, or personal_vault.
+        enum:
+        - public_plaza
+        - department_project
+        - personal_vault
+        x-agent: true
       storage_backend_id:
         description: |-
           StorageBackendID binds this KB to one concrete storage instance. The
@@ -5148,6 +5228,11 @@ definitions:
           EmbeddingModelID changes the embedding model. nil means no change.
           A knowledge base that already has documents cannot switch models.
         type: string
+      external_api_enabled:
+        description: |-
+          ExternalAPIEnabled toggles Space External API Exposure when set (nil means no change).
+          Attempting to set this to true on a Personal Vault is rejected.
+        type: boolean
       extract_config:
         allOf:
         - $ref: '#/definitions/github_com_Tencent_WeKnora_internal_types.ExtractConfig'
@@ -5169,6 +5254,15 @@ definitions:
           are things a knowledge base accumulates, and a client that predates them
           would otherwise reset the lot on any save. Sending an object — empty
           included — replaces the whole configuration.
+      index_cron_expr:
+        description: IndexCronExpr changes the Space's Cron expression for batch indexing.
+          nil means no change.
+        type: string
+      index_schedule_mode:
+        allOf:
+        - $ref: '#/definitions/github_com_Tencent_WeKnora_internal_types.IndexScheduleMode'
+        description: IndexScheduleMode changes the Space's indexing schedule mode
+          ("realtime" or "cron"). nil means no change.
       indexing_strategy:
         allOf:
         - $ref: '#/definitions/github_com_Tencent_WeKnora_internal_types.IndexingStrategy'
@@ -5573,6 +5667,11 @@ definitions:
       sort_order:
         description: Sort order within the same knowledge base
         type: integer
+      source:
+        description: |-
+          Source holds relation provenance ("manual" | "ai") when attached to a Document.
+          Not stored on knowledge_tags itself; populated from knowledge_tag_relations.source.
+        type: string
       tenant_id:
         description: Workspace ID
         type: integer
@@ -5611,6 +5710,11 @@ definitions:
       sort_order:
         description: Sort order within the same knowledge base
         type: integer
+      source:
+        description: |-
+          Source holds relation provenance ("manual" | "ai") when attached to a Document.
+          Not stored on knowledge_tags itself; populated from knowledge_tag_relations.source.
+        type: string
       tenant_id:
         description: Workspace ID
         type: integer
@@ -7982,6 +8086,29 @@ definitions:
           $ref: '#/definitions/github_com_Tencent_WeKnora_internal_types.E2BHostRule'
         type: array
     type: object
+  github_com_Tencent_WeKnora_internal_types.SearchHitAnchor:
+    properties:
+      char_end:
+        type: integer
+      char_start:
+        type: integer
+      excerpt:
+        type: string
+      line_end:
+        type: integer
+      line_start:
+        type: integer
+      page_no:
+        type: integer
+      row_end:
+        type: integer
+      row_start:
+        type: integer
+      sheet:
+        type: string
+      type:
+        type: string
+    type: object
   github_com_Tencent_WeKnora_internal_types.SearchParams:
     properties:
       disable_keywords_match:
@@ -8058,6 +8185,13 @@ definitions:
     type: object
   github_com_Tencent_WeKnora_internal_types.SearchResult:
     properties:
+      anchor:
+        allOf:
+        - $ref: '#/definitions/github_com_Tencent_WeKnora_internal_types.SearchHitAnchor'
+        description: |-
+          Anchor summarizes the primary highlight anchor (page_no, sheet + row range,
+          or line/char range + excerpt) derived from SourceLocators for search-hit
+          highlight anchoring in the slide-over reading drawer.
       chunk_index:
         description: Chunk index
         type: integer
@@ -8539,6 +8673,13 @@ definitions:
         type: integer
       end_ms:
         type: integer
+      line_end:
+        type: integer
+      line_start:
+        description: |-
+          LineStart/LineEnd are 1-based inclusive line numbers for Markdown, TXT,
+          and source code files.
+        type: integer
       mapping:
         description: Mapping records verified text-to-source alignment. Empty means
           legacy.
@@ -8590,6 +8731,30 @@ definitions:
       type:
         type: string
     type: object
+  github_com_Tencent_WeKnora_internal_types.SpaceRole:
+    enum:
+    - space_admin
+    - editor
+    - contributor
+    - viewer
+    type: string
+    x-enum-varnames:
+    - SpaceRoleSpaceAdmin
+    - SpaceRoleEditor
+    - SpaceRoleContributor
+    - SpaceRoleViewer
+  github_com_Tencent_WeKnora_internal_types.SpaceType:
+    enum:
+    - public_plaza
+    - department_project
+    - personal_vault
+    - department_project
+    type: string
+    x-enum-varnames:
+    - SpaceTypePublicPlaza
+    - SpaceTypeDepartmentProject
+    - SpaceTypePersonalVault
+    - DefaultSpaceType
   github_com_Tencent_WeKnora_internal_types.SpanTreeNode:
     properties:
       attempt:
@@ -11381,6 +11546,14 @@ definitions:
         type: string
         x-agent: true
     type: object
+  internal_handler.DeleteKnowledgeFolderRequest:
+    properties:
+      folder_path:
+        description: Folder path to delete together with all descendant subfolders
+          and documents.
+        type: string
+        x-agent: folder_path
+    type: object
   internal_handler.DeleteTagRequest:
     properties:
       exclude_ids:
@@ -11862,6 +12035,8 @@ definitions:
         description: optional when RAG indexing is disabled
         type: string
       llmModelId:
+        description: optional in Mivo Phase 1 workbench mode (no local generative
+          LLM required)
         type: string
       multimodal:
         description: 多模态配置（仅模型相关；存储引擎在 storageProvider 中配置）
@@ -11927,8 +12102,6 @@ definitions:
           model_name:
             type: string
         type: object
-    required:
-    - llmModelId
     type: object
   internal_handler.KnowledgeBaseView:
     properties:
@@ -11988,6 +12161,13 @@ definitions:
           change after the knowledge base has documents.
         type: string
         x-agent: embedding_model_id
+      external_api_enabled:
+        description: |-
+          ExternalAPIEnabled controls whether this Space may be queried via external
+          REST/MCP APIs using Member API Keys (ADR-0005). Defaults to false and is
+          permanently forbidden on Personal Vaults.
+        type: boolean
+        x-agent: true
       extract_config:
         allOf:
         - $ref: '#/definitions/github_com_Tencent_WeKnora_internal_types.ExtractConfig'
@@ -12019,6 +12199,22 @@ definitions:
         description: Image processing configuration
         x-agent: true
         x-agent-detail: true
+      index_cron_expr:
+        description: IndexCronExpr stores the Cron expression evaluated when IndexScheduleMode
+          is "cron".
+        type: string
+        x-agent: true
+      index_schedule_mode:
+        allOf:
+        - $ref: '#/definitions/github_com_Tencent_WeKnora_internal_types.IndexScheduleMode'
+        description: |-
+          IndexScheduleMode controls whether newly uploaded Documents in this Space
+          dispatch indexing immediately ("realtime", default) or wait for the Space's
+          scheduled Cron batch window ("cron") (ADR-0006, Issue #5).
+        enum:
+        - realtime
+        - cron
+        x-agent: true
       indexing_strategy:
         allOf:
         - $ref: '#/definitions/github_com_Tencent_WeKnora_internal_types.IndexingStrategy'
@@ -12063,6 +12259,12 @@ definitions:
         - viewer
         type: string
         x-agent: true
+      my_role:
+        allOf:
+        - $ref: '#/definitions/github_com_Tencent_WeKnora_internal_types.SpaceRole'
+        description: |-
+          MyRole holds the authenticated caller's effective Space Role in this Space
+          (space_admin, editor, contributor, or viewer). Populated per-request, never persisted.
       name:
         description: Name of the knowledge base
         type: string
@@ -12098,6 +12300,17 @@ definitions:
         description: ShareCount indicates the number of organizations this knowledge
           base is shared with (not stored in database)
         type: integer
+      space_type:
+        allOf:
+        - $ref: '#/definitions/github_com_Tencent_WeKnora_internal_types.SpaceType'
+        description: |-
+          SpaceType classifies this Space into one of Mivo's three tiers:
+          public_plaza, department_project, or personal_vault.
+        enum:
+        - public_plaza
+        - department_project
+        - personal_vault
+        x-agent: true
       storage_backend_id:
         description: |-
           StorageBackendID binds this KB to one concrete storage instance. The
@@ -12922,6 +13135,10 @@ definitions:
         description: Embedding model. Cannot change after the knowledge base has documents.
         type: string
         x-agent: embedding_model_id
+      external_api_enabled:
+        description: ExternalAPIEnabled toggles Mivo Space External API Exposure (ADR-0005).
+        type: boolean
+        x-agent: true
       extract_config:
         allOf:
         - $ref: '#/definitions/github_com_Tencent_WeKnora_internal_types.ExtractConfig'
@@ -12944,6 +13161,15 @@ definitions:
         allOf:
         - $ref: '#/definitions/github_com_Tencent_WeKnora_internal_types.ImageProcessingConfig'
         description: Image description settings.
+      index_cron_expr:
+        description: Space Cron expression evaluated when index_schedule_mode is "cron".
+        type: string
+        x-agent: true
+      index_schedule_mode:
+        allOf:
+        - $ref: '#/definitions/github_com_Tencent_WeKnora_internal_types.IndexScheduleMode'
+        description: Space indexing schedule mode ("realtime" or "cron").
+        x-agent: true
       indexing_strategy:
         allOf:
         - $ref: '#/definitions/github_com_Tencent_WeKnora_internal_types.IndexingStrategy'
@@ -13798,6 +14024,19 @@ definitions:
         $ref: '#/definitions/github_com_Tencent_WeKnora_internal_types.KnowledgeBaseConfig'
       description:
         type: string
+      external_api_enabled:
+        description: |-
+          ExternalAPIEnabled toggles Mivo Space External API Exposure (ADR-0005).
+          Optional: nil means "no change". Forbidden (400) when true on Personal Vaults.
+        type: boolean
+      index_cron_expr:
+        type: string
+      index_schedule_mode:
+        allOf:
+        - $ref: '#/definitions/github_com_Tencent_WeKnora_internal_types.IndexScheduleMode'
+        description: |-
+          IndexScheduleMode / IndexCronExpr allow updating Space indexing schedule
+          either at top level or inside config.
       name:
         type: string
       vlm_config:
@@ -20490,6 +20729,59 @@ paths:
       tags:
       - 知识管理
   /knowledge-bases/{id}/knowledge/folders:
+    delete:
+      consumes:
+      - application/json
+      description: 删除指定文件夹及其所有子文件夹下的文档（异步清理分块、向量与文件）。Space Admin / Editor 可删除空间内任意文件夹；Contributor
+        仅当该文件夹及子文件夹内全部文档均由本人上传时才可删除。
+      parameters:
+      - description: 知识库ID
+        in: path
+        name: id
+        required: true
+        type: string
+        x-agent: knowledge_base_id
+      - description: 文件夹路径（未传 JSON body 时可作为查询参数传入）
+        in: query
+        name: folder_path
+        type: string
+      - description: 删除文件夹请求
+        in: body
+        name: request
+        schema:
+          $ref: '#/definitions/internal_handler.DeleteKnowledgeFolderRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: 删除任务已提交
+          schema:
+            $ref: '#/definitions/internal_handler.SubmittedTaskResponse'
+        "400":
+          description: 请求参数错误
+          schema:
+            $ref: '#/definitions/github_com_Tencent_WeKnora_internal_errors.AppError'
+        "403":
+          description: 权限不足
+          schema:
+            $ref: '#/definitions/github_com_Tencent_WeKnora_internal_errors.AppError'
+        "409":
+          description: 文档迁移中不可删除
+          schema:
+            $ref: '#/definitions/github_com_Tencent_WeKnora_internal_errors.AppError'
+      security:
+      - Bearer: []
+      - ApiKeyAuth: []
+      summary: 删除文件夹及其中所有文档
+      tags:
+      - 知识管理
+      x-agent:
+        id: knowledge.delete_folder
+        label: name
+        risk: destructive
+        target: knowledge_base.get
+      x-agent-hint: Deletes a folder and every document inside its subtree (chunks,
+        embeddings, files). Cannot be undone; empty/root path is rejected.
     get:
       consumes:
       - application/json
@@ -21851,6 +22143,9 @@ paths:
       x-agent-hint: Reparses several documents of one knowledge base in the background;
         check them afterwards with knowledge.list parse_status. Search results change
         meanwhile.
+  /knowledge/fast-search:
+    get:
+      responses: {}
   /knowledge/folder:
     post:
       consumes:

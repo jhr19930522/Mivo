@@ -16,12 +16,19 @@ import (
 
 // MemberAPIKeyHandler manages personal Member-issued API Keys under /api/v1/me/api-keys.
 type MemberAPIKeyHandler struct {
-	service interfaces.MemberAPIKeyService
+	service    interfaces.MemberAPIKeyService
+	tenantRepo interfaces.TenantRepository
 }
 
 // NewMemberAPIKeyHandler creates a new MemberAPIKeyHandler.
-func NewMemberAPIKeyHandler(service interfaces.MemberAPIKeyService) *MemberAPIKeyHandler {
-	return &MemberAPIKeyHandler{service: service}
+func NewMemberAPIKeyHandler(
+	service interfaces.MemberAPIKeyService,
+	tenantRepo interfaces.TenantRepository,
+) *MemberAPIKeyHandler {
+	return &MemberAPIKeyHandler{
+		service:    service,
+		tenantRepo: tenantRepo,
+	}
 }
 
 type createMemberAPIKeyRequest struct {
@@ -76,6 +83,67 @@ func resolveMemberAPIKeyCaller(c *gin.Context) (uint64, string, error) {
 		return 0, "", apperrors.NewUnauthorizedError("Unauthorized")
 	}
 	return caller.TenantID, caller.UserID, nil
+}
+
+type memberAPIKeyAccessibleSpaceResponse struct {
+	ID          string          `json:"id"`
+	Name        string          `json:"name"`
+	Description string          `json:"description,omitempty"`
+	SpaceType   types.SpaceType `json:"space_type"`
+	TenantID    uint64          `json:"tenant_id"`
+	TenantName  string          `json:"tenant_name,omitempty"`
+	MyRole      types.SpaceRole `json:"my_role,omitempty"`
+}
+
+// ListMyAccessibleSpaces previews the exact cross-workspace Spaces that the
+// authenticated Member's API Keys can currently access via MCP / external REST
+// retrieval (Member readable Spaces ∩ external_api_enabled = true ∩ non-Personal-Vault).
+func (h *MemberAPIKeyHandler) ListMyAccessibleSpaces(c *gin.Context) {
+	tenantID, userID, err := resolveMemberAPIKeyCaller(c)
+	if err != nil {
+		_ = c.Error(err)
+		return
+	}
+	ctx := c.Request.Context()
+	spaces, err := h.service.ResolveExternalExposedSpaces(ctx, tenantID, userID)
+	if err != nil {
+		_ = c.Error(apperrors.NewInternalServerError("Failed to resolve accessible spaces").WithDetails(err.Error()))
+		return
+	}
+
+	tenantNames := make(map[uint64]string)
+	resolveTenantName := func(tid uint64) string {
+		if tid == 0 || h.tenantRepo == nil {
+			return ""
+		}
+		if name, cached := tenantNames[tid]; cached {
+			return name
+		}
+		t, tErr := h.tenantRepo.GetTenantByID(ctx, tid)
+		name := ""
+		if tErr == nil && t != nil {
+			name = strings.TrimSpace(t.Name)
+		}
+		tenantNames[tid] = name
+		return name
+	}
+
+	out := make([]memberAPIKeyAccessibleSpaceResponse, 0, len(spaces))
+	for _, sp := range spaces {
+		if sp == nil || sp.ID == "" {
+			continue
+		}
+		out = append(out, memberAPIKeyAccessibleSpaceResponse{
+			ID:          sp.ID,
+			Name:        sp.Name,
+			Description: sp.Description,
+			SpaceType:   sp.SpaceType,
+			TenantID:    sp.TenantID,
+			TenantName:  resolveTenantName(sp.TenantID),
+			MyRole:      sp.MyRole,
+		})
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "data": out})
 }
 
 // ListMyAPIKeys returns metadata for the authenticated Member's own API Keys.

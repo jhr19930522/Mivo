@@ -8,92 +8,24 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Tencent/WeKnora/internal/testutil/mivosqlite"
 	"github.com/Tencent/WeKnora/internal/types"
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"gorm.io/driver/postgres"
-	"gorm.io/driver/sqlite"
 	"gorm.io/gorm"
 )
 
-const fastSearchTestDDL = `
-CREATE TABLE IF NOT EXISTS knowledge_bases (
-	id VARCHAR(36) PRIMARY KEY,
-	name VARCHAR(255) NOT NULL,
-	type VARCHAR(32) NOT NULL DEFAULT 'document',
-	space_type VARCHAR(32) NOT NULL DEFAULT 'department_project',
-	tenant_id INTEGER NOT NULL,
-	creator_id VARCHAR(36) NOT NULL DEFAULT '',
-	deleted_at DATETIME
-);
-CREATE TABLE IF NOT EXISTS knowledges (
-	profile TEXT,
-	id VARCHAR(36) PRIMARY KEY,
-	tenant_id INTEGER NOT NULL,
-	knowledge_base_id VARCHAR(36) NOT NULL,
-	creator_id VARCHAR(36) NOT NULL DEFAULT '',
-	type VARCHAR(50) NOT NULL DEFAULT 'file',
-	title VARCHAR(255) NOT NULL DEFAULT '',
-	description TEXT,
-	source VARCHAR(2048) NOT NULL DEFAULT '',
-	parse_status VARCHAR(50) NOT NULL DEFAULT 'completed',
-	enable_status VARCHAR(50) NOT NULL DEFAULT 'enabled',
-	embedding_model_id VARCHAR(64),
-	file_name VARCHAR(255) NOT NULL DEFAULT '',
-	folder_path VARCHAR(1024) NOT NULL DEFAULT '',
-	pinyin TEXT NOT NULL DEFAULT '',
-	pinyin_initials VARCHAR(255) NOT NULL DEFAULT '',
-	file_type VARCHAR(50) NOT NULL DEFAULT '',
-	file_size BIGINT NOT NULL DEFAULT 0,
-	file_path TEXT,
-	preview_pdf_path TEXT NOT NULL DEFAULT '',
-	preview_status VARCHAR(32) NOT NULL DEFAULT '',
-	file_hash VARCHAR(64),
-	storage_size BIGINT NOT NULL DEFAULT 0,
-	metadata TEXT,
-	custom_metadata TEXT NOT NULL DEFAULT '{}',
-	last_faq_import_result TEXT DEFAULT NULL,
-	channel VARCHAR(50) NOT NULL DEFAULT 'web',
-	summary_status VARCHAR(32) DEFAULT 'none',
-	pending_subtasks_count INT NOT NULL DEFAULT 0,
-	created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
-	updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
-	processed_at DATETIME,
-	error_message TEXT,
-	deleted_at DATETIME
-);
-CREATE TABLE IF NOT EXISTS knowledge_tags (
-	id VARCHAR(36) PRIMARY KEY,
-	seq_id INTEGER NOT NULL DEFAULT 0,
-	tenant_id INTEGER NOT NULL,
-	knowledge_base_id VARCHAR(36) NOT NULL,
-	name VARCHAR(128) NOT NULL,
-	color VARCHAR(32) NOT NULL DEFAULT '',
-	sort_order INTEGER NOT NULL DEFAULT 0,
-	created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
-	updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
-);
-CREATE TABLE IF NOT EXISTS knowledge_tag_relations (
-	knowledge_id VARCHAR(36) NOT NULL,
-	tag_id VARCHAR(36) NOT NULL,
-	source VARCHAR(16) NOT NULL DEFAULT 'manual',
-	created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
-	PRIMARY KEY (knowledge_id, tag_id)
-);
-`
-
 func setupFastSearchSQLiteDB(t *testing.T) *gorm.DB {
 	t.Helper()
-	dsn := "file:" + uuid.NewString() + "?mode=memory&cache=shared&_busy_timeout=5000"
-	db, err := gorm.Open(sqlite.Open(dsn), &gorm.Config{})
-	require.NoError(t, err)
-	sqlDB, err := db.DB()
-	require.NoError(t, err)
-	sqlDB.SetMaxOpenConns(1)
-	require.NoError(t, db.Exec(fastSearchTestDDL).Error)
-	t.Cleanup(func() { _ = sqlDB.Close() })
-	return db
+	return mivosqlite.OpenInMemoryDB(
+		t,
+		mivosqlite.KnowledgeBasesDDL,
+		mivosqlite.KnowledgesDDL,
+		mivosqlite.KnowledgeTagsDDL,
+		mivosqlite.KnowledgeTagRelationsDDL,
+	)
 }
 
 func seedSpace(t *testing.T, db *gorm.DB, id, name string, spaceType types.SpaceType, tenantID uint64, creatorID string) {

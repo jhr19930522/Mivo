@@ -16,7 +16,7 @@ func deploymentCapabilitiesFromRouter(params RouterParams) handler.DeploymentCap
 		// Match RegisterMCPEndpointRoutes / RegisterMCPServerRoutes / RegisterMemberMCPServerRoutes.
 		MCPServer: (params.MCPEndpointHandler != nil && params.MCPServer != nil && params.MCPEndpointService != nil) ||
 			(params.MCPServer != nil && params.MemberAPIKeyService != nil),
-		API:       params.TenantHandler != nil && params.TenantAPIKeyService != nil,
+		API: params.TenantHandler != nil && params.TenantAPIKeyService != nil,
 		MCP: params.MCPServiceHandler != nil &&
 			params.MCPCredentialsHandler != nil &&
 			params.MCPOAuthHandler != nil,

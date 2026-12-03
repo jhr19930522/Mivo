@@ -8,75 +8,26 @@ import (
 	"testing"
 	"unicode/utf8"
 
+	"github.com/Tencent/WeKnora/internal/testutil/mivosqlite"
 	"github.com/Tencent/WeKnora/internal/types"
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	"gorm.io/driver/sqlite"
 	"gorm.io/gorm"
 )
 
-// knowledgesTestDDL mirrors the columns of `knowledges` that
-// SetFinalizing / FinalizeSubtask / UpdateKnowledge actually read or write.
-// We inline the DDL (instead of AutoMigrate) so the schema is explicit,
-// and we include pending_subtasks_count from migration 000056 plus the
-// processing/finalizing/completed columns the helpers care about.
-const knowledgesTestDDL = `
-CREATE TABLE IF NOT EXISTS knowledges (
-    profile TEXT,
-    id VARCHAR(36) PRIMARY KEY,
-    tenant_id INTEGER NOT NULL,
-    knowledge_base_id VARCHAR(36) NOT NULL,
-    creator_id VARCHAR(36) NOT NULL DEFAULT '',
-    type VARCHAR(50) NOT NULL DEFAULT '',
-    title VARCHAR(255) NOT NULL DEFAULT '',
-    description TEXT,
-    source VARCHAR(2048) NOT NULL DEFAULT '',
-    parse_status VARCHAR(50) NOT NULL DEFAULT 'unprocessed',
-    enable_status VARCHAR(50) NOT NULL DEFAULT 'enabled',
-    embedding_model_id VARCHAR(64),
-    file_name VARCHAR(255),
-    folder_path VARCHAR(1024) NOT NULL DEFAULT '',
-    pinyin TEXT NOT NULL DEFAULT '',
-    pinyin_initials VARCHAR(255) NOT NULL DEFAULT '',
-    file_type VARCHAR(50),
-    file_size BIGINT,
-    file_path TEXT,
-    preview_pdf_path TEXT NOT NULL DEFAULT '',
-    preview_status VARCHAR(32) NOT NULL DEFAULT '',
-    file_hash VARCHAR(64),
-    storage_size BIGINT NOT NULL DEFAULT 0,
-    metadata TEXT,
-    tag_id VARCHAR(36),
-    summary_status VARCHAR(32) DEFAULT 'none',
-    last_faq_import_result TEXT DEFAULT NULL,
-    channel VARCHAR(50) NOT NULL DEFAULT 'web',
-    pending_subtasks_count INT NOT NULL DEFAULT 0,
-    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
-    updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
-    processed_at DATETIME,
-    error_message TEXT,
-    deleted_at DATETIME
-);
-`
+// knowledgesTestDDL aliases the single shared canonical SQLite DDL for
+// `knowledges` so every repository test stays aligned with types.Knowledge
+// and Mivo migrations (000138+).
+const knowledgesTestDDL = mivosqlite.KnowledgesDDL
 
-// setupKnowledgeTestDB returns an in-memory SQLite db with the knowledges
-// table. SQLite has a single-writer constraint, so we cap MaxOpenConns at 1
-// and set a busy timeout: concurrent goroutines line up on the same
-// connection (just like production write workloads serialize at the row
-// level). This is enough to exercise the atomic semantics of the helpers
-// without flaking on "database table is locked".
+// setupKnowledgeTestDB returns an in-memory SQLite db with the canonical
+// knowledges table. SQLite has a single-writer constraint, so mivosqlite caps
+// MaxOpenConns at 1 with a busy timeout so concurrent goroutines serialize
+// cleanly without flaking on "database table is locked".
 func setupKnowledgeTestDB(t *testing.T) *gorm.DB {
 	t.Helper()
-	dsn := "file:" + uuid.New().String() + "?mode=memory&cache=shared&_busy_timeout=5000"
-	db, err := gorm.Open(sqlite.Open(dsn), &gorm.Config{})
-	require.NoError(t, err)
-	sqlDB, err := db.DB()
-	require.NoError(t, err)
-	sqlDB.SetMaxOpenConns(1)
-	require.NoError(t, db.Exec(knowledgesTestDDL).Error)
-	t.Cleanup(func() { _ = sqlDB.Close() })
-	return db
+	return mivosqlite.OpenInMemoryDB(t, mivosqlite.KnowledgesDDL)
 }
 
 // insertProcessingKnowledge seeds a row in `processing` state ready for a
