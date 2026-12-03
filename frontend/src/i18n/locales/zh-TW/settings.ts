@@ -1349,12 +1349,12 @@ export default {
     },
     roleDenied: {
       title: '權限不足',
-      desc: '你當前的角色無權存取此設定項。請聯絡本空間的管理員獲取所需角色。'
+      desc: '你當前的角色無權存取此設定項。請聯絡本工作區的管理員獲取所需角色。'
     },
     capabilityUnavailable: '當前部署不支援此功能，已返回可用頁面。',
     navGroups: {
       account: '帳戶',
-      workspace: '空間',
+      workspace: '工作區',
       modelsRuntime: '模型',
       dataExtensions: '資料與擴展',
       systemAdministration: '系統管理',
@@ -1368,7 +1368,7 @@ export default {
   memberApiKeys: {
     navLabel: '我的 API Key',
     title: '個人 API Key 管理',
-    description: '簽發供外部 REST 檢索或 MCP 智慧體使用的唯讀個人 API Key。權限即時限縮為你可讀且已開啟「允許外部 API 檢索」的空間，個人私密庫始終不可存取。',
+    description: '簽發供外部 REST 檢索或 MCP 智慧體使用的唯讀個人 API Key。權限自動跨你所屬的全部活躍工作區即時限縮為你可讀且已開啟「允許外部 API 檢索」的空間，個人私密庫始終不可存取。',
     create: '建立 API Key',
     loading: '正在載入 API Key…',
     loadFailed: '載入 API Key 失敗',
@@ -1406,10 +1406,19 @@ export default {
     tokenShownOnceWarning: '基於安全考量，完整明文金鑰僅在此顯示一次，關閉後將無法再次檢視。',
     copySuccess: 'API Key 已複製到剪貼簿',
     copyFailed: '複製 API Key 失敗',
-    scopeHint: '此金鑰即時遵循你的空間讀取權限，僅限已開啟外部 API 檢索的空間，且永久排除個人私密庫。',
+    scopeHint: '此金鑰跨你所屬的全部活躍工作區即時遵循空間讀取權限，僅限已開啟外部 API 檢索的空間，且永久排除個人私密庫。',
+    accessibleSpaces: {
+      title: '當前可被 MCP 存取的空間',
+      count: '{count} 個空間',
+      loading: '正在檢查可存取空間…',
+      loadFailed: '載入可存取空間失敗',
+      refresh: '重新整理',
+      empty: '目前暫無可被 MCP 存取的空間。請確認目標空間已在「空間設定」中開啟「允許外部 API 檢索」，且您已是該空間成員（個人私密庫永久不對外暴露）。',
+      crossWorkspaceHint: '已自動彙整你在所有活躍工作區中有權存取且開啟對外暴露的共享空間，無需按工作區重複建立 API Key。'
+    },
     mcpConfig: {
       title: '接入外部 AI 智慧體（內建 MCP Server）',
-      description: '將下方任一份即用型 JSON 設定貼上至對應智慧體用戶端，即可透過 Streamable HTTP / SSE 唯讀檢索你可讀且已開啟「允許外部 API 檢索」的空間知識。',
+      description: '將下方任一份即用型 JSON 設定貼上至對應智慧體用戶端，即可透過 Streamable HTTP / SSE 跨活躍工作區唯讀檢索你可讀且已開啟「允許外部 API 檢索」的空間知識。',
       endpointUrlLabel: 'MCP 端點位址',
       endpointCopied: 'MCP 端點位址已複製到剪貼簿',
       endpointCopyFailed: '複製 MCP 端點位址失敗',

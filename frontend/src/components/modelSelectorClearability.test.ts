@@ -39,6 +39,10 @@ test('智能体中允许继承或关闭的可选模型可以恢复为空', () =>
 })
 
 test('知识库仅在模型确实可选时允许恢复为空', () => {
+  const llm = modelSelectorTag(kbModelConfig, 'config.llmModelId')
+  assert.match(llm, /:clearable="workbenchOnly"/)
+  assert.match(kbModelConfig, /const workbenchOnly = isWorkbenchOnlyMode\(\)/)
+  assert.match(kbModelConfig, /v-if="!workbenchOnly" class="required"/)
   const embedding = modelSelectorTag(kbModelConfig, 'config.embeddingModelId')
   assert.match(embedding, /:clearable="ragEnabled === false && wikiEnabled"/)
   assertClearable(modelSelectorTag(kbModelConfig, 'config.wikiSynthesisModelId'))
@@ -47,7 +51,6 @@ test('知识库仅在模型确实可选时允许恢复为空', () => {
 test('必填模型继续保持不可清空', () => {
   assertNotClearable(modelSelectorTag(agentEditor, 'formData.config.model_id'))
   assertNotClearable(modelSelectorTag(agentEditor, 'formData.config.vlm_model_id'))
-  assertNotClearable(modelSelectorTag(kbModelConfig, 'config.llmModelId'))
   assertNotClearable(modelSelectorTag(kbEditor, 'formData.multimodalConfig.vllmModelId'))
   assertNotClearable(modelSelectorTag(kbEditor, 'formData.asrConfig.modelId'))
   assertNotClearable(modelSelectorTag(uploadConfirm, 'uiState.multimodalConfig.vllmModelId'))

@@ -1,3 +1,5 @@
+import { isParseInFlight } from './knowledgeProcessingStatus'
+
 // A stage can legitimately run for a while between span writes (one
 // DocReader call on a large file, a single LLM call), so this only flags a
 // document as possibly stuck; the server fails it after its own threshold.
@@ -5,8 +7,6 @@ export const PROCESSING_STALL_THRESHOLD_MS = 20 * 60 * 1000
 
 // Once everything in flight looks stalled, poll at this slower interval.
 export const STALLED_POLL_INTERVAL_MS = 15 * 1000
-
-const IN_FLIGHT = new Set(['pending', 'pending_index', 'processing', 'finalizing'])
 
 export type ProcessingActivity = {
   parse_status?: string
@@ -16,7 +16,7 @@ export type ProcessingActivity = {
 // stalledMinutes returns how long an in-flight document has gone without
 // progress, or 0 while it is progressing, finished, or its activity is unknown.
 export function stalledMinutes(item: ProcessingActivity, now: number = Date.now()): number {
-  if (!IN_FLIGHT.has(item.parse_status ?? '') || !item.last_activity_at) return 0
+  if (!isParseInFlight(item.parse_status) || !item.last_activity_at) return 0
   const last = Date.parse(item.last_activity_at)
   if (Number.isNaN(last)) return 0
   const idle = now - last

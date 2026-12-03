@@ -1368,7 +1368,7 @@ export default {
   memberApiKeys: {
     navLabel: 'API Keys',
     title: 'My API Keys',
-    description: 'Issue personal read-only API keys for external REST retrieval and MCP agents. Access is dynamically scoped to your readable Spaces with External API Exposure enabled (Personal Vaults are always excluded).',
+    description: 'Issue personal read-only API keys for external REST retrieval and MCP agents. Access is dynamically scoped across all your active workspaces to readable Spaces with External API Exposure enabled (Personal Vaults are always excluded).',
     create: 'Create API Key',
     loading: 'Loading API keys…',
     loadFailed: 'Failed to load API keys',
@@ -1406,10 +1406,19 @@ export default {
     tokenShownOnceWarning: 'For security, this plain key is shown only once. Store it safely before closing this notice.',
     copySuccess: 'API key copied to clipboard',
     copyFailed: 'Failed to copy API key',
-    scopeHint: 'Keys inherit your live Space read permissions, apply only to Spaces with External API Exposure enabled, and never expose Personal Vaults.',
+    scopeHint: 'Keys inherit your live Space read permissions across all active workspaces, apply only to Spaces with External API Exposure enabled, and never expose Personal Vaults.',
+    accessibleSpaces: {
+      title: 'Spaces Currently Accessible via MCP',
+      count: '{count} Spaces',
+      loading: 'Checking accessible Spaces…',
+      loadFailed: 'Failed to load accessible Spaces',
+      refresh: 'Refresh',
+      empty: 'No Spaces are currently accessible via MCP. Confirm that target Spaces have External API Exposure enabled in Space Settings and that you are a member (Personal Vaults are always excluded).',
+      crossWorkspaceHint: 'Automatically aggregates exposed Spaces across all active workspaces you belong to — no need to mint separate API keys per workspace.'
+    },
     mcpConfig: {
       title: 'Connect External AI Agents (Built-In MCP Server)',
-      description: 'Paste one of the copy-ready JSON configurations below into your agent client to query authorized Spaces with External API Exposure enabled over Streamable HTTP / SSE (read-only).',
+      description: 'Paste one of the copy-ready JSON configurations below into your agent client to query authorized Spaces with External API Exposure enabled across your active workspaces over Streamable HTTP / SSE (read-only).',
       endpointUrlLabel: 'MCP Endpoint URL',
       endpointCopied: 'MCP endpoint URL copied to clipboard',
       endpointCopyFailed: 'Failed to copy MCP endpoint URL',

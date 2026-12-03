@@ -400,8 +400,8 @@ export default {
       },
       embedding: {
         label: '默认 Embedding 模型',
-        description: '新建知识库时默认选用。已有知识库不受影响。',
-        none: '空间内没有可用的 Embedding 模型，无法新建知识库。'
+        description: '新建空间时默认选用。已有空间不受影响。',
+        none: '工作区内没有可用的 Embedding 模型，无法新建空间。'
       },
       rerank: {
         label: '默认 Rerank 模型',
@@ -1349,12 +1349,12 @@ export default {
     },
     roleDenied: {
       title: '权限不足',
-      desc: '你当前的角色无权访问此设置项。请联系本空间的管理员获取所需角色。'
+      desc: '你当前的角色无权访问此设置项。请联系本工作区的管理员获取所需角色。'
     },
     capabilityUnavailable: '当前部署不支持此功能，已返回可用页面。',
     navGroups: {
       account: '账户',
-      workspace: '空间',
+      workspace: '工作区',
       modelsRuntime: '模型',
       dataExtensions: '数据与扩展',
       systemAdministration: '系统管理',
@@ -1368,7 +1368,7 @@ export default {
   memberApiKeys: {
     navLabel: '我的 API Key',
     title: '个人 API Key 管理',
-    description: '签发供外部 REST 检索或 MCP 智能体使用的只读个人 API Key。权限实时收敛为你可读且已开启「允许外部 API 检索」的空间，个人私密库始终不可访问。',
+    description: '签发供外部 REST 检索或 MCP 智能体使用的只读个人 API Key。权限自动跨你所属的全部活跃工作区实时收敛为你可读且已开启「允许外部 API 检索」的空间，个人私密库始终不可访问。',
     create: '创建 API Key',
     loading: '正在加载 API Key…',
     loadFailed: '加载 API Key 失败',
@@ -1406,10 +1406,19 @@ export default {
     tokenShownOnceWarning: '出于安全原因，完整明文密钥仅在此处展示一次，关闭后将无法再次查看。',
     copySuccess: 'API Key 已复制到剪贴板',
     copyFailed: '复制 API Key 失败',
-    scopeHint: '该密钥实时遵循你的空间读取权限，仅限已开启外部 API 检索的空间，且永久排除个人私密库。',
+    scopeHint: '该密钥跨你所属的全部活跃工作区实时遵循空间读取权限，仅限已开启外部 API 检索的空间，且永久排除个人私密库。',
+    accessibleSpaces: {
+      title: '当前可被 MCP 访问的空间',
+      count: '{count} 个空间',
+      loading: '正在检查可访问空间…',
+      loadFailed: '加载可访问空间失败',
+      refresh: '刷新',
+      empty: '当前暂无可被 MCP 访问的空间。请确认目标空间已在「空间设置」中开启「允许外部 API 检索」，且您已是该空间成员（个人私密库永久不对外暴露）。',
+      crossWorkspaceHint: '已自动汇总你在所有活跃工作区中有权访问且开启对外暴露的共享空间，无需按工作区重复创建 API Key。'
+    },
     mcpConfig: {
       title: '接入外部 AI 智能体（内置 MCP Server）',
-      description: '将下方任意一份即用型 JSON 配置粘贴到对应智能体客户端，即可通过 Streamable HTTP / SSE 只读检索你可读且已开启「允许外部 API 检索」的空间知识。',
+      description: '将下方任意一份即用型 JSON 配置粘贴到对应智能体客户端，即可通过 Streamable HTTP / SSE 跨活跃工作区只读检索你可读且已开启「允许外部 API 检索」的空间知识。',
       endpointUrlLabel: 'MCP 端点地址',
       endpointCopied: 'MCP 端点地址已复制到剪贴板',
       endpointCopyFailed: '复制 MCP 端点地址失败',

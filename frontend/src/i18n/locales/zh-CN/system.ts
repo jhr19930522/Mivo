@@ -184,17 +184,17 @@ export default {
         }
       },
       bulkApply: {
-        label: '应用到所有现有空间',
-        tooltip: '保存的值默认只对之后新建的空间生效；点击此按钮将当前值同步写入所有现有空间。',
+        label: '应用到所有现有工作区',
+        tooltip: '保存的值默认只对之后新建的工作区生效；点击此按钮将当前值同步写入所有现有工作区。',
         confirmBtn: '应用',
-        confirmBody: '将把所有现有空间的存储配额覆盖为 {value} {unit}。如有空间被运维单独调整过的配额，也会一并被覆盖。是否继续？',
-        success: '已将 {count} 个空间的存储配额更新为 {value} {unit}',
-        failed: '应用到所有空间失败'
+        confirmBody: '将把所有现有工作区的存储配额覆盖为 {value} {unit}。如有工作区被运维单独调整过的配额，也会一并被覆盖。是否继续？',
+        success: '已将 {count} 个工作区的存储配额更新为 {value} {unit}',
+        failed: '应用到所有工作区失败'
       },
       userList: {
         title: '平台用户列表',
         rowLabel: '用户管理',
-        rowDesc: '查看平台上的全部注册用户（跨空间），支持分页与按用户名/邮箱筛选。',
+        rowDesc: '查看平台上的全部注册用户（跨工作区），支持分页与按用户名/邮箱筛选。',
         searchPlaceholder: '按用户名或邮箱筛选',
         refresh: '刷新',
         active: '正常',
@@ -309,13 +309,13 @@ export default {
         cancelBtn: '取消',
         emptyValue: '（空）',
         bodyAuthRegistrationMode: '即将把「{label}」改为：{value}\n\n如果切到 self_serve，公网任何人都可以注册账号 — 务必确认是预期行为。',
-        bodySandboxDockerEnabled: '打开后，空间管理员可以把沙箱指到本机 Docker。本机 docker.sock 等同宿主机 root，只适合已挂载 daemon 或配了 TLS 远程 tcp:// 的私有化单机。'
+        bodySandboxDockerEnabled: '打开后，工作区管理员可以把沙箱指到本机 Docker。本机 docker.sock 等同宿主机 root，只适合已挂载 daemon 或配了 TLS 远程 tcp:// 的私有化单机。'
       },
       enumLabels: {
         auth: {
           default_tenant_mode: {
-            create_personal: '自动创建个人空间',
-            tenantless: '不自动创建空间'
+            create_personal: '自动创建个人工作区',
+            tenantless: '不自动创建工作区'
           },
           registration_mode: {
             self_serve: '自助注册（任何人可注册）',
@@ -337,12 +337,12 @@ export default {
           wiki_concurrency: '每个服务实例的 Wiki 专用 Worker 并发数，与上游任务池相互隔离。最小值为 1；修改后需重启服务进程方可生效。'
         },
         tenant: {
-          max_owned_per_user: '每个非超管用户通过自助创建可拥有的最大空间数。每次创建空间时实时读取，修改后立即生效。0 表示使用内置默认值 10；负数表示完全关闭限制（不建议在公开部署使用）。',
-          self_service_creation_enabled: '是否允许非超管用户主动创建空间。关闭后，普通用户只能通过邀请加入已有空间；跨空间超管仍可创建。修改后立即生效。',
-          default_storage_quota_gb: '新建空间时默认分配的存储配额（GB），包含向量、原文、文本、索引等。仅在创建时读取，修改后只对之后新建的空间生效，不会回写已存在的空间。0 或负数表示使用内置默认值 10GB。',
-          default_storage_quota_mb: '包括注册自动创建的个人空间。正数优先于 GB 设置；0 或负数沿用 GB 设置。每个设置按数据库、环境变量、内置默认值的顺序读取，仅影响之后新建的空间。',
-          auto_create_api_key: '为新空间自动生成 full_access API Key，并在创建响应中返回明文 token。仅用于兼容依赖旧行为的集成；默认关闭，建议通过 API Key 管理显式创建。',
-          auto_accept_invitation: '开启后，空间管理员通过邮箱邀请已注册用户时，对方会立即成为成员，不再经过收件箱确认。关闭时保持「发出邀请 → 被邀请人确认」流程。修改后立即生效。'
+          max_owned_per_user: '每个非超管用户通过自助创建可拥有的最大工作区数。每次创建工作区时实时读取，修改后立即生效。0 表示使用内置默认值 10；负数表示完全关闭限制（不建议在公开部署使用）。',
+          self_service_creation_enabled: '是否允许非超管用户主动创建工作区。关闭后，普通用户只能通过邀请加入已有工作区；跨工作区超管仍可创建。修改后立即生效。',
+          default_storage_quota_gb: '新建工作区时默认分配的存储配额（GB），包含向量、原文、文本、索引等。仅在创建时读取，修改后只对之后新建的工作区生效，不会回写已存在的工作区。0 或负数表示使用内置默认值 10GB。',
+          default_storage_quota_mb: '包括注册自动创建的个人工作区。正数优先于 GB 设置；0 或负数沿用 GB 设置。每个设置按数据库、环境变量、内置默认值的顺序读取，仅影响之后新建的工作区。',
+          auto_create_api_key: '为新工作区自动生成 full_access API Key，并在创建响应中返回明文 token。仅用于兼容依赖旧行为的集成；默认关闭，建议通过 API Key 管理显式创建。',
+          auto_accept_invitation: '开启后，工作区管理员通过邮箱邀请已注册用户时，对方会立即成为成员，不再经过收件箱确认。关闭时保持「发出邀请 → 被邀请人确认」流程。修改后立即生效。'
         },
         ssrf: {
           whitelist: 'SSRF 防护白名单。可填入 example.com / *.foo.com / 10.0.0.0/8 / 2001:db8::1。修改后立即生效。SSRF_WHITELIST_EXTRA 环境变量仍由部署方维护，不在此处覆盖。'
@@ -352,7 +352,7 @@ export default {
         },
         auth: {
           registration_mode: '注册模式。开放注册允许任何人创建账号；仅限邀请注册要求有效邀请链接；禁止注册不允许创建账号，但已有账号仍可接受邀请。保存后立即生效。',
-          default_tenant_mode: '公开注册后的空间初始化策略。create_personal 会自动创建个人空间并授予 Owner；tenantless 仅创建账户，用户需要接受邀请或主动创建空间。只影响之后注册的用户。',
+          default_tenant_mode: '公开注册后的工作区初始化策略。create_personal 会自动创建个人工作区并授予 Owner；tenantless 仅创建账户，用户需要接受邀请或主动创建工作区。只影响之后注册的用户。',
           complex_password_enabled: '是否启用复杂密码。开启后密码必须包含大小写字母、数字和特殊字符。修改后立即生效，只影响新注册用户或新密码修改/重置操作。特殊字符包含：{specialChars}'
         }
       },
@@ -369,11 +369,11 @@ export default {
           wiki_concurrency: 'Wiki Worker 并发数'
         },
         tenant: {
-          max_owned_per_user: '每用户最大空间数',
-          self_service_creation_enabled: '允许用户自助创建空间',
-          default_storage_quota_gb: '新空间默认存储配额 (GB)',
-          default_storage_quota_mb: '新空间默认存储配额 (MB)',
-          auto_create_api_key: '创建空间时自动生成 API Key',
+          max_owned_per_user: '每用户最大工作区数',
+          self_service_creation_enabled: '允许用户自助创建工作区',
+          default_storage_quota_gb: '新工作区默认存储配额 (GB)',
+          default_storage_quota_mb: '新工作区默认存储配额 (MB)',
+          auto_create_api_key: '创建工作区时自动生成 API Key',
           auto_accept_invitation: '邀请已注册用户时自动加入'
         },
         ssrf: {

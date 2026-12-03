@@ -129,7 +129,7 @@ const emit = defineEmits<{
   width: 2px;
   height: 100%;
   background: transparent;
-  transition: background-color 0.15s ease;
+  transition: background-color var(--app-motion-fast) ease;
 }
 
 .doc-docked-drawer__header {
@@ -183,7 +183,7 @@ const emit = defineEmits<{
 
 .doc-docked-slide-enter-active,
 .doc-docked-slide-leave-active {
-  transition: opacity 0.18s ease, transform 0.18s ease;
+  transition: opacity var(--app-motion-base) ease, transform var(--app-motion-base) ease;
 }
 
 .doc-docked-slide-enter-from,

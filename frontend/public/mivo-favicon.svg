@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
+  <defs>
+    <linearGradient id="mivo-bg" x1="6" y1="6" x2="58" y2="58" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#10B981" />
+      <stop offset="100%" stop-color="#059669" />
+    </linearGradient>
+  </defs>
+  <rect x="4" y="4" width="56" height="56" rx="15" fill="url(#mivo-bg)" />
+  <path
+    d="M17.5 45V20.5C17.5 19.3954 18.3954 18.5 19.5 18.5H21.9C22.64 18.5 23.32 18.91 23.67 19.57L32 35.1L40.33 19.57C40.68 18.91 41.36 18.5 42.1 18.5H44.5C45.6046 18.5 46.5 19.3954 46.5 20.5V45"
+    stroke="#FFFFFF"
+    stroke-width="5.2"
+    stroke-linecap="round"
+    stroke-linejoin="round"
+  />
+  <circle cx="32" cy="14.5" r="2.6" fill="#A7F3D0" />
+</svg>

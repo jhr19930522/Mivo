@@ -1354,7 +1354,7 @@ export default {
     capabilityUnavailable: '현재 배포에서는 이 기능을 지원하지 않습니다. 사용 가능한 페이지로 돌아갔습니다.',
     navGroups: {
       account: '계정',
-      workspace: '공간',
+      workspace: '워크스페이스',
       modelsRuntime: '모델',
       dataExtensions: '데이터 및 확장',
       systemAdministration: '시스템 관리',
@@ -1406,7 +1406,16 @@ export default {
     tokenShownOnceWarning: '보안을 위해 전체 키는 단 한 번만 표시됩니다. 이 알림을 닫기 전에 안전한 곳에 보관하세요.',
     copySuccess: 'API 키가 클립보드에 복사되었습니다',
     copyFailed: 'API 키 복사에 실패했습니다',
-    scopeHint: '이 키는 실시간 스페이스 읽기 권한을 따르며 외부 API 노출이 켜진 스페이스에만 적용되고 개인 보관함은 영구적으로 제외됩니다.',
+    scopeHint: '이 키는 소속된 모든 활성 워크스페이스의 실시간 스페이스 읽기 권한을 따르며 외부 API 노출이 켜진 스페이스에만 적용되고 개인 보관함은 영구적으로 제외됩니다.',
+    accessibleSpaces: {
+      title: '현재 MCP로 접근 가능한 스페이스',
+      count: '{count}개 스페이스',
+      loading: '접근 가능한 스페이스 확인 중…',
+      loadFailed: '접근 가능한 스페이스를 불러오지 못했습니다',
+      refresh: '새로고침',
+      empty: '현재 MCP로 접근 가능한 스페이스가 없습니다. 대상 스페이스의 「스페이스 설정」에서 「외부 API 노출」이 켜져 있고 본인이 멤버인지 확인하세요(개인 보관함은 항상 제외됩니다).',
+      crossWorkspaceHint: '소속된 모든 활성 워크스페이스에서 조건에 맞는 공유 스페이스를 자동으로 모아 표시합니다. 워크스페이스마다 API 키를 별도로 발급할 필요가 없습니다.'
+    },
     mcpConfig: {
       title: '외부 AI 에이전트 연동 (내장 MCP 서버)',
       description: '아래 JSON 설정을 에이전트 클라이언트에 붙여넣으면 Streamable HTTP / SSE를 통해 외부 API 노출이 켜진 읽기 가능 스페이스를 읽기 전용으로 검색할 수 있습니다.',

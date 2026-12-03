@@ -5,6 +5,8 @@
  * start next. Kept pure so the store stays a thin reactive shell over them.
  */
 
+import { isFailedParseStatus, isParseInFlight } from '../utils/knowledgeProcessingStatus'
+
 /** Client-side life of one file's HTTP upload. */
 export type TransferStatus = 'queued' | 'uploading' | 'uploaded' | 'failed' | 'duplicate' | 'cancelled'
 
@@ -57,29 +59,29 @@ export function itemPhase(item: UploadItem): ItemPhase {
     case 'cancelled':
       return 'cancelled'
   }
-  switch (item.parseStatus) {
-    // finalizing means the document is already searchable; summary / question /
-    // graph enrichment keeps running in the background.
-    case 'finalizing':
-    case 'completed':
-      return 'ready'
-    case 'failed':
-    case 'failed_index':
-      return 'failed'
-    case 'cancelled':
-    case 'deleting':
-    case 'deleted':
-      return 'cancelled'
-    default:
-      return 'parsing'
+  // finalizing means the document is already searchable; summary / question /
+  // graph enrichment keeps running in the background.
+  if (item.parseStatus === 'finalizing' || item.parseStatus === 'completed') {
+    return 'ready'
   }
+  if (isFailedParseStatus(item.parseStatus)) {
+    return 'failed'
+  }
+  if (
+    item.parseStatus === 'cancelled' ||
+    item.parseStatus === 'deleting' ||
+    item.parseStatus === 'deleted'
+  ) {
+    return 'cancelled'
+  }
+  return 'parsing'
 }
 
 /** Parse states the panel keeps polling. finalizing is polled so the row can settle on completed. */
 export function needsParsePolling(item: UploadItem): boolean {
   if (item.transfer !== 'uploaded' || !item.knowledgeId) return false
   const status = item.parseStatus
-  return !status || status === 'pending' || status === 'pending_index' || status === 'processing' || status === 'finalizing'
+  return !status || isParseInFlight(status)
 }
 
 export interface UploadSummary {

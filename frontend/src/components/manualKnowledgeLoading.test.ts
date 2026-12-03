@@ -6,6 +6,7 @@ import { marked } from 'marked'
 import { fixture, flush } from '../test-utils/vueFixture.ts'
 import * as manualDraft from '../utils/manualKnowledgeDraft.ts'
 import * as markdownEditing from '../utils/markdownEditing.ts'
+import * as knowledgeProcessingStatus from '../utils/knowledgeProcessingStatus.ts'
 import * as sidebarWidth from '../utils/sidebarWidth.ts'
 
 function deferred<T = any>() {
@@ -48,6 +49,7 @@ function setup(t: TestContext, api: Record<string, unknown> = {}, ensure = async
     }) },
     '@/utils/security': { sanitizeHTML: (s: string) => s, safeMarkdownToHTML: (s: string) => s, hydrateProtectedFileImages: async () => {} },
     '@/utils/markdownEditing': markdownEditing,
+    '@/utils/knowledgeProcessingStatus': knowledgeProcessingStatus,
   })
   async function open(id: string) {
     ui.openManualEditor({ mode: 'edit', knowledgeId: id, kbId: 'kb' })
