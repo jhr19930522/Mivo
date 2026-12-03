@@ -1,10 +1,12 @@
+import { isParseInFlight } from '../../utils/knowledgeProcessingStatus'
+
 export type KnowledgePollStatus = {
   parse_status?: string
   summary_status?: string
 }
 
 export function isKnowledgeParseInFlight(status?: string): boolean {
-  return status === 'pending' || status === 'pending_index' || status === 'processing' || status === 'finalizing'
+  return isParseInFlight(status)
 }
 
 export function knowledgeNeedsStatusPolling(item: KnowledgePollStatus): boolean {

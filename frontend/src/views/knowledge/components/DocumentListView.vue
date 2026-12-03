@@ -8,7 +8,13 @@ import DocumentFileIcon from './DocumentFileIcon.vue';
 import DocumentActionMenu from './DocumentActionMenu.vue';
 import FolderPickerMenu, { type FolderOption } from './FolderPickerMenu.vue';
 import { shownStall } from '@/utils/knowledgeProcessingStall';
-import { canOneClickReindex, isFailedIndexStatus, isIndexingInFlight } from '../documentIndexStatus';
+import {
+  canOneClickReindex,
+  isActiveProcessingStatus,
+  isFailedIndexStatus,
+  isIndexingInFlight,
+  isScheduledPendingIndexStatus,
+} from '@/utils/knowledgeProcessingStatus';
 import type { FolderEntry } from '../folderTree';
 
 interface Tag {
@@ -166,7 +172,7 @@ const computeStatus = (item: KnowledgeItem): StatusInfo => {
       hint: t('knowledgeBase.stalledHint', { minutes: item.stalled_minutes }),
     };
   }
-  if (item.parse_status === 'pending_index') {
+  if (isScheduledPendingIndexStatus(item.parse_status)) {
     return {
       label: t('knowledgeBase.statusPendingIndex'),
       theme: 'default',
@@ -174,7 +180,7 @@ const computeStatus = (item: KnowledgeItem): StatusInfo => {
       hint: t('knowledgeBase.pendingIndexHint'),
     };
   }
-  if (item.parse_status === 'pending' || item.parse_status === 'processing') {
+  if (isActiveProcessingStatus(item.parse_status)) {
     return { label: t('knowledgeBase.statusProcessing'), theme: 'primary', icon: 'loading', spin: true };
   }
   // finalizing = primary parse done, enrichment subtasks still running.
@@ -842,7 +848,7 @@ const handleAction = (action: 'download' | 'edit' | 'reparse' | 'reindex-now' | 
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  font-size: 26px;
+  font-size: var(--app-text-4xl);
   background: transparent;
   color: var(--td-text-color-secondary);
 }
@@ -933,8 +939,8 @@ const handleAction = (action: 'download' | 'edit' | 'reparse' | 'reindex-now' | 
   align-items: center;
   gap: 3px;
   padding: 1px 6px;
-  border: 1px solid var(--td-error-color-3, rgba(213, 73, 65, 0.35));
-  border-radius: 4px;
+  border: 1px solid var(--td-error-color-3);
+  border-radius: var(--app-radius-xs);
   background: transparent;
   color: var(--td-error-color);
   font-size: var(--app-text-xs);
@@ -943,7 +949,7 @@ const handleAction = (action: 'download' | 'edit' | 'reparse' | 'reindex-now' | 
   white-space: nowrap;
 
   &:hover {
-    background: var(--td-error-color-1, rgba(213, 73, 65, 0.08));
+    background: var(--td-error-color-1);
   }
 }
 
@@ -970,7 +976,7 @@ const handleAction = (action: 'download' | 'edit' | 'reparse' | 'reindex-now' | 
   box-sizing: border-box;
   padding: 2px 7px;
   border: 0;
-  border-radius: 5px;
+  border-radius: var(--app-radius-xs);
   background: var(--td-bg-color-secondarycontainer);
   color: var(--td-text-color-secondary);
   font: inherit;
@@ -999,10 +1005,10 @@ const handleAction = (action: 'download' | 'edit' | 'reparse' | 'reindex-now' | 
 .row-tag__ai-badge {
   flex: 0 0 auto;
   padding: 0 4px;
-  border-radius: 3px;
+  border-radius: var(--app-radius-xs);
   background: var(--app-selection-bg);
   color: var(--td-brand-color);
-  font-size: 10px;
+  font-size: var(--app-text-2xs);
   font-weight: 600;
   line-height: 14px;
   letter-spacing: 0.02em;
@@ -1013,7 +1019,7 @@ const handleAction = (action: 'download' | 'edit' | 'reparse' | 'reindex-now' | 
   gap: 4px;
   padding: 2px 7px;
   border: 1px dashed var(--td-component-stroke);
-  border-radius: 5px;
+  border-radius: var(--app-radius-xs);
   background: transparent;
   color: var(--td-text-color-placeholder);
   font: inherit;
@@ -1049,7 +1055,7 @@ const handleAction = (action: 'download' | 'edit' | 'reparse' | 'reindex-now' | 
   justify-content: center;
   border: 0;
   background: transparent;
-  border-radius: 5px;
+  border-radius: var(--app-radius-xs);
   color: var(--td-text-color-secondary);
   cursor: pointer;
   opacity: 0;

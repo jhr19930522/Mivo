@@ -18,6 +18,7 @@ import { useChatResourcesStore } from '@/stores/chatResources'
 import type { KnowledgeProcessOverrides } from '@/types/knowledgeProcess'
 import { sanitizeHTML, safeMarkdownToHTML, hydrateProtectedFileImages } from '@/utils/security'
 import { continueListOnEnter, countContent, indentOnTab } from '@/utils/markdownEditing'
+import { isParseInFlight } from '@/utils/knowledgeProcessingStatus'
 import { useI18n } from 'vue-i18n'
 import AssistantActionsButton from '@/components/assistant/AssistantActionsButton.vue'
 
@@ -46,13 +47,7 @@ const resolveManualKnowledgeStatus = (
   if (!parseStatus || parseStatus === 'draft') {
     return metaStatus === 'publish' ? 'publish' : 'draft'
   }
-  if (
-    parseStatus === 'completed' ||
-    parseStatus === 'pending' ||
-    parseStatus === 'pending_index' ||
-    parseStatus === 'processing' ||
-    parseStatus === 'finalizing'
-  ) {
+  if (parseStatus === 'completed' || isParseInFlight(parseStatus)) {
     return 'publish'
   }
   return metaStatus === 'publish' ? 'publish' : 'draft'

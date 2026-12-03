@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue';
+import { isParseInFlight as isKnowledgeParseInFlight } from '@/utils/knowledgeProcessingStatus';
 
 interface KnowledgeItem {
   id: string;
@@ -31,10 +32,8 @@ const emit = defineEmits<{
 }>();
 
 
-const CANCELABLE_PARSE_STATUSES = new Set(['pending', 'pending_index', 'processing', 'finalizing']);
-
 const isParseInFlight = computed(() =>
-  CANCELABLE_PARSE_STATUSES.has(String(props.item.parse_status ?? ''))
+  isKnowledgeParseInFlight(props.item.parse_status)
 );
 
 const fileName = computed(() => props.item.file_name || props.item.title || props.item.id);

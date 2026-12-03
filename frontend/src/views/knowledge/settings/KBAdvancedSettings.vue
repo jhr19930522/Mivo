@@ -491,13 +491,13 @@ const handleQuestionGenerationChange = () => {
 
 .index-schedule-preset-btn {
   padding: 3px 10px;
-  border-radius: 999px;
+  border-radius: var(--app-radius-pill);
   border: 1px solid var(--td-component-border);
   background: var(--td-bg-color-container);
   color: var(--td-text-color-secondary);
   font-size: var(--app-text-sm);
   cursor: pointer;
-  transition: all 0.15s ease;
+  transition: border-color var(--app-motion-fast) ease, background-color var(--app-motion-fast) ease, color var(--app-motion-fast) ease;
 
   &:hover {
     border-color: var(--td-brand-color);

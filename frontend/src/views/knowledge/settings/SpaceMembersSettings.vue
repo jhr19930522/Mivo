@@ -195,14 +195,14 @@ onMounted(() => {
 
 .space-members-title {
   margin: 0;
-  font-size: 16px;
+  font-size: var(--app-text-xl);
   font-weight: 600;
   color: var(--td-text-color-primary);
 }
 
 .space-members-desc {
   margin: 0;
-  font-size: 13px;
+  font-size: var(--app-text-md);
   color: var(--td-text-color-secondary);
 }
 
@@ -224,7 +224,7 @@ onMounted(() => {
   display: flex;
   flex-direction: column;
   border: 1px solid var(--td-component-border);
-  border-radius: 8px;
+  border-radius: var(--app-radius-md);
   overflow: hidden;
 }
 
@@ -248,13 +248,13 @@ onMounted(() => {
 }
 
 .space-member-name {
-  font-size: 14px;
+  font-size: var(--app-text-base);
   font-weight: 500;
   color: var(--td-text-color-primary);
 }
 
 .space-member-email {
-  font-size: 12px;
+  font-size: var(--app-text-sm);
   color: var(--td-text-color-secondary);
 }
 

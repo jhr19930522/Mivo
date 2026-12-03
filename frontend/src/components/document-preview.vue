@@ -2025,11 +2025,11 @@ onUnmounted(() => {
 
 .excel-sheet-tab {
   border: 1px solid transparent;
-  border-radius: 4px;
+  border-radius: var(--app-radius-xs);
   padding: 4px 10px;
   background: transparent;
   color: @text-secondary;
-  font-size: 12px;
+  font-size: var(--app-text-sm);
   white-space: nowrap;
   cursor: pointer;
 

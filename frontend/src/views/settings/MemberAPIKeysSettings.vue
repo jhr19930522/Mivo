@@ -444,7 +444,7 @@ onMounted(() => {
 
   h2 {
     margin: 0;
-    font-size: 18px;
+    font-size: var(--app-text-2xl);
     font-weight: 600;
     color: var(--td-text-color-primary);
   }
@@ -452,16 +452,16 @@ onMounted(() => {
 
 .section-description {
   margin: 6px 0 0;
-  font-size: 13px;
+  font-size: var(--app-text-md);
   color: var(--td-text-color-secondary);
   line-height: 1.5;
 }
 
 .token-reveal-banner {
   padding: 14px 16px;
-  border-radius: var(--app-radius-sm, 6px);
-  border: 1px solid var(--td-success-color-4, #87e8de);
-  background: var(--td-success-color-1, #f0fff4);
+  border-radius: var(--app-radius-sm);
+  border: 1px solid var(--td-success-color-4);
+  background: var(--td-success-color-1);
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -478,12 +478,12 @@ onMounted(() => {
   align-items: center;
   gap: 6px;
   font-weight: 600;
-  color: var(--td-success-color-7, #007a45);
+  color: var(--td-success-color-7);
 }
 
 .token-reveal-banner__warning {
   margin: 0;
-  font-size: 12px;
+  font-size: var(--app-text-sm);
   color: var(--td-text-color-secondary);
 }
 
@@ -496,11 +496,11 @@ onMounted(() => {
 .token-reveal-banner__value {
   flex: 1;
   padding: 8px 10px;
-  border-radius: 4px;
+  border-radius: var(--app-radius-xs);
   background: var(--td-bg-color-container);
   border: 1px solid var(--td-component-border);
   font-family: monospace;
-  font-size: 12px;
+  font-size: var(--app-text-sm);
   word-break: break-all;
 }
 
@@ -512,7 +512,7 @@ onMounted(() => {
   padding: 36px 16px;
   color: var(--td-text-color-secondary);
   border: 1px dashed var(--td-component-border);
-  border-radius: var(--app-radius-sm, 6px);
+  border-radius: var(--app-radius-sm);
 
   &--error {
     color: var(--td-error-color);
@@ -527,7 +527,7 @@ onMounted(() => {
 .api-key-table {
   width: 100%;
   border-collapse: collapse;
-  font-size: 13px;
+  font-size: var(--app-text-md);
 
   th,
   td {
@@ -560,22 +560,22 @@ onMounted(() => {
 
 .api-key-prefix {
   font-family: monospace;
-  font-size: 12px;
+  font-size: var(--app-text-sm);
   padding: 2px 6px;
-  border-radius: 4px;
+  border-radius: var(--app-radius-xs);
   background: var(--td-bg-color-secondarycontainer);
 }
 
 .api-key-meta,
 .api-key-revoked-label {
-  font-size: 12px;
+  font-size: var(--app-text-sm);
   color: var(--td-text-color-secondary);
   white-space: nowrap;
 }
 
 .create-scope-hint {
   margin: 8px 0 0;
-  font-size: 12px;
+  font-size: var(--app-text-sm);
   color: var(--td-text-color-secondary);
   line-height: 1.5;
 }
@@ -584,7 +584,7 @@ onMounted(() => {
   margin-top: 8px;
   padding: 16px;
   border: 1px solid var(--td-component-border);
-  border-radius: var(--app-radius-md, 8px);
+  border-radius: var(--app-radius-md);
   background: var(--td-bg-color-container);
   display: flex;
   flex-direction: column;
@@ -594,7 +594,7 @@ onMounted(() => {
 .mcp-config-header__titlewrap {
   h3 {
     margin: 0;
-    font-size: 15px;
+    font-size: var(--app-text-lg);
     font-weight: 600;
     color: var(--td-text-color-primary);
   }
@@ -602,7 +602,7 @@ onMounted(() => {
 
 .mcp-config-description {
   margin: 4px 0 0;
-  font-size: 12px;
+  font-size: var(--app-text-sm);
   color: var(--td-text-color-secondary);
   line-height: 1.5;
 }
@@ -615,7 +615,7 @@ onMounted(() => {
 
 .mcp-endpoint-row__label,
 .mcp-tools-row__label {
-  font-size: 12px;
+  font-size: var(--app-text-sm);
   font-weight: 500;
   color: var(--td-text-color-secondary);
 }
@@ -629,11 +629,11 @@ onMounted(() => {
 .mcp-endpoint-row__url {
   flex: 1;
   padding: 6px 10px;
-  border-radius: 4px;
+  border-radius: var(--app-radius-xs);
   border: 1px solid var(--td-component-border);
   background: var(--td-bg-color-secondarycontainer);
   font-family: monospace;
-  font-size: 12px;
+  font-size: var(--app-text-sm);
   color: var(--td-text-color-primary);
   word-break: break-all;
 }
@@ -654,14 +654,14 @@ onMounted(() => {
 
 .mcp-token-status {
   margin: 0;
-  font-size: 12px;
+  font-size: var(--app-text-sm);
   color: var(--td-text-color-secondary);
   display: flex;
   align-items: center;
   gap: 6px;
 
   &--filled {
-    color: var(--td-success-color-7, #007a45);
+    color: var(--td-success-color-7);
     font-weight: 500;
   }
 }
@@ -676,15 +676,15 @@ onMounted(() => {
 }
 
 .mcp-snippet-desc {
-  font-size: 12px;
+  font-size: var(--app-text-sm);
   color: var(--td-text-color-secondary);
 }
 
 .mcp-snippet-path {
   font-family: monospace;
-  font-size: 11px;
+  font-size: var(--app-text-xs);
   padding: 2px 6px;
-  border-radius: 4px;
+  border-radius: var(--app-radius-xs);
   background: var(--td-bg-color-secondarycontainer);
   color: var(--td-text-color-secondary);
 }
@@ -692,7 +692,7 @@ onMounted(() => {
 .mcp-code-box {
   position: relative;
   border: 1px solid var(--td-component-border);
-  border-radius: var(--app-radius-sm, 6px);
+  border-radius: var(--app-radius-sm);
   background: var(--td-bg-color-secondarycontainer);
 }
 
@@ -700,7 +700,7 @@ onMounted(() => {
   margin: 0;
   padding: 12px 96px 12px 12px;
   font-family: monospace;
-  font-size: 12px;
+  font-size: var(--app-text-sm);
   line-height: 1.5;
   white-space: pre-wrap;
   word-break: break-all;
@@ -715,7 +715,7 @@ onMounted(() => {
 
 .mcp-accessible-spaces {
   padding: 12px 14px;
-  border-radius: var(--app-radius-sm, 6px);
+  border-radius: var(--app-radius-sm);
   border: 1px solid var(--td-component-border);
   background: var(--td-bg-color-secondarycontainer);
   display: flex;
@@ -738,14 +738,14 @@ onMounted(() => {
 }
 
 .mcp-accessible-spaces__label {
-  font-size: 13px;
+  font-size: var(--app-text-md);
   font-weight: 600;
   color: var(--td-text-color-primary);
 }
 
 .mcp-accessible-spaces__hint {
   margin: 0;
-  font-size: 12px;
+  font-size: var(--app-text-sm);
   color: var(--td-text-color-secondary);
   line-height: 1.5;
 }
@@ -754,7 +754,7 @@ onMounted(() => {
   display: flex;
   align-items: center;
   gap: 8px;
-  font-size: 12px;
+  font-size: var(--app-text-sm);
   color: var(--td-text-color-secondary);
 
   &--error {
@@ -767,11 +767,11 @@ onMounted(() => {
   align-items: flex-start;
   gap: 8px;
   padding: 10px 12px;
-  border-radius: var(--app-radius-sm, 6px);
-  background: var(--td-warning-color-1, #fff7e6);
-  border: 1px solid var(--td-warning-color-3, #ffd591);
-  color: var(--td-warning-color-7, #ad4e00);
-  font-size: 12px;
+  border-radius: var(--app-radius-sm);
+  background: var(--td-warning-color-1);
+  border: 1px solid var(--td-warning-color-3);
+  color: var(--td-warning-color-7);
+  font-size: var(--app-text-sm);
   line-height: 1.5;
 }
 
@@ -786,10 +786,10 @@ onMounted(() => {
   align-items: center;
   gap: 6px;
   padding: 5px 10px;
-  border-radius: var(--app-radius-sm, 6px);
+  border-radius: var(--app-radius-sm);
   background: var(--td-bg-color-container);
   border: 1px solid var(--td-component-border);
-  font-size: 12px;
+  font-size: var(--app-text-sm);
 }
 
 .mcp-accessible-space-chip__name {

@@ -85,7 +85,7 @@ const gradientId = `mivo-brand-grad-${useId()}`
   }
 
   .mivo-brand-logo__wordmark {
-    font-size: 19px;
+    font-size: var(--app-text-3xl);
   }
 }
 
@@ -98,7 +98,7 @@ const gradientId = `mivo-brand-grad-${useId()}`
   }
 
   .mivo-brand-logo__wordmark {
-    font-size: 23px;
+    font-size: var(--app-text-4xl);
   }
 }
 </style>

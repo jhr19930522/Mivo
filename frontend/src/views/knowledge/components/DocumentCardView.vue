@@ -9,6 +9,11 @@ import DocumentActionMenu from './DocumentActionMenu.vue';
 import FolderPickerMenu, { type FolderOption } from './FolderPickerMenu.vue';
 import KnowledgeProcessingTimeline from '@/components/knowledge-processing-timeline.vue';
 import { shownStall } from '@/utils/knowledgeProcessingStall';
+import {
+  isFailedParseStatus as isFailedStatus,
+  isParseInFlight,
+  isScheduledPendingIndexStatus,
+} from '@/utils/knowledgeProcessingStatus';
 import type { FolderEntry } from '../folderTree';
 
 interface KnowledgeCard {
@@ -119,13 +124,6 @@ const onMenuVisibleChange = (visible: boolean, item: KnowledgeCard, index: numbe
   emit('menu-visible-change', visible, item);
 };
 
-// --- Parse status helpers ---
-const CANCELABLE_PARSE_STATUSES = new Set(['pending', 'pending_index', 'processing', 'finalizing']);
-const isParseInFlight = (status?: string): boolean =>
-  CANCELABLE_PARSE_STATUSES.has(String(status ?? ''));
-const isFailedStatus = (status?: string): boolean =>
-  status === 'failed' || status === 'failed_index';
-
 const isTraceMenuVisible = (item: KnowledgeCard): boolean => {
   if (!item?.id) return false;
   if (isParseInFlight(item.parse_status)) return true;
@@ -135,7 +133,7 @@ const isTraceMenuVisible = (item: KnowledgeCard): boolean => {
 const inFlightCardStatusText = (item: KnowledgeCard): string => {
   const stall = shownStall(item.stall_state, item.stalled_minutes);
   if (stall) return t(stall === 'queued' ? 'knowledgeBase.statusQueued' : 'knowledgeBase.statusStalled');
-  if (item.parse_status === 'pending_index') {
+  if (isScheduledPendingIndexStatus(item.parse_status)) {
     return t('knowledgeBase.statusPendingIndex');
   }
   if (item.parse_status === 'finalizing') {

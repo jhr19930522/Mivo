@@ -149,11 +149,11 @@ onMounted(() => {
   align-items: center;
   gap: 6px;
   padding: 4px 8px;
-  font-size: 11px;
+  font-size: var(--app-text-xs);
   font-weight: 600;
   color: var(--td-text-color-secondary);
   cursor: pointer;
-  border-radius: 6px;
+  border-radius: var(--app-radius-sm);
   user-select: none;
 
   &:hover {
@@ -171,7 +171,7 @@ onMounted(() => {
 }
 
 .space-tier-count {
-  font-size: 11px;
+  font-size: var(--app-text-xs);
   opacity: 0.7;
 }
 
@@ -189,12 +189,12 @@ onMounted(() => {
   padding: 6px 10px;
   border: none;
   background: transparent;
-  border-radius: 6px;
-  font-size: 13px;
+  border-radius: var(--app-radius-sm);
+  font-size: var(--app-text-md);
   color: var(--td-text-color-primary);
   text-align: left;
   cursor: pointer;
-  transition: background-color 0.15s ease;
+  transition: background-color var(--app-motion-fast) ease;
 
   &:hover {
     background: var(--td-bg-color-container-hover);
@@ -220,10 +220,10 @@ onMounted(() => {
   margin-top: 4px;
   padding: 6px 10px;
   border: 1px dashed var(--td-component-border);
-  border-radius: 6px;
+  border-radius: var(--app-radius-sm);
   background: transparent;
   color: var(--td-text-color-secondary);
-  font-size: 12px;
+  font-size: var(--app-text-sm);
   cursor: pointer;
 
   &:hover {

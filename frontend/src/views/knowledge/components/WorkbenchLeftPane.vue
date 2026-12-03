@@ -338,7 +338,7 @@ function toggleTag(tagId: string) {
   min-width: 16px;
   height: 16px;
   padding: 0 4px;
-  border-radius: 999px;
+  border-radius: var(--app-radius-pill);
   background: var(--app-selection-bg);
   color: var(--td-brand-color);
   font-size: var(--app-text-xs);
@@ -484,7 +484,7 @@ function toggleTag(tagId: string) {
   height: 24px;
   padding: 0 8px;
   border: 1px solid var(--td-component-stroke);
-  border-radius: 999px;
+  border-radius: var(--app-radius-pill);
   background: transparent;
   color: var(--td-text-color-secondary);
   font-family: var(--app-font-family);

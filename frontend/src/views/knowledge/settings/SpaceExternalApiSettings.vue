@@ -96,7 +96,7 @@ const handleToggle = (value: string | number | boolean) => {
 .space-external-api {
   padding: 12px 14px;
   border: 1px solid var(--td-component-border);
-  border-radius: var(--app-radius-sm, 6px);
+  border-radius: var(--app-radius-sm);
   background: var(--td-bg-color-secondarycontainer);
 }
 
@@ -125,11 +125,11 @@ const handleToggle = (value: string | number | boolean) => {
   align-items: center;
   gap: 6px;
   margin: 10px 0 0;
-  font-size: 12px;
+  font-size: var(--app-text-sm);
   color: var(--td-text-color-secondary);
 
   &--vault {
-    color: var(--td-warning-color-7, var(--td-text-color-secondary));
+    color: var(--td-warning-color-7);
   }
 }
 </style>

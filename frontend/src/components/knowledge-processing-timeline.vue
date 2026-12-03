@@ -12,7 +12,13 @@ import {
   summarizePostprocessTasks,
   type KnowledgeTraceNode,
 } from '@/utils/knowledgeTrace'
-import { resolveTimelineHeaderStatus, shouldShowProcessingError } from '@/utils/knowledgeProcessingStatus'
+import {
+  isFailedParseStatus,
+  isHardTerminalParseStatus,
+  isParseInFlight,
+  resolveTimelineHeaderStatus,
+  shouldShowProcessingError,
+} from '@/utils/knowledgeProcessingStatus'
 import { shownStall, stalledMinutes, STALLED_POLL_INTERVAL_MS } from '@/utils/knowledgeProcessingStall'
 import { axisGridStepPct, buildAxisTicks, computeTraceAxis } from '@/utils/traceAxis'
 import type { KnowledgeProcessOverrides } from '@/types/knowledgeProcess'
@@ -241,7 +247,7 @@ function isPolling(status?: string): boolean {
   // finalizing is the post-process fan-out window — subspans
   // (summary / question / graph.chunk[*]) are still actively producing
   // events, so we must keep polling and drawing LIVE.
-  return status === 'pending' || status === 'pending_index' || status === 'processing' || status === 'finalizing'
+  return isParseInFlight(status)
 }
 
 // Hard-terminal statuses override traceActive: even if child spans were
@@ -249,7 +255,7 @@ function isPolling(status?: string): boolean {
 // FailSpan), the parse pipeline is definitively done for this attempt
 // and we should stop polling instead of refreshing forever.
 function isHardTerminal(status?: string): boolean {
-  return status === 'cancelled' || status === 'failed' || status === 'failed_index' || status === 'completed'
+  return isHardTerminalParseStatus(status)
 }
 
 // True if any node in the trace is still running/pending. Crucial for
@@ -1323,7 +1329,7 @@ const errorHeadline = computed(() => {
 // Retry stays reachable from the toolbar when a failure has no
 // last_error payload to hang the in-card button off.
 const showToolbarRetry = computed(
-  () => (data.value?.parse_status === 'failed' || data.value?.parse_status === 'failed_index') && !showLastError.value,
+  () => isFailedParseStatus(data.value?.parse_status) && !showLastError.value,
 )
 
 const stagesStatDisplay = computed(() => {
@@ -1753,7 +1759,7 @@ const processConfigLines = computed<string[]>(() => {
               <AssistantActionButton :label="t('assistant.actions.diagnose')"
                 :query="t('assistant.prompts.documentFailure', { title: docTitle || knowledgeId, id: knowledgeId })"
                 :selection="{ field: errorHeadline, text: [data.last_error.error_code, data.last_error.error_message].filter(Boolean).join('\n') }" />
-              <button v-if="data.parse_status === 'failed' || data.parse_status === 'failed_index'" type="button" class="kp-err-btn" @click="onRetry">
+              <button v-if="isFailedParseStatus(data.parse_status)" type="button" class="kp-err-btn" @click="onRetry">
                 <t-icon name="refresh" size="14px" />
                 <span>{{ t('knowledgeStages.retry') }}</span>
               </button>

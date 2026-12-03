@@ -841,7 +841,7 @@ onUnmounted(() => {
   width: 20px;
   height: 20px;
   border: none;
-  border-radius: 3px;
+  border-radius: var(--app-radius-xs);
   background: transparent;
   color: var(--td-text-color-placeholder);
   cursor: pointer;
@@ -890,7 +890,7 @@ onUnmounted(() => {
   background: transparent;
   color: var(--td-text-color-secondary);
   cursor: pointer;
-  transition: background 0.1s;
+  transition: background var(--app-motion-instant);
 
   &:hover,
   &.active {
@@ -956,7 +956,7 @@ onUnmounted(() => {
     text-align: center;
     background: var(--td-bg-color-secondarycontainer);
     border: 1px solid var(--td-component-stroke);
-    border-radius: 3px;
+    border-radius: var(--app-radius-xs);
     color: var(--td-text-color-secondary);
   }
 }
@@ -977,7 +977,7 @@ onUnmounted(() => {
   color: var(--td-text-color-placeholder);
   padding: 1px 6px;
   background: var(--td-bg-color-secondarycontainer);
-  border-radius: 3px;
+  border-radius: var(--app-radius-xs);
   font-weight: 400;
 }
 
@@ -1001,7 +1001,7 @@ onUnmounted(() => {
   display: inline-block;
   padding: 0 5px;
   font-size: var(--app-text-2xs);
-  border-radius: 3px;
+  border-radius: var(--app-radius-xs);
   background: var(--td-bg-color-secondarycontainer);
   color: var(--td-text-color-secondary);
 }
@@ -1023,7 +1023,7 @@ onUnmounted(() => {
   font-weight: 600;
   background: var(--td-bg-color-secondarycontainer);
   color: var(--td-text-color-secondary);
-  border-radius: 3px;
+  border-radius: var(--app-radius-xs);
 }
 </style>
 

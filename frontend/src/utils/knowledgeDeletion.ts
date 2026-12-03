@@ -1,3 +1,5 @@
+import { isFailedParseStatus } from './knowledgeProcessingStatus';
+
 interface KnowledgeDeletionRow {
   id: string;
   parse_status?: string;
@@ -47,7 +49,7 @@ export async function waitForKnowledgeDeletion(
       if (row.parse_status === 'deleting') deleting.add(row.id);
       // A document may already have a failed parse/delete before this request
       // starts. Only a failure after observing deletion belongs to this run.
-      if (deleting.has(row.id) && row.parse_status === 'failed') return 'failed';
+      if (deleting.has(row.id) && isFailedParseStatus(row.parse_status)) return 'failed';
     }
     if (i + 1 < attempts) await delay();
   }

@@ -539,7 +539,7 @@ onMounted(() => {
   font-size: var(--app-text-xs);
   line-height: 1.4;
   cursor: pointer;
-  transition: border-color 0.15s ease, background-color 0.15s ease, color 0.15s ease;
+  transition: border-color var(--app-motion-fast) ease, background-color var(--app-motion-fast) ease, color var(--app-motion-fast) ease;
   &:hover {
     border-color: var(--td-brand-color);
     color: var(--td-brand-color);
