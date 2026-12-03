@@ -9,6 +9,25 @@ cli/acceptance/testdata/**/*.json text eol=lf
 docs/swagger.json text eol=lf linguist-generated=true
 docs/swagger.yaml text eol=lf linguist-generated=true
 
+# Mivo: enforce LF across frontend sources, configs, SQL migrations, Dockerfiles,
+# docs, and PowerShell scripts so Windows checkouts stay consistent with Linux/Docker.
+*.vue text eol=lf
+*.ts text eol=lf
+*.tsx text eol=lf
+*.mjs text eol=lf
+*.js text eol=lf
+*.css text eol=lf
+*.less text eol=lf
+go.mod text eol=lf
+*.tsv text eol=lf
+*.yml text eol=lf
+*.yaml text eol=lf
+*.sql text eol=lf
+Dockerfile* text eol=lf
+*.Dockerfile text eol=lf
+*.md text eol=lf
+*.ps1 text eol=lf
+
 # Trellis: append-only developer journals should merge cleanly across
 # parallel sessions/worktrees — each session only appends a new block, so
 # there is nothing to actually conflict on.
