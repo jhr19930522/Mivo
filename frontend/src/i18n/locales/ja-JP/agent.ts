@@ -1394,6 +1394,7 @@ export default {
           list: 'ナレッジ一覧を取得',
           list_folders: 'ナレッジフォルダー一覧を取得',
           rename_folder: 'フォルダーの名前変更または移動',
+          delete_folder: 'フォルダーを削除',
           create_manual: 'ナレッジを手動作成',
           create_from_url: 'URL からナレッジを作成',
           batch_delete: 'ナレッジを一括削除',
