@@ -17,7 +17,7 @@
 
 services:
   frontend:
-    image: wechatopenai/weknora-ui:${WEKNORA_VERSION:-latest}
+    image: mivo/frontend:${MIVO_IMAGE_TAG:-local}
     build:
       context: ./frontend
       args:
@@ -43,7 +43,7 @@ services:
     restart: unless-stopped
 
   app:
-    image: wechatopenai/weknora-app:${WEKNORA_VERSION:-latest}
+    image: mivo/app:${MIVO_IMAGE_TAG:-local}
     build:
       context: .
       dockerfile: docker/Dockerfile.app
@@ -147,7 +147,7 @@ services:
       - "host.docker.internal:host-gateway"
 
   docreader:
-    image: wechatopenai/weknora-docreader:${WEKNORA_VERSION:-latest}
+    image: mivo/docreader:${MIVO_IMAGE_TAG:-local}
     build:
       context: .
       dockerfile: docker/Dockerfile.docreader

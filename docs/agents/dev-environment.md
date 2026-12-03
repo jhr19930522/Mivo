@@ -44,7 +44,7 @@ Direct container invariants when debugging outside `mivo-ops.ps1`:
 
 - **PostgreSQL (`Mivo-postgres`)**: Connect with `psql -U mivo -d mivo`. Check `knowledges` coverage against `chunks` and `embeddings` using `EXISTS (SELECT 1 FROM ...)` subqueries instead of multi-table `LEFT JOIN` to avoid row multiplication and ParadeDB scan stalls.
 - **Redis (`Mivo-redis`)**: Pass the `REDIS_PASSWORD` from `.env.mivo` via `docker exec -e REDISCLI_AUTH=...` (keeping credentials out of process args). Inspect Asynq queues via `SMEMBERS asynq:queues` plus per-queue `LLEN`/`ZCARD` (`pending`, `active`, `retry`, `scheduled`, `archived`) rather than `KEYS *`.
-- **Fast local `app` Docker build**: Pass `--build-arg WITH_ANYDOC=0` to skip the Rust toolchain layer in `docker/Dockerfile.app`. When `APK_MIRROR_ARG` is unset, `docker/Dockerfile.app` switches `debian.sources` to `https://deb.debian.org` (installing `ca-certificates` first in slim stages so HTTPS apt succeeds).
+- **Fast local `app` Docker build**: Build `mivo/app:local` (`docker build -f docker/Dockerfile.app --build-arg WITH_ANYDOC=0 -t mivo/app:local .`) to skip the Rust toolchain layer while matching `docker-compose.mivo.yml`'s `mivo/{frontend,app,docreader}:${MIVO_IMAGE_TAG:-local}` tags. When `APK_MIRROR_ARG` is unset, `docker/Dockerfile.app` switches `debian.sources` to `https://deb.debian.org` (installing `ca-certificates` first in slim stages so HTTPS apt succeeds).
 
 ## 5. Windows PowerShell 5.1 Execution Rules
 

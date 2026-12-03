@@ -104,7 +104,7 @@ cp config/builtin_models.mivo.yaml.example config/builtin_models.mivo.yaml
 
 ```bash
 # 方式 A：快速本地构建（跳过可选 Rust anydoc 编译）
-docker build -f docker/Dockerfile.app --build-arg WITH_ANYDOC=0 -t wechatopenai/weknora-app:latest .
+docker build -f docker/Dockerfile.app --build-arg WITH_ANYDOC=0 -t mivo/app:local .
 docker compose -f docker-compose.mivo.yml --env-file .env.mivo build frontend docreader
 docker compose -f docker-compose.mivo.yml --env-file .env.mivo up -d --no-build
 
