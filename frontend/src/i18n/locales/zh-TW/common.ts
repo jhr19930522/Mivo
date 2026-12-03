@@ -654,11 +654,11 @@ export default {
   menu: {
     sessionInProgress: '會話進行中',
     sessionUnread: '有新回覆',
-    knowledgeBase: '知識庫',
+    knowledgeBase: '空間',
     agents: '智慧代理',
     automations: '自動化',
     artifacts: '產物',
-    organizations: '共享空間',
+    organizations: '協作團隊',
     newChat: '新對話',
     settings: '系統設定',
     logout: '登出',

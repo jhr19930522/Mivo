@@ -13,7 +13,7 @@ export default {
     titleDoneWithIssues: '{ok} 个完成，{bad} 个未成功',
     titleCancelled: '上传已取消',
     destination: '上传至「{name}」',
-    destinationMany: '上传至 {count} 个知识库',
+    destinationMany: '上传至 {count} 个空间',
     remaining: '剩余约 {time}',
     eta: {
       seconds: '{n} 秒',
@@ -39,7 +39,7 @@ export default {
     phaseReady: '已完成',
     phaseUploadFailed: '上传失败',
     phaseParseFailed: '解析失败',
-    phaseDuplicate: '知识库中已有相同文件',
+    phaseDuplicate: '空间中已有相同文档',
     phaseCancelled: '已取消',
     phaseDeleted: '已删除',
     cancel: '取消',
@@ -166,8 +166,8 @@ export default {
     }
   },
   knowledgeEditor: {
-    titleCreate: '新建知识库',
-    titleEdit: '知识库设置',
+    titleCreate: '新建空间',
+    titleEdit: '空间设置',
     advanced: {
       title: '高级设置',
       description: '配置问题生成等高级功能',
@@ -840,29 +840,29 @@ export default {
     },
     basic: {
       title: '基本信息',
-      description: '设置知识库的名称和描述信息',
-      kbId: '知识库 ID',
-      kbIdDesc: 'API 集成时可使用此 ID 指定知识库',
-      typeLabel: '知识库类型',
+      description: '设置空间的名称和描述信息',
+      kbId: '空间 ID',
+      kbIdDesc: 'API 集成时可使用此 ID 指定空间',
+      typeLabel: '空间内容类型',
       typeDocument: '文档',
       typeFAQ: '问答',
       typeDescription: 'FAQ 类型适合结构化问答数据；文档型支持文件解析与分块；Wiki 类型由 LLM 自动构建互链知识页面。',
-      nameLabel: '知识库名称',
-      namePlaceholder: '请输入知识库名称',
-      descriptionLabel: '知识库描述',
-      descriptionPlaceholder: '请输入知识库描述（可选）',
+      nameLabel: '空间名称',
+      namePlaceholder: '请输入空间名称',
+      descriptionLabel: '空间描述',
+      descriptionPlaceholder: '请输入空间描述（可选）',
       profile: {
         title: 'AI 生成描述',
-        hint: '由文档画像聚合生成，不会覆盖上方手写描述；智能体会同时读取两者来判断问题是否该在本知识库中检索。',
+        hint: '由文档画像聚合生成，不会覆盖上方手写描述；智能体会同时读取两者来判断问题是否该在本空间中检索。',
         empty: '尚未生成。上传文档并生成摘要后，点击下方按钮即可生成。',
-        noDocuments: '知识库中还没有已解析完成的文档。',
+        noDocuments: '空间中还没有已解析完成的文档。',
         questions: '典型问题',
         generate: '生成 AI 描述',
         regenerate: '重新生成',
-        adopt: '用作知识库描述',
+        adopt: '用作空间描述',
         generated: 'AI 描述已生成',
         generateFailed: 'AI 描述生成失败',
-        adopted: '已填入知识库描述，保存后生效',
+        adopted: '已填入空间描述，保存后生效',
         failed: '上次生成失败：{error}',
         generatedAt: '生成于 {time} · 基于 {count} 篇文档'
       }
@@ -1029,10 +1029,10 @@ export default {
     }
   },
   knowledgeList: {
-    create: '新建知识库',
-    subtitle: '管理和组织您的知识库，支持文档型和问答型知识库',
-    sharedToOrgs: '已共享给 {count} 个空间',
-    uninitializedBanner: '部分知识库尚未初始化，需要先在设置中配置模型信息才能添加知识文档',
+    create: '新建空间',
+    subtitle: '管理和组织您的空间，支持公共广场、部门/项目空间与个人私密库',
+    sharedToOrgs: '已共享给 {count} 个协作团队',
+    uninitializedBanner: '部分空间尚未初始化，需要先在设置中配置模型信息才能添加文档',
     features: {
       knowledgeGraph: '知识图谱',
       multimodal: '多模态',
@@ -1040,31 +1040,31 @@ export default {
       wiki: 'Wiki'
     },
     detail: {
-      title: '共享知识库',
+      title: '共享空间',
       sourceType: '来源方式',
-      sourceTypeKbShare: '知识库直接共享到本空间',
+      sourceTypeKbShare: '空间直接共享到本协作团队',
       sourceTypeAgent: '智能体可访问（通过共享智能体可见）',
-      sourceOrg: '来源空间',
+      sourceOrg: '来源协作团队',
       sourceFromAgent: '智能体',
-      agentKbStrategy: '智能体知识库策略',
-      agentKbStrategyAll: '全部知识库',
-      agentKbStrategySelected: '指定知识库',
-      agentKbStrategyNone: '不使用知识库',
+      agentKbStrategy: '智能体空间策略',
+      agentKbStrategyAll: '全部空间',
+      agentKbStrategySelected: '指定空间',
+      agentKbStrategyNone: '不使用空间',
       sharedAt: '共享时间',
       myPermission: '我的权限',
-      goToKb: '进入知识库'
+      goToKb: '进入空间'
     },
     messages: {
       deleted: '已删除',
       deleteFailed: '删除失败',
-      duplicateSuccess: '知识库副本已创建（不包含知识内容）',
-      duplicateFailed: '创建知识库副本失败'
+      duplicateSuccess: '空间副本已创建（不包含文档内容）',
+      duplicateFailed: '创建空间副本失败'
     },
     sections: {
       pinned: '置顶',
       mine: '我创建的',
-      tenantOthers: '本空间 · 其他成员',
-      tenantReadonly: '本空间 · 仅查看',
+      tenantOthers: '本工作区 · 其他成员',
+      tenantReadonly: '本工作区 · 仅查看',
       sharedByMe: '我共享的',
       sharedEditable: '共享给我 · 可编辑',
       sharedReadonly: '共享给我 · 仅查看'
@@ -1082,18 +1082,18 @@ export default {
     },
     delete: {
       confirmTitle: '删除确认',
-      confirmMessage: '确认要删除知识库"{name}"？删除后不可恢复',
+      confirmMessage: '确认要删除空间"{name}"？删除后不可恢复',
       confirmButton: '删除'
     },
     empty: {
-      title: '暂无知识库',
-      description: '点击左侧快捷操作"新建知识库"按钮创建第一个知识库',
-      sharedTitle: '暂无共享知识库',
-      sharedDescription: '您可以加入共享空间或请求他人共享知识库给您',
+      title: '暂无空间',
+      description: '点击左侧快捷操作"新建空间"按钮创建第一个空间',
+      sharedTitle: '暂无共享空间',
+      sharedDescription: '您可以加入协作团队或请求他人共享空间给您',
       favoritesTitle: '暂无收藏',
-      favoritesDescription: '在知识库卡片右上角点击星标即可收藏',
+      favoritesDescription: '在空间卡片右上角点击星标即可收藏',
       recentsTitle: '暂无最近访问',
-      recentsDescription: '最近打开过的知识库会出现在这里'
+      recentsDescription: '最近打开过的空间会出现在这里'
     }
   },
   manualEditor: {

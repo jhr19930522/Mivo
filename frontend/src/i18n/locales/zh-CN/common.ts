@@ -375,18 +375,18 @@ export default {
   resourceOrigin: {
     mine: '我创建',
     mineTooltip: '由当前用户创建',
-    tenant: '本空间',
-    tenantTooltip: '本空间其他成员创建',
+    tenant: '本工作区',
+    tenantTooltip: '本工作区其他成员创建',
     tenantTooltipWithCreator: '由 {creator} 创建',
-    space: '共享空间',
-    spaceTooltip: '来自共享空间「{space}」',
-    spaceTooltipWithTenant: '来自共享空间「{space}」· 源空间 {tenant}',
+    space: '协作团队',
+    spaceTooltip: '来自协作团队「{space}」',
+    spaceTooltipWithTenant: '来自协作团队「{space}」· 源工作区 {tenant}',
     shared: '外部共享',
-    sharedTooltip: '通过共享空间从其他空间访问'
+    sharedTooltip: '通过协作团队从其他工作区访问'
   },
   listSpaceSidebar: {
     all: '全部',
-    workspace: '本空间',
+    workspace: '本工作区',
     spaces: '共享给我',
     favorites: '收藏',
     recents: '最近'
@@ -654,11 +654,11 @@ export default {
   menu: {
     sessionInProgress: '会话进行中',
     sessionUnread: '有新回复',
-    knowledgeBase: '知识库',
+    knowledgeBase: '空间',
     agents: '智能体',
     automations: '自动化',
     artifacts: '产物',
-    organizations: '共享空间',
+    organizations: '协作团队',
     newChat: '新对话',
     settings: '系统设置',
     logout: '退出登录',

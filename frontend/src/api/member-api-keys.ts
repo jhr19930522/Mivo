@@ -26,8 +26,23 @@ export interface CreateMemberAPIKeyResponse extends MemberAPIKey {
   token: string
 }
 
+export interface MemberAPIKeyAccessibleSpace {
+  id: string
+  name: string
+  description?: string
+  space_type: 'public_plaza' | 'department_project' | 'personal_vault' | string
+  tenant_id: number
+  tenant_name?: string
+  my_role?: string
+}
+
 export async function listMemberAPIKeys(): Promise<MemberAPIKey[]> {
   const res = (await get('/api/v1/me/api-keys')) as { data?: MemberAPIKey[] }
+  return Array.isArray(res?.data) ? res.data : []
+}
+
+export async function listMemberAPIKeyAccessibleSpaces(): Promise<MemberAPIKeyAccessibleSpace[]> {
+  const res = (await get('/api/v1/me/api-keys/spaces')) as { data?: MemberAPIKeyAccessibleSpace[] }
   return Array.isArray(res?.data) ? res.data : []
 }
 

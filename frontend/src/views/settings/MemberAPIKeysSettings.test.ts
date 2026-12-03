@@ -1,6 +1,10 @@
 import assert from 'node:assert/strict'
 import test, { type TestContext } from 'node:test'
-import type { CreateMemberAPIKeyResponse, MemberAPIKey } from '../../api/member-api-keys.ts'
+import type {
+  CreateMemberAPIKeyResponse,
+  MemberAPIKey,
+  MemberAPIKeyAccessibleSpace,
+} from '../../api/member-api-keys.ts'
 import { fixture, flush } from '../../test-utils/vueFixture.ts'
 
 async function mountMemberAPIKeys(
@@ -20,11 +24,25 @@ async function mountMemberAPIKeys(
       updated_at: '2026-12-01T12:00:00Z',
     },
   ],
+  initialSpaces: MemberAPIKeyAccessibleSpace[] = [
+    {
+      id: 'space-team-plaza',
+      name: 'Company Public Plaza',
+      space_type: 'public_plaza',
+      tenant_id: 10000,
+      tenant_name: 'Acme Team Workspace',
+      my_role: 'contributor',
+    },
+  ],
 ) {
   const f = fixture(t)
   let store: MemberAPIKey[] = initialKeys.map((k) => ({ ...k }))
+  let spaceStore: MemberAPIKeyAccessibleSpace[] = initialSpaces.map((s) => ({ ...s }))
 
   const listMemberAPIKeys = t.mock.fn(async (): Promise<MemberAPIKey[]> => store.map((k) => ({ ...k })))
+  const listMemberAPIKeyAccessibleSpaces = t.mock.fn(
+    async (): Promise<MemberAPIKeyAccessibleSpace[]> => spaceStore.map((s) => ({ ...s })),
+  )
   const createMemberAPIKey = t.mock.fn(
     async (payload: { name: string; expires_in_days?: number | null }): Promise<CreateMemberAPIKeyResponse> => {
       const created: CreateMemberAPIKeyResponse = {
@@ -67,6 +85,7 @@ async function mountMemberAPIKeys(
       },
       '@/api/member-api-keys': {
         listMemberAPIKeys,
+        listMemberAPIKeyAccessibleSpaces,
         createMemberAPIKey,
         revokeMemberAPIKey,
       },
@@ -82,10 +101,14 @@ async function mountMemberAPIKeys(
     ...f,
     ...page,
     listMemberAPIKeys,
+    listMemberAPIKeyAccessibleSpaces,
     createMemberAPIKey,
     revokeMemberAPIKey,
     copyWithToast,
     messages,
+    setAccessibleSpaces: (next: MemberAPIKeyAccessibleSpace[]) => {
+      spaceStore = next.map((s) => ({ ...s }))
+    },
   }
 }
 
@@ -205,4 +228,38 @@ test('MCP configuration panel renders copy-ready snippets for all 4 agents, auto
     const parsed = JSON.parse(preset.snippet)
     assert.equal(parsed.mcpServers.mivo.headers.Authorization, 'Bearer <your-api-key>')
   }
+})
+
+test('Accessible Spaces preview loads cross-workspace exposed Spaces on mount, supports refresh, and shows guidance when empty', async (t) => {
+  const view = await mountMemberAPIKeys(t, [], [
+    {
+      id: 'space-team-plaza',
+      name: 'Company Public Plaza',
+      space_type: 'public_plaza',
+      tenant_id: 10000,
+      tenant_name: 'Acme Team Workspace',
+      my_role: 'contributor',
+    },
+    {
+      id: 'space-team-eng',
+      name: 'Engineering Specs',
+      space_type: 'department_project',
+      tenant_id: 10000,
+      tenant_name: 'Acme Team Workspace',
+      my_role: 'viewer',
+    },
+  ])
+
+  assert.equal(view.listMemberAPIKeyAccessibleSpaces.mock.callCount(), 1)
+  assert.equal(view.vm.accessibleSpaces.length, 2)
+  assert.equal(view.vm.accessibleSpaces[0].tenant_name, 'Acme Team Workspace')
+  assert.equal(view.vm.spaceTypeLabel('public_plaza'), 'space.tier.publicPlaza')
+  assert.equal(view.vm.spaceTypeLabel('department_project'), 'space.tier.departmentProject')
+
+  // Refresh after Spaces are turned off -> empty state
+  view.setAccessibleSpaces([])
+  await view.vm.loadAccessibleSpaces()
+  await flush()
+  assert.equal(view.listMemberAPIKeyAccessibleSpaces.mock.callCount(), 2)
+  assert.equal(view.vm.accessibleSpaces.length, 0)
 })

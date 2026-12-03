@@ -95,3 +95,25 @@ test('Personal Vault terminology is consistent across all locales and aligned in
     assert.ok(!val.includes('個人保險箱') && !val.includes('個人空間'), `zh-TW drifted term in: ${val}`)
   }
 })
+
+test('zh-CN and zh-TW distinguish Workspace (Tenant) and Team (Organization) from Space (KnowledgeBase)', () => {
+  const cn = zhCN as any
+  assert.equal(cn.tenant.switchTenant, '切换工作区')
+  assert.equal(cn.tenant.switchSuccessTitle, '已切换工作区')
+  assert.equal(cn.tenant.switcher.menuLabel, '切换工作区')
+  assert.equal(cn.tenant.currentTenant, '当前工作区')
+  assert.equal(cn.organization.title, '协作团队')
+  assert.equal(cn.settings.navGroups.workspace, '工作区')
+  assert.equal(cn.menu.knowledgeBase, '空间')
+  assert.equal(cn.menu.organizations, '协作团队')
+
+  const tw = zhTW as any
+  assert.equal(tw.tenant.switchTenant, '切換工作區')
+  assert.equal(tw.tenant.switchSuccessTitle, '已切換工作區')
+  assert.equal(tw.tenant.switcher.menuLabel, '切換工作區')
+  assert.equal(tw.tenant.currentTenant, '當前工作區')
+  assert.equal(tw.organization.title, '協作團隊')
+  assert.equal(tw.settings.navGroups.workspace, '工作區')
+  assert.equal(tw.menu.knowledgeBase, '空間')
+  assert.equal(tw.menu.organizations, '協作團隊')
+})

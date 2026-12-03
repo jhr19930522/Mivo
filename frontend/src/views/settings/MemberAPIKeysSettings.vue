@@ -121,6 +121,55 @@
         </div>
       </div>
 
+      <div class="mcp-accessible-spaces" data-testid="member-mcp-accessible-spaces">
+        <div class="mcp-accessible-spaces__header">
+          <div class="mcp-accessible-spaces__title-row">
+            <span class="mcp-accessible-spaces__label">{{ t('memberApiKeys.accessibleSpaces.title') }}</span>
+            <t-tag
+              v-if="!spacesLoading && !spacesLoadError"
+              size="small"
+              variant="light"
+              :theme="accessibleSpaces.length > 0 ? 'success' : 'warning'"
+            >
+              {{ t('memberApiKeys.accessibleSpaces.count', { count: accessibleSpaces.length }) }}
+            </t-tag>
+          </div>
+          <t-button size="small" variant="text" :loading="spacesLoading" @click="loadAccessibleSpaces">
+            <template #icon><t-icon name="refresh" /></template>
+            {{ t('memberApiKeys.accessibleSpaces.refresh') }}
+          </t-button>
+        </div>
+        <p class="mcp-accessible-spaces__hint">{{ t('memberApiKeys.accessibleSpaces.crossWorkspaceHint') }}</p>
+        <div v-if="spacesLoading" class="mcp-accessible-spaces__state">
+          <t-loading size="small" />
+          <span>{{ t('memberApiKeys.accessibleSpaces.loading') }}</span>
+        </div>
+        <div v-else-if="spacesLoadError" class="mcp-accessible-spaces__state mcp-accessible-spaces__state--error">
+          <span>{{ spacesLoadError }}</span>
+          <t-button size="small" variant="outline" @click="loadAccessibleSpaces">{{ t('common.retry') }}</t-button>
+        </div>
+        <div v-else-if="accessibleSpaces.length === 0" class="mcp-accessible-spaces__empty" data-testid="member-mcp-accessible-spaces-empty">
+          <t-icon name="info-circle-filled" />
+          <span>{{ t('memberApiKeys.accessibleSpaces.empty') }}</span>
+        </div>
+        <div v-else class="mcp-accessible-spaces__list" data-testid="member-mcp-accessible-spaces-list">
+          <div
+            v-for="sp in accessibleSpaces"
+            :key="sp.id"
+            class="mcp-accessible-space-chip"
+            :data-space-id="sp.id"
+          >
+            <span class="mcp-accessible-space-chip__name">{{ sp.name }}</span>
+            <t-tag size="small" variant="light" theme="primary">
+              {{ spaceTypeLabel(sp.space_type) }}
+            </t-tag>
+            <t-tag v-if="sp.tenant_name" size="small" variant="outline" theme="default">
+              {{ sp.tenant_name }}
+            </t-tag>
+          </div>
+        </div>
+      </div>
+
       <div class="mcp-endpoint-row">
         <span class="mcp-endpoint-row__label">{{ t('memberApiKeys.mcpConfig.endpointUrlLabel') }}</span>
         <div class="mcp-endpoint-row__box">
@@ -213,9 +262,11 @@ import { useI18n } from 'vue-i18n'
 import { MessagePlugin } from 'tdesign-vue-next'
 import {
   createMemberAPIKey,
+  listMemberAPIKeyAccessibleSpaces,
   listMemberAPIKeys,
   revokeMemberAPIKey,
   type MemberAPIKey,
+  type MemberAPIKeyAccessibleSpace,
   type MemberAPIKeyStatus,
 } from '@/api/member-api-keys'
 import { copyWithToast } from '@/utils/clipboard'
@@ -231,6 +282,9 @@ const { t, locale } = useI18n()
 const keys = ref<MemberAPIKey[]>([])
 const loading = ref(true)
 const loadError = ref('')
+const accessibleSpaces = ref<MemberAPIKeyAccessibleSpace[]>([])
+const spacesLoading = ref(true)
+const spacesLoadError = ref('')
 const createDialogVisible = ref(false)
 const creating = ref(false)
 const createdToken = ref('')
@@ -257,6 +311,24 @@ const statusTheme = (status: MemberAPIKeyStatus) => {
   if (status === 'active') return 'success'
   if (status === 'expired') return 'warning'
   return 'default'
+}
+
+const spaceTypeLabel = (spaceType: string) => {
+  if (spaceType === 'public_plaza') return t('space.tier.publicPlaza')
+  if (spaceType === 'personal_vault') return t('space.tier.personalVault')
+  return t('space.tier.departmentProject')
+}
+
+const loadAccessibleSpaces = async () => {
+  spacesLoading.value = true
+  spacesLoadError.value = ''
+  try {
+    accessibleSpaces.value = await listMemberAPIKeyAccessibleSpaces()
+  } catch (err) {
+    spacesLoadError.value = errorMessage(err, t('memberApiKeys.accessibleSpaces.loadFailed'))
+  } finally {
+    spacesLoading.value = false
+  }
 }
 
 const load = async () => {
@@ -353,6 +425,7 @@ const handleRevoke = async (item: MemberAPIKey) => {
 
 onMounted(() => {
   void load()
+  void loadAccessibleSpaces()
 })
 </script>
 
@@ -638,5 +711,89 @@ onMounted(() => {
   position: absolute;
   top: 8px;
   right: 8px;
+}
+
+.mcp-accessible-spaces {
+  padding: 12px 14px;
+  border-radius: var(--app-radius-sm, 6px);
+  border: 1px solid var(--td-component-border);
+  background: var(--td-bg-color-secondarycontainer);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.mcp-accessible-spaces__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.mcp-accessible-spaces__title-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.mcp-accessible-spaces__label {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--td-text-color-primary);
+}
+
+.mcp-accessible-spaces__hint {
+  margin: 0;
+  font-size: 12px;
+  color: var(--td-text-color-secondary);
+  line-height: 1.5;
+}
+
+.mcp-accessible-spaces__state {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--td-text-color-secondary);
+
+  &--error {
+    color: var(--td-error-color);
+  }
+}
+
+.mcp-accessible-spaces__empty {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: var(--app-radius-sm, 6px);
+  background: var(--td-warning-color-1, #fff7e6);
+  border: 1px solid var(--td-warning-color-3, #ffd591);
+  color: var(--td-warning-color-7, #ad4e00);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.mcp-accessible-spaces__list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.mcp-accessible-space-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px;
+  border-radius: var(--app-radius-sm, 6px);
+  background: var(--td-bg-color-container);
+  border: 1px solid var(--td-component-border);
+  font-size: 12px;
+}
+
+.mcp-accessible-space-chip__name {
+  font-weight: 500;
+  color: var(--td-text-color-primary);
 }
 </style>
