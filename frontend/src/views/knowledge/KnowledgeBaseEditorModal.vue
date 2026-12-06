@@ -576,6 +576,8 @@
           :index-schedule="formData.indexSchedule"
           :question-generation="formData.questionGenerationConfig"
           :auto-tag="formData.autoTagConfig"
+          :regulation-config="formData.regulationConfig"
+          :can-manage="editorMode === 'create' || canManageSpaceMembers"
           :profile-config="formData.profileConfig"
           :rag-enabled="formData.indexingStrategy?.vectorEnabled || formData.indexingStrategy?.keywordEnabled"
           :all-models="allModels"
@@ -583,6 +585,7 @@
           @update:index-schedule="(value) => { if (formData) formData.indexSchedule = value }"
           @update:question-generation="handleQuestionGenerationUpdate"
           @update:auto-tag="(value) => { if (formData) formData.autoTagConfig = value }"
+          @update:regulation-config="(value) => { if (formData) formData.regulationConfig = value }"
           @update:profile-config="(value) => { if (formData) formData.profileConfig = value }"
           @update:table-metadata-instructions="(value: string) => { if (formData) formData.chunkingConfig.tableMetadataInstructions = value }"
         />
@@ -714,6 +717,7 @@ import AssistantActionButton from '@/components/assistant/AssistantActionButton.
 import { spaceRoleCanManageSpace, type SpaceRole, type SpaceType } from '@/utils/kbPermission'
 import { normalizeSpaceType } from './spaceGrouping'
 import { createDefaultAutoTagConfig, didEnableAutoTagBackfill } from './settings/autoTagSettings'
+import { createDefaultRegulationConfig, didEnableRegulationModeBackfill } from './regulationDisplay'
 import { isWorkbenchOnlyMode } from '@/config/mivoMode'
 import {
   normalizeIndexScheduleMode,
@@ -816,6 +820,7 @@ const initialStorageProvider = ref<string>('')
 const tenantDefaultStorageProvider = ref('local')
 const initialIndexingStrategy = ref<any>(null)
 const initialAutoTagEnabled = ref(false)
+const initialRegulationEnabled = ref(false)
 const dsCount = ref(0)
 // Identifier of the user who created this KB. Empty for older rows
 // that predate per-KB ownership tracking; those KBs have no "owner" and
@@ -1093,6 +1098,7 @@ const initFormData = (type: 'document' | 'faq' = 'document') => {
       customInstructions: ''
     },
     autoTagConfig: createDefaultAutoTagConfig(),
+    regulationConfig: createDefaultRegulationConfig(),
     profileConfig: {
       enabled: false,
       modelId: '',
@@ -1269,6 +1275,9 @@ const loadKBData = async (
         maxTags: kb.auto_tag_config?.max_tags || 3,
         skipIfTagged: kb.auto_tag_config?.skip_if_tagged ?? false
       },
+      regulationConfig: {
+        enabled: Boolean((kb as any).regulation_config?.enabled),
+      },
       profileConfig: {
         enabled: kb.profile_config?.enabled || false,
         modelId: kb.profile_config?.model_id || '',
@@ -1312,6 +1321,7 @@ const loadKBData = async (
     initialStorageProvider.value = formData.value.storageProvider
     initialIndexingStrategy.value = { ...formData.value.indexingStrategy }
     initialAutoTagEnabled.value = Boolean(kb.auto_tag_config?.enabled)
+    initialRegulationEnabled.value = Boolean((kb as any).regulation_config?.enabled)
   } catch (error) {
     if (!isCurrentKBLoad(generation, kbId)) return
     console.error('Failed to load knowledge base data:', error)
@@ -1746,6 +1756,12 @@ const buildSubmitData = () => {
     skip_if_tagged: formData.value.autoTagConfig?.skipIfTagged ?? false
   }
 
+  if (formData.value.type !== 'faq') {
+    data.regulation_config = {
+      enabled: Boolean(formData.value.regulationConfig?.enabled),
+    }
+  }
+
   data.profile_config = {
     enabled: formData.value.profileConfig?.enabled || false,
     model_id: formData.value.profileConfig?.modelId || '',
@@ -1879,6 +1895,9 @@ const doSubmit = async () => {
       }
       if (formData.value.type !== 'faq') {
         updateConfig.auto_tag_config = data.auto_tag_config
+        if (canManageSpaceMembers.value) {
+          updateConfig.regulation_config = data.regulation_config
+        }
         updateConfig.profile_config = data.profile_config
         updateConfig.index_schedule_mode = data.index_schedule_mode
         updateConfig.index_cron_expr = data.index_cron_expr
@@ -1951,9 +1970,15 @@ const doSubmit = async () => {
       await updateKBConfig(kbId, config)
       const autoTagBackfillTriggered = formData.value.type !== 'faq'
         && didEnableAutoTagBackfill(initialAutoTagEnabled.value, Boolean(data.auto_tag_config?.enabled))
+      const regulationBackfillTriggered = formData.value.type !== 'faq'
+        && canManageSpaceMembers.value
+        && didEnableRegulationModeBackfill(initialRegulationEnabled.value, Boolean(data.regulation_config?.enabled))
       MessagePlugin.success(t('knowledgeEditor.messages.updateSuccess'))
       if (autoTagBackfillTriggered) {
         MessagePlugin.info(t('knowledgeEditor.advanced.autoTag.backfillQueuedToast'))
+      }
+      if (regulationBackfillTriggered) {
+        MessagePlugin.info(t('knowledgeEditor.advanced.regulation.backfillQueuedToast'))
       }
 
       // Check if indexing strategy changed and offer rebuild
@@ -2027,6 +2052,7 @@ const resetState = () => {
   tenantDefaultStorageProvider.value = 'local'
   initialIndexingStrategy.value = null
   initialAutoTagEnabled.value = false
+  initialRegulationEnabled.value = false
   saving.value = false
   loading.value = false
   chunkingDirty.value = false

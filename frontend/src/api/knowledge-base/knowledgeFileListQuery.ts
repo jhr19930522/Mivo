@@ -13,6 +13,8 @@ export function buildListKnowledgeFilesQuery(params: ListKnowledgeFilesParams): 
   if (params.end_time) query.append('end_time', params.end_time);
   if (params.sort_by) query.append('sort_by', params.sort_by);
   if (params.sort_order) query.append('sort_order', params.sort_order);
+  if (params.effectiveness_status) query.append('effectiveness_status', params.effectiveness_status);
+  if (params.business_lines) query.append('business_lines', params.business_lines);
   if (params.folder_path !== undefined) {
     query.append('folder_path', params.folder_path);
     if (params.folder_recursive) query.append('folder_recursive', 'true');

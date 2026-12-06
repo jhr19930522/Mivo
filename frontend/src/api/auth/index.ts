@@ -1,4 +1,5 @@
 import { post, get, put } from '@/utils/request'
+import type { RegulationConfig } from '@/api/regulation'
 import i18n from '@/i18n'
 
 const t = (key: string) => i18n.global.t(key)
@@ -197,6 +198,7 @@ export interface KnowledgeBaseInfo {
   updated_at: string
   document_count?: number
   chunk_count?: number
+  regulation_config?: RegulationConfig
 }
 
 // 模型信息接口

@@ -7,6 +7,12 @@ import KnowledgeTagPopover from './KnowledgeTagPopover.vue';
 import DocumentFileIcon from './DocumentFileIcon.vue';
 import DocumentActionMenu from './DocumentActionMenu.vue';
 import FolderPickerMenu, { type FolderOption } from './FolderPickerMenu.vue';
+import EffectivenessBadge from './EffectivenessBadge.vue';
+import type {
+  EffectivenessSource,
+  EffectivenessStatus,
+  RegulationMetaSource,
+} from '@/api/regulation';
 import { shownStall } from '@/utils/knowledgeProcessingStall';
 import {
   canOneClickReindex,
@@ -44,6 +50,13 @@ interface KnowledgeItem {
   isMore?: boolean;
   stalled_minutes?: number;
   stall_state?: string;
+  doc_number?: string;
+  issuing_authority?: string;
+  effective_date?: string | null;
+  effectiveness_status?: EffectivenessStatus | null;
+  effectiveness_source?: EffectivenessSource | null;
+  business_lines?: string[];
+  regulation_meta_source?: RegulationMetaSource;
 }
 
 const props = defineProps<{
@@ -394,8 +407,17 @@ const handleAction = (action: 'download' | 'edit' | 'reparse' | 'reindex-now' | 
             <div class="row-title-line">
               <button type="button" class="row-file-name" :title="item.description ? `${item.file_name}\n${item.description}` : item.file_name"
                 @click.stop="emit('open', item)">{{ item.file_name }}</button>
+              <EffectivenessBadge
+                v-if="item.effectiveness_status"
+                :status="item.effectiveness_status"
+                compact
+              />
             </div>
             <span class="row-file-meta">
+              <template v-if="item.doc_number">
+                <span class="row-doc-number" :title="item.doc_number">{{ item.doc_number }}</span>
+                <span class="meta-sep" aria-hidden="true">·</span>
+              </template>
               <span class="row-source"><t-icon :name="getSourceInfo(item).icon" />{{ getSourceInfo(item).label }}</span>
               <template v-if="formatFileSize(item.file_size)">
                 <span class="meta-sep" aria-hidden="true">·</span>
@@ -1077,6 +1099,13 @@ const handleAction = (action: 'download' | 'edit' | 'reparse' | 'reindex-now' | 
   display: inline-flex;
   align-items: center;
   gap: 4px;
+}
+.row-doc-number {
+  max-width: 220px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--td-text-color-secondary);
 }
 .meta-sep { opacity: 0.6; }
 .doc-list-row.selected { background: var(--app-selection-bg); }

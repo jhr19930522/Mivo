@@ -7,7 +7,13 @@ import KnowledgeTagPopover from './KnowledgeTagPopover.vue';
 import DocumentFileIcon from './DocumentFileIcon.vue';
 import DocumentActionMenu from './DocumentActionMenu.vue';
 import FolderPickerMenu, { type FolderOption } from './FolderPickerMenu.vue';
+import EffectivenessBadge from './EffectivenessBadge.vue';
 import KnowledgeProcessingTimeline from '@/components/knowledge-processing-timeline.vue';
+import type {
+  EffectivenessSource,
+  EffectivenessStatus,
+  RegulationMetaSource,
+} from '@/api/regulation';
 import { shownStall } from '@/utils/knowledgeProcessingStall';
 import {
   isFailedParseStatus as isFailedStatus,
@@ -41,6 +47,13 @@ interface KnowledgeCard {
   created_at?: string;
   file_size?: number | string;
   channel?: string;
+  doc_number?: string;
+  issuing_authority?: string;
+  effective_date?: string | null;
+  effectiveness_status?: EffectivenessStatus | null;
+  effectiveness_source?: EffectivenessSource | null;
+  business_lines?: string[];
+  regulation_meta_source?: RegulationMetaSource;
 }
 
 const props = defineProps<{
@@ -542,6 +555,22 @@ const handleAction = (action: 'download' | 'edit' | 'view-trace' | 'reparse' | '
               </div>
             </template>
           </t-popup>
+        </div>
+
+        <div
+          v-if="item.effectiveness_status || item.doc_number"
+          class="card-regulation-row"
+        >
+          <EffectivenessBadge
+            v-if="item.effectiveness_status"
+            :status="item.effectiveness_status"
+            compact
+          />
+          <span
+            v-if="item.doc_number"
+            class="card-doc-number"
+            :title="item.doc_number"
+          >{{ item.doc_number }}</span>
         </div>
 
         <div class="card-preview" @mouseenter="onCardMouseEnter($event, item)" @mouseleave="onCardMouseLeave">
@@ -1229,5 +1258,22 @@ const handleAction = (action: 'download' | 'edit' | 'view-trace' | 'reparse' | '
     font-size: var(--app-text-xs);
     color: var(--td-text-color-secondary);
   }
+}
+
+.card-regulation-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  margin-top: 4px;
+}
+
+.card-doc-number {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--app-text-xs);
+  color: var(--td-text-color-secondary);
 }
 </style>

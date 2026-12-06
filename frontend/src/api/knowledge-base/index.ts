@@ -1,9 +1,35 @@
 import { get, post, put, del, postUpload, getDown } from "../../utils/request";
 import type { KnowledgeProcessOverrides } from '@/types/knowledgeProcess';
 import type { AuditLog, AuditOutcome, ListAuditLogResponse } from '@/api/tenant/audit-log';
+import type {
+  EffectivenessSource,
+  EffectivenessStatus,
+  RegulationConfig,
+  RegulationMetaSource,
+} from '../regulation';
 import { buildListKnowledgeFilesQuery } from './knowledgeFileListQuery';
 import { withKnowledgeReadContext, type KnowledgeReadOptions } from './knowledgeReadOptions';
 export type { KnowledgeReadOptions } from './knowledgeReadOptions';
+export type {
+  EffectivenessSource,
+  EffectivenessStatus,
+  RegulationConfig,
+  RegulationMetaSource,
+} from '../regulation';
+
+export interface SpaceRegulationFields {
+  regulation_config?: RegulationConfig;
+}
+
+export interface KnowledgeRegulationFields {
+  doc_number?: string;
+  issuing_authority?: string;
+  effective_date?: string | null;
+  effectiveness_status?: EffectivenessStatus | null;
+  effectiveness_source?: EffectivenessSource | null;
+  business_lines?: string[];
+  regulation_meta_source?: RegulationMetaSource;
+}
 
 export { buildListKnowledgeFilesQuery } from './knowledgeFileListQuery';
 
@@ -334,6 +360,7 @@ export function createKnowledgeBase(data: {
   embedding_model_id?: string;
   summary_model_id?: string;
   auto_tag_config?: { enabled: boolean; model_id?: string; max_tags?: number; skip_if_tagged?: boolean };
+  regulation_config?: RegulationConfig;
   // Opt-in binding to a specific tenant-owned VectorStore. Omit (or
   // send undefined / empty string) to fall back to the env-configured
   // store. Immutable after creation — UpdateKnowledgeBase intentionally
@@ -403,6 +430,7 @@ export function updateKnowledgeBase(id: string, data: {
       extraction_instructions?: string;
     };
     auto_tag_config?: { enabled: boolean; model_id?: string; max_tags?: number; skip_if_tagged?: boolean };
+    regulation_config?: RegulationConfig;
     profile_config?: KnowledgeBaseProfileConfig;
     index_schedule_mode?: 'realtime' | 'cron';
     index_cron_expr?: string;
@@ -568,6 +596,8 @@ export interface ListKnowledgeFilesParams {
   end_time?: string;
   sort_by?: KnowledgeListSortField;
   sort_order?: KnowledgeListSortOrder;
+  effectiveness_status?: EffectivenessStatus | string;
+  business_lines?: string;
   /**
    * 当前浏览的目录。空字符串表示知识库根目录；未定义时不按目录筛选。
    */

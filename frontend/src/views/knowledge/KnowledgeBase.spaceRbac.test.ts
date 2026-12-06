@@ -75,6 +75,7 @@ async function mountSpace(
     '@/utils/knowledgeTrace': {},
     '@/utils/knowledgeProcessingStall': stall,
     '@/api/wiki': {},
+    '@/api/regulation': {},
     '@/api/knowledge-base': {},
     '@/api/knowledge-base/index': {
       listKnowledgeFolders: async () => ({ data: { folders: [] } }),
