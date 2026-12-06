@@ -28,6 +28,8 @@ import (
 type Chunk struct {
 	Content       string
 	ContextHeader string
+	ClauseKey     string `json:"ClauseKey,omitempty"`
+	ClauseLabel   string `json:"ClauseLabel,omitempty"`
 	Seq           int
 	Start         int
 	End           int
@@ -73,6 +75,10 @@ type SplitterConfig struct {
 	TokenLimit int
 	// Languages hints multilingual heuristic patterns. Empty = auto-detect.
 	Languages []string
+	// DocumentTitle optionally provides the document title (e.g. regulation name)
+	// so structure-aware strategies such as StrategyRegulation can anchor
+	// ContextHeader breadcrumbs (e.g. "[《办法名称》 > 第一章 总则 > 第一条]").
+	DocumentTitle string
 }
 
 // Default chunk sizing constants. Single source of truth for the entire

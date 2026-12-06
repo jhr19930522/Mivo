@@ -194,9 +194,10 @@ func matchHeading(line string, counts *map[int]int) bool {
 type StrategyTier string
 
 const (
-	TierHeading   StrategyTier = "heading"
-	TierHeuristic StrategyTier = "heuristic"
-	TierLegacy    StrategyTier = "legacy"
+	TierRegulation StrategyTier = "regulation"
+	TierHeading    StrategyTier = "heading"
+	TierHeuristic  StrategyTier = "heuristic"
+	TierLegacy     StrategyTier = "legacy"
 )
 
 // SelectStrategy returns the ordered tier chain to attempt for this document.
