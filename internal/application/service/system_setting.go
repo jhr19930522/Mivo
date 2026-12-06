@@ -357,6 +357,13 @@ var registry = map[string]settingSpec{
 		IsSecret:    true,
 		Description: "全局 AI 自动打标外部 LLM 的 API Key（加密落库，读取时自动脱敏）。仅系统管理员可配置。",
 	},
+	types.SystemSettingKeyTeacherModel: {
+		Type:        "string",
+		EnvName:     "MIVO_REGULATION_TEACHER_MODEL_ID",
+		Default:     "",
+		Category:    "regulation",
+		Description: "全局教师模型 ID（仅系统管理员可配置），用于为制度模式条款合成一线实务问法并产出重排训练语料。",
+	},
 }
 
 // systemSettingService wires the repository, audit log, and (P2)

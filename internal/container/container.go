@@ -176,6 +176,8 @@ func BuildContainer(container *dig.Container) *dig.Container {
 	must(container.Provide(repository.NewSpaceMemberRepository))
 	must(container.Provide(repository.NewKnowledgeRepository))
 	must(container.Provide(repository.NewRegulationRepository))
+	must(container.Provide(repository.NewClauseRelationRepository))
+	must(container.Provide(repository.NewTrainingRepository))
 	must(container.Provide(repository.NewKnowledgeSpanRepository))
 	must(container.Provide(repository.NewChunkRepository))
 	must(container.Provide(repository.NewKnowledgeTagRepository))
@@ -326,6 +328,7 @@ func BuildContainer(container *dig.Container) *dig.Container {
 	must(container.Provide(service.NewAgentShareService))
 	must(container.Provide(service.NewKnowledgeService))
 	must(container.Provide(regulation.NewService))
+	must(container.Provide(regulation.NewTrainingService))
 	must(container.Provide(service.NewSpanTracker))
 	must(container.Provide(service.NewChunkService))
 	must(container.Provide(service.NewKnowledgeTagService))
@@ -357,7 +360,28 @@ func BuildContainer(container *dig.Container) *dig.Container {
 	must(container.Provide(service.NewKnowledgePostProcessService, dig.Name("knowledgePostProcess")))
 	must(container.Provide(service.NewKnowledgeAutoTagService, dig.Name("knowledgeAutoTag")))
 	must(container.Provide(service.NewSpaceAutoTagBackfillService, dig.Name("spaceAutoTagBackfill")))
-	must(container.Provide(service.NewKnowledgeRegulationService, dig.Name("knowledgeRegulation")))
+	must(container.Provide(func(
+		kbService interfaces.KnowledgeBaseService,
+		knowledgeService interfaces.KnowledgeService,
+		knowledgeRepo interfaces.KnowledgeRepository,
+		chunkRepo interfaces.ChunkRepository,
+		regRepo interfaces.RegulationRepository,
+		relRepo interfaces.ClauseRelationRepository,
+		modelService interfaces.ModelService,
+		taskEnqueuer interfaces.TaskEnqueuer,
+		spanTracker service.SpanTracker,
+	) interfaces.TaskHandler {
+		h := service.NewKnowledgeRegulationService(
+			kbService, knowledgeService, knowledgeRepo, chunkRepo, regRepo, modelService, taskEnqueuer, spanTracker,
+		)
+		if aware, ok := h.(interface {
+			SetClauseRelationRepository(interfaces.ClauseRelationRepository)
+		}); ok && relRepo != nil {
+			aware.SetClauseRelationRepository(relRepo)
+		}
+		return h
+	}, dig.Name("knowledgeRegulation")))
+	must(container.Provide(service.NewKnowledgeTrainingService, dig.Name("knowledgeTraining")))
 	must(container.Provide(service.NewKnowledgeBaseProfileService))
 	must(container.Provide(func(s *service.KnowledgeBaseProfileService) interfaces.KnowledgeBaseProfileService {
 		return s
@@ -684,7 +708,20 @@ func BuildContainer(container *dig.Container) *dig.Container {
 	must(container.Invoke(chatpipeline.NewPluginSearch))
 	must(container.Invoke(chatpipeline.NewPluginRerank))
 	must(container.Invoke(chatpipeline.NewPluginWebFetch))
-	must(container.Invoke(chatpipeline.NewPluginMerge))
+	must(container.Invoke(func(
+		em *chatpipeline.EventManager,
+		chunkRepo interfaces.ChunkRepository,
+		chunkSvc interfaces.ChunkService,
+		regRepo interfaces.RegulationRepository,
+		relRepo interfaces.ClauseRelationRepository,
+	) {
+		pm := chatpipeline.NewPluginMerge(em, chunkRepo, chunkSvc, regRepo)
+		if aware, ok := any(pm).(interface {
+			SetClauseRelationRepository(interfaces.ClauseRelationRepository)
+		}); ok && relRepo != nil {
+			aware.SetClauseRelationRepository(relRepo)
+		}
+	}))
 	must(container.Invoke(chatpipeline.NewPluginDataAnalysis))
 	must(container.Invoke(chatpipeline.NewPluginIntoChatMessage))
 	must(container.Invoke(chatpipeline.NewPluginChatCompletion))
@@ -819,6 +856,7 @@ func BuildContainer(container *dig.Container) *dig.Container {
 	must(container.Provide(handler.NewGraphSearchHandler))
 	must(container.Provide(handler.NewKnowledgeHandler))
 	must(container.Provide(handler.NewRegulationHandler))
+	must(container.Provide(handler.NewTrainingHandler))
 	must(container.Provide(handler.NewChunkHandler))
 	must(container.Provide(handler.NewFAQHandler))
 	must(container.Provide(handler.NewTagHandler))
