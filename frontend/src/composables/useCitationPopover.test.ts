@@ -348,6 +348,20 @@ test('only chat observes viewport changes and keeps hovered popups open', t => {
   }
 })
 
+test('chat forwards query, messageId, and sessionId to float state and references drawer', async t => {
+  const f = fixture('chat', { drawer: true, refs: [{ id: 'chunk-reg', knowledge_id: 'doc-reg-1', knowledge_title: '合规管理办法', clause_key: 'art_8', clause_label: '第八条' }] }); t.after(f.close)
+  const el = new Element('citation-kb', {
+    'data-chunk-id': 'chunk-reg',
+    'data-doc': '合规管理办法',
+    'data-kb-id': 'kb-reg',
+  })
+  f.fire('mouseover', el); f.tick(80)
+  assert.equal(f.state.float.value.knowledgeId, 'doc-reg-1')
+  assert.equal(f.state.float.value.clauseKey, 'art_8')
+  assert.equal(f.state.float.value.clauseLabel, '第八条')
+  assert.equal(f.state.float.value.sessionId, 'session-a')
+})
+
 test('chat forwards clause_key, clause_label, and knowledge_id to references drawer even without refs list', async t => {
   const f = fixture('chat', { drawer: true, refs: [] }); t.after(f.close)
   const clauseEl = new Element('citation-kb', {

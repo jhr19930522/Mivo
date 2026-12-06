@@ -10,6 +10,8 @@ export type { CitationFloatState } from './useCitationPopover'
 
 export type ChatCitationPopoverOptions = {
   getKnowledgeReferences?: () => CitationKnowledgeRef[] | null | undefined
+  getQuery?: () => string | undefined
+  getMessageId?: () => string | undefined
   embedChannelId?: () => string | undefined
   embedToken?: () => string | undefined
   sessionId?: () => string | undefined
@@ -20,6 +22,9 @@ export function useChatCitationPopover(rootRef: Ref<HTMLElement | null>, options
   return useCitationPopover(rootRef, {
     mode: 'chat',
     getKnowledgeReferences: options?.getKnowledgeReferences,
+    getQuery: options?.getQuery,
+    getMessageId: options?.getMessageId,
+    getSessionId: options?.sessionId,
     getCacheScope: () => {
       const channel = options?.embedChannelId?.()
       const token = options?.embedToken?.()

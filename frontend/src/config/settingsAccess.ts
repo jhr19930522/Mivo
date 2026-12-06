@@ -54,6 +54,7 @@ export const SYSTEM_ADMIN_SETTINGS_SECTIONS = new Set([
   'system-global',
   'model-catalog',
   'tag-dictionary',
+  'regulation-training',
   'runtime-queues',
   'platform-api-keys',
   'system-audit-log',

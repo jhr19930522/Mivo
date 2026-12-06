@@ -19,13 +19,25 @@ export type CitationFloatState = {
   url: string
   loading: boolean
   error: string
+  chunkId?: string
+  knowledgeId?: string
+  knowledgeBaseId?: string
+  documentTitle?: string
+  clauseKey?: string
+  clauseLabel?: string
+  query?: string
+  messageId?: string
+  sessionId?: string
 }
 
 type CitationPopoverOptions = {
   mode: 'chat' | 'embed'
   getKnowledgeReferences?: () => CitationKnowledgeRef[] | null | undefined
+  getQuery?: () => string | undefined
+  getMessageId?: () => string | undefined
+  getSessionId?: () => string | undefined
   getCacheScope: () => string
-  fetchChunk: (chunkId: string) => Promise<{ data?: { content?: unknown } } | undefined>
+  fetchChunk: (chunkId: string) => Promise<{ data?: { content?: unknown; knowledge_id?: unknown; knowledge_base_id?: unknown } } | undefined>
   notFoundError?: () => string
   loadError: () => string
 }
@@ -71,6 +83,15 @@ export function useCitationPopover(rootRef: Ref<HTMLElement | null>, options: Ci
     float.value.loading = false
     float.value.content = ''
     float.value.error = ''
+    float.value.chunkId = undefined
+    float.value.knowledgeId = undefined
+    float.value.knowledgeBaseId = undefined
+    float.value.documentTitle = undefined
+    float.value.clauseKey = undefined
+    float.value.clauseLabel = undefined
+    float.value.query = undefined
+    float.value.messageId = undefined
+    float.value.sessionId = undefined
   }
 
   const resolveChunkId = (el: HTMLElement) => {
@@ -96,21 +117,69 @@ export function useCitationPopover(rootRef: Ref<HTMLElement | null>, options: Ci
     float.value.content = ''
     float.value.loading = false
     float.value.error = ''
+    float.value.chunkId = undefined
+    float.value.knowledgeId = undefined
+    float.value.knowledgeBaseId = undefined
+    float.value.documentTitle = undefined
+    float.value.clauseKey = undefined
+    float.value.clauseLabel = undefined
+    float.value.query = undefined
+    float.value.messageId = undefined
+    float.value.sessionId = undefined
     float.value.visible = true
     positionFor(el)
+  }
+
+  const findMatchingRef = (chunkId: string, clauseKey: string, knowledgeId: string) => {
+    const refs = options.getKnowledgeReferences?.() || []
+    if (!refs.length) return undefined
+    if (chunkId) {
+      const byChunk = refs.find((r) => r?.id === chunkId)
+      if (byChunk) return byChunk
+    }
+    if (clauseKey) {
+      const byClause = refs.find((r) => {
+        const refClause = String(r?.clause_key || r?.metadata?.clause_key || '').trim()
+        if (refClause !== clauseKey) return false
+        if (knowledgeId && r?.knowledge_id && r.knowledge_id !== knowledgeId) return false
+        return true
+      })
+      if (byClause) return byClause
+    }
+    if (knowledgeId) {
+      return refs.find((r) => r?.knowledge_id === knowledgeId)
+    }
+    return undefined
   }
 
   const openKb = async (el: HTMLElement, retry = false) => {
     // Embedded hover historically loads the raw ID; drawer highlights resolve aliases.
     const chunkId = isChat ? resolveChunkId(el) : el.getAttribute('data-chunk-id') || ''
     const baseTitle = el.getAttribute('data-doc') || ''
+    const attrKnowledgeId = (el.getAttribute('data-knowledge-id') || '').trim()
+    const attrKnowledgeBaseId = (el.getAttribute('data-kb-id') || '').trim()
+    const attrClauseKey = (el.getAttribute('data-clause-key') || '').trim()
     const clauseLabel = (el.getAttribute('data-clause-label') || '').trim()
-    const title = clauseLabel && baseTitle ? `${baseTitle} · ${clauseLabel}` : (baseTitle || clauseLabel)
+    const matchedRef = isChat ? findMatchingRef(chunkId, attrClauseKey, attrKnowledgeId) : undefined
+    const resolvedKnowledgeId = attrKnowledgeId || String(matchedRef?.knowledge_id || '').trim()
+    const resolvedKnowledgeBaseId = attrKnowledgeBaseId || String(matchedRef?.knowledge_base_id || '').trim()
+    const resolvedClauseKey = attrClauseKey || String(matchedRef?.clause_key || matchedRef?.metadata?.clause_key || '').trim()
+    const resolvedClauseLabel = clauseLabel || String(matchedRef?.clause_label || matchedRef?.metadata?.clause_label || '').trim()
+    const title = resolvedClauseLabel && baseTitle ? `${baseTitle} · ${resolvedClauseLabel}` : (baseTitle || resolvedClauseLabel)
     if (!chunkId) return
     const version = ++requestVersion
     float.value.type = 'kb'
     float.value.title = title
     float.value.url = ''
+    float.value.chunkId = chunkId
+    float.value.knowledgeId = resolvedKnowledgeId || undefined
+    float.value.knowledgeBaseId = resolvedKnowledgeBaseId || undefined
+    float.value.documentTitle = baseTitle || matchedRef?.knowledge_title || undefined
+    float.value.clauseKey = resolvedClauseKey || undefined
+    float.value.clauseLabel = resolvedClauseLabel || undefined
+    float.value.query = isChat ? (options.getQuery?.() || undefined) : undefined
+    float.value.messageId = isChat ? (options.getMessageId?.() || undefined) : undefined
+    float.value.sessionId = isChat ? (options.getSessionId?.() || undefined) : undefined
     float.value.visible = true
     positionFor(el, 4)
 
@@ -121,6 +190,8 @@ export function useCitationPopover(rootRef: Ref<HTMLElement | null>, options: Ci
     if (!inFlight.has(key) && cached && !retryDue) {
       float.value.content = cached.content
       float.value.error = cached.error || ''
+      if (!float.value.knowledgeId && cached.knowledgeId) float.value.knowledgeId = cached.knowledgeId
+      if (!float.value.knowledgeBaseId && cached.knowledgeBaseId) float.value.knowledgeBaseId = cached.knowledgeBaseId
       float.value.loading = false
       return
     }
@@ -134,7 +205,14 @@ export function useCitationPopover(rootRef: Ref<HTMLElement | null>, options: Ci
         try {
           const res = await options.fetchChunk(chunkId)
           const content = String(res?.data?.content || '').trim()
-          return { content, ...(!content && options.notFoundError ? { error: options.notFoundError() } : {}) }
+          const knowledgeId = typeof res?.data?.knowledge_id === 'string' ? res.data.knowledge_id.trim() : ''
+          const knowledgeBaseId = typeof res?.data?.knowledge_base_id === 'string' ? res.data.knowledge_base_id.trim() : ''
+          return {
+            content,
+            ...(knowledgeId ? { knowledgeId } : {}),
+            ...(knowledgeBaseId ? { knowledgeBaseId } : {}),
+            ...(!content && options.notFoundError ? { error: options.notFoundError() } : {}),
+          }
         } catch (error: unknown) {
           // A missing/deleted chunk stays cached; other failures may be
           // transient: explicit clicks retry immediately, hovers after a short cooldown.
@@ -154,6 +232,8 @@ export function useCitationPopover(rootRef: Ref<HTMLElement | null>, options: Ci
     setCitationChunkCache(scope, chunkId, result)
     float.value.content = result.content
     float.value.error = result.error || ''
+    if (!float.value.knowledgeId && result.knowledgeId) float.value.knowledgeId = result.knowledgeId
+    if (!float.value.knowledgeBaseId && result.knowledgeBaseId) float.value.knowledgeBaseId = result.knowledgeBaseId
     float.value.loading = false
   }
 
@@ -201,9 +281,15 @@ export function useCitationPopover(rootRef: Ref<HTMLElement | null>, options: Ci
     // A delayed hover or an in-flight load must not resurrect a popup after
     // the user has opened the references drawer instead.
     reset()
+    const query = options.getQuery?.()
+    const messageId = options.getMessageId?.()
+    const sessionId = options.getSessionId?.()
     referencesDrawer.open({
       references: refs,
       highlight: payload,
+      ...(messageId ? { messageId } : {}),
+      ...(sessionId ? { sessionId } : {}),
+      ...(query ? { query } : {}),
     })
     return true
   }

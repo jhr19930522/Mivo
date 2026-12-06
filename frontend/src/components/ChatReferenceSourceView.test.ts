@@ -24,14 +24,23 @@ async function fixture(options: {
   chunkError?: Error
   clause?: Record<string, unknown>
   target?: ReferenceSourceTarget
+  extraProps?: Record<string, unknown>
 } = {}) {
-  const props = reactive({ target: options.target || target, active: true })
+  const props = reactive({
+    target: options.target || target,
+    active: true,
+    ...(options.extraProps || {}),
+  })
   const requests: string[] = [], events: string[] = []
-  let preview: any, mounts = 0
+  let preview: any, mounts = 0, correctionModalProps: any = null
   const exports: any = {}
   const Preview = defineComponent({
     props: { knowledgeId: String, fileType: String, fileName: String, locate: Object, sourceMode: Boolean, active: Boolean, toolbarTarget: Object, fillHeight: Boolean, previewStatus: String, canDownload: Boolean },
     setup(p) { preview = p; mounts++; return () => h('preview') },
+  })
+  const CorrectionModalStub = defineComponent({
+    props: { visible: Boolean, target: Object },
+    setup(p) { correctionModalProps = p; return () => h('correction-modal') },
   })
   runInNewContext(compiled, { exports, console, require(name: string) {
     if (name === 'vue') return require('vue')
@@ -60,24 +69,34 @@ async function fixture(options: {
       },
     }
     if (name === '@/components/document-preview.vue') return Preview
+    if (name === '@/components/CitationCorrectionModal.vue') return CorrectionModalStub
     if (name.endsWith('.vue')) return { render: () => null }
     if (name.startsWith('@/utils/')) return require(`../utils/${name.slice('@/utils/'.length)}.ts`)
     throw new Error(`Unexpected import: ${name}`)
   } })
-  type Host = { parent?: Host; children: Host[]; text?: string }
-  const node = (): Host => ({ children: [] })
+  type Host = { parent?: Host; children: Host[]; text?: string; props?: Record<string, any> }
+  const node = (): Host => ({ children: [], props: {} })
   const renderer = createRenderer<Host, Host>({
     createElement: node, createText: (text: string) => ({ ...node(), text }), createComment: node,
     insert(child, parent) { child.parent = parent; parent.children.push(child) },
     remove(child) { const siblings = child.parent?.children; if (siblings) siblings.splice(siblings.indexOf(child), 1) },
-    setElementText(el, text) { el.text = text }, setText(el, text) { el.text = text }, patchProp() {}, parentNode: el => el.parent || null, nextSibling: () => null,
+    setElementText(el, text) { el.text = text }, setText(el, text) { el.text = text },
+    patchProp(el, key, _prev, next) { if (el.props) el.props[key] = next },
+    parentNode: el => el.parent || null, nextSibling: () => null,
   })
   const app = renderer.createApp({ setup: () => () => h(exports.default, { ...props, onUnavailable: () => events.push('unavailable') }) })
-  for (const name of ['t-button', 't-icon', 't-loading']) app.component(name, { render: () => null })
+  app.component('t-button', defineComponent({
+    props: { title: String },
+    emits: ['click'],
+    setup(p, { slots, emit }) {
+      return () => h('button', { title: p.title, onClick: () => emit('click') }, slots.default?.())
+    },
+  }))
+  for (const name of ['t-icon', 't-loading']) app.component(name, { render: () => null })
   const root = node()
   app.mount(root)
   await flush()
-  return { props, requests, events, preview: () => preview, mounts: () => mounts, dispose: () => app.unmount(), root }
+  return { props, requests, events, preview: () => preview, correctionModal: () => correctionModalProps, mounts: () => mounts, dispose: () => app.unmount(), root }
 }
 
 test('manual citation opens Markdown with raw chunk evidence even without source locators', async t => {
@@ -338,4 +357,52 @@ test('missing or stale chunkId falls back to getRegulationClause for PDF bbox an
   assert.equal(staleExcelFallback.preview().locate.locators[0]?.type, 'sheet')
   assert.equal(staleExcelFallback.preview().locate.locators[0]?.sheet, '限额表')
   assert.equal(staleExcelFallback.preview().locate.locators[0]?.row_start, 12)
+})
+
+test('source header citation correction button opens modal with query, messageId, sessionId, and clause context', async t => {
+  const f = await fixture({
+    target: {
+      chunkId: 'chunk-9',
+      knowledgeId: 'doc-reg-9',
+      knowledgeBaseId: 'kb-reg',
+      title: '商业银行流动性风险管理办法',
+      clauseKey: 'art_18',
+      clauseLabel: '第十八条',
+    },
+    extraProps: {
+      query: '流动性覆盖率最低监管标准是多少？',
+      messageId: 'msg-42',
+      sessionId: 'sess-99',
+      allowCorrection: true,
+    },
+  })
+  t.after(f.dispose)
+
+  const findButton = (n: any): any => {
+    if (n.props?.title === 'chat.citationCorrection.actionLabel') return n
+    for (const c of n.children || []) {
+      const hit = findButton(c)
+      if (hit) return hit
+    }
+    return null
+  }
+  const btn = findButton(f.root)
+  assert.ok(btn, 'citation correction button must render in source header toolbar')
+  btn.props.onClick()
+  await flush()
+
+  const modal = f.correctionModal()
+  assert.ok(modal)
+  assert.equal(modal.visible, true)
+  assert.equal(modal.target.query, '流动性覆盖率最低监管标准是多少？')
+  assert.equal(modal.target.messageId, 'msg-42')
+  assert.equal(modal.target.sessionId, 'sess-99')
+  assert.equal(modal.target.wrongKnowledgeId, 'doc-reg-9')
+  assert.equal(modal.target.wrongClauseKey, 'art_18')
+
+  const fHidden = await fixture({
+    extraProps: { allowCorrection: false },
+  })
+  t.after(fHidden.dispose)
+  assert.equal(findButton(fHidden.root), null, 'allowCorrection=false hides citation correction button')
 })

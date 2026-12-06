@@ -80,6 +80,14 @@ const props = defineProps({
         type: Object,
         required: false
     },
+    sessionId: {
+        type: String,
+        default: ''
+    },
+    userQuery: {
+        type: String,
+        default: ''
+    },
     embeddedMode: {
         type: Boolean,
         default: false
@@ -100,7 +108,12 @@ const expandedGroups = reactive({});
 const referBoxSwitch = () => {
     const refs = props.session?.knowledge_references;
     if (referencesDrawer && refs?.length) {
-        referencesDrawer.open({ references: refs });
+        referencesDrawer.open({
+            references: refs,
+            messageId: props.session?.assistant_message_id || props.session?.id || '',
+            sessionId: props.sessionId || '',
+            query: props.userQuery || '',
+        });
         return;
     }
     showReferBox.value = !showReferBox.value;

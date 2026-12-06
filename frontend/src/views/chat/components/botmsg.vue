@@ -32,7 +32,7 @@
                      with. -->
                 <RagPipelineProgress v-if="!session.isAgentMode && session.used_memories?.length"
                     :session="session" :embedded-mode="embeddedMode" memory-only />
-                <docInfo v-if="session.knowledge_references?.length" :session="session"></docInfo>
+                <docInfo v-if="session.knowledge_references?.length" :session="session" :session-id="sessionId" :user-query="userQuery"></docInfo>
                 <AgentStreamDisplay :session="session" :session-id="sessionId" :user-query="userQuery"
                     v-if="session.isAgentMode" :follow-up-loading="followUpLoading"
                     :embedded-mode="embeddedMode" :review-mode="reviewMode" defer-tool-approvals
@@ -139,7 +139,7 @@
         <picturePreview :reviewImg="reviewImg" :reviewUrl="reviewUrl" @closePreImg="closePreImg"></picturePreview>
         <Teleport to="body">
             <ChatCitationFloat :float="citationFloat" :on-enter="cancelCitationClose"
-                :on-leave="scheduleCitationClose" />
+                :on-leave="scheduleCitationClose" :allow-correction="!embeddedMode" />
         </Teleport>
         <ChatArtifactsDrawer
             v-if="hasArtifacts && embeddedMode"
@@ -277,6 +277,8 @@ const props = defineProps({
 // The popover evaluates sessionId during setup, so it must follow defineProps.
 const { float: citationFloat, rebind: rebindCitations, cancelClose: cancelCitationClose, scheduleClose: scheduleCitationClose } = useChatCitationPopover(parentMd, {
     getKnowledgeReferences: () => props.session?.knowledge_references,
+    getQuery: () => props.userQuery,
+    getMessageId: () => persistedAssistantId(props.session) || props.session?.id || '',
     sessionId: () => props.sessionId,
 });
 
