@@ -97,6 +97,10 @@ type PipelineRequest struct {
 	WebFetchEnabled     bool   `json:"-"` // Auto-fetch full page content for web search results after rerank
 	WebFetchTopN        int    `json:"-"` // Max pages to fetch (default 3)
 	Language            string `json:"-"`
+
+	// Regulatory Compliance Mode retrieval filter and Review Mode prompt toggle
+	RegulationFilter *RegulationFilter `json:"regulation_filter,omitempty"`
+	ReviewMode       bool              `json:"review_mode,omitempty"`
 }
 
 // ChatModelContext scopes initialization of the selected chat model only.
@@ -372,6 +376,8 @@ func (c *ChatManage) Clone() *ChatManage {
 			WebFetchTopN:             c.WebFetchTopN,
 			Language:                 c.Language,
 			IntentPromptOverrides:    maps.Clone(c.IntentPromptOverrides),
+			RegulationFilter:         cloneRegulationFilter(c.RegulationFilter),
+			ReviewMode:               c.ReviewMode,
 		},
 		PipelineState: PipelineState{
 			RewriteQuery:         c.RewriteQuery,
@@ -476,3 +482,17 @@ var Pipeline = map[string][]EventType{
 
 // Pipline is a deprecated alias for Pipeline (kept for backward compatibility).
 var Pipline = Pipeline
+
+func cloneRegulationFilter(f *RegulationFilter) *RegulationFilter {
+	if f == nil {
+		return nil
+	}
+	return &RegulationFilter{
+		IncludeRepealed:        f.IncludeRepealed,
+		IncludeNotYetEffective: f.IncludeNotYetEffective,
+		DocNumbers:             slices.Clone(f.DocNumbers),
+		EffectiveFrom:          f.EffectiveFrom,
+		EffectiveTo:            f.EffectiveTo,
+		BusinessLines:          slices.Clone(f.BusinessLines),
+	}
+}

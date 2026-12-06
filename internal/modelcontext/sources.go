@@ -26,6 +26,8 @@ type ChunkReference struct {
 	DocumentTitle   string
 	ChunkIndex      int
 	ChunkType       string
+	ClauseKey       string
+	ClauseLabel     string
 }
 
 // webMeta is the per-web-page metadata stored next to the raw URL.
@@ -117,6 +119,12 @@ func mergeChunkReference(dst *ChunkReference, src ChunkReference) {
 	if dst.ChunkType == "" {
 		dst.ChunkType = src.ChunkType
 	}
+	if dst.ClauseKey == "" {
+		dst.ClauseKey = src.ClauseKey
+	}
+	if dst.ClauseLabel == "" {
+		dst.ClauseLabel = src.ClauseLabel
+	}
 }
 
 func (r *sourceRegistry) RegisterDocument(id string) string {
@@ -189,6 +197,8 @@ func (r *sourceRegistry) RegisterSearchResults(results []*types.SearchResult) {
 			DocumentTitle:   firstNonEmpty(result.KnowledgeTitle, result.KnowledgeFilename),
 			ChunkIndex:      result.ChunkIndex,
 			ChunkType:       result.ChunkType,
+			ClauseKey:       result.ClauseKey,
+			ClauseLabel:     result.ClauseLabel,
 		})
 	}
 }

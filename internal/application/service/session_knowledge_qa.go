@@ -10,6 +10,7 @@ import (
 	"github.com/Tencent/WeKnora/internal/agent/tools"
 	"github.com/Tencent/WeKnora/internal/application/access"
 	chatpipeline "github.com/Tencent/WeKnora/internal/application/service/chat_pipeline"
+	"github.com/Tencent/WeKnora/internal/application/service/regulation"
 	"github.com/Tencent/WeKnora/internal/common"
 	apperrors "github.com/Tencent/WeKnora/internal/errors"
 	"github.com/Tencent/WeKnora/internal/event"
@@ -162,6 +163,8 @@ func (s *sessionService) KnowledgeQA(
 			ChatModelSupportsVision: chatModelSupportsVision,
 			Attachments:             req.Attachments,
 			Language:                types.LanguageNameFromContext(ctx),
+			RegulationFilter:        req.RegulationFilter,
+			ReviewMode:              req.ReviewMode,
 		},
 		PipelineState: types.PipelineState{
 			RewriteQuery:     req.Query,
@@ -906,6 +909,7 @@ func (s *sessionService) SearchKnowledge(ctx context.Context,
 			RerankModelID:        rerankModelID,
 			RerankTopK:           rc.GetEffectiveRerankTopK(),
 			RerankThreshold:      rc.GetEffectiveRerankThreshold(),
+			RegulationFilter:     opts.RegulationFilter,
 		},
 		PipelineState: types.PipelineState{
 			RewriteQuery: query,
@@ -1226,6 +1230,9 @@ func (s *sessionService) buildKBDocumentListing(ctx context.Context, chatManage 
 				break
 			}
 			if k.EnableStatus != "enabled" {
+				continue
+			}
+			if !regulation.KnowledgeMatchesFilter(k, chatManage.RegulationFilter) {
 				continue
 			}
 			title := k.Title

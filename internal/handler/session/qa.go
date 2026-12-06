@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/Tencent/WeKnora/internal/application/access"
+	"github.com/Tencent/WeKnora/internal/application/service/regulation"
 	"github.com/Tencent/WeKnora/internal/errors"
 	"github.com/Tencent/WeKnora/internal/event"
 	"github.com/Tencent/WeKnora/internal/infrastructure/docparser"
@@ -120,7 +121,9 @@ type qaRequestContext struct {
 	turnLeaseHeld bool
 	// resume continues a suspended run on assistantMessage instead of
 	// starting a turn.
-	resume *types.AgentResume
+	resume           *types.AgentResume
+	regulationFilter *types.RegulationFilter
+	reviewMode       bool
 }
 
 // buildQARequest converts the qaRequestContext into a types.QARequest for service invocation.
@@ -165,9 +168,11 @@ func (rc *qaRequestContext) buildQARequest() *types.QARequest {
 		TurnLeaseHeld:       rc.turnLeaseHeld,
 		// Only a caller that can answer the prompt later may leave the run
 		// suspended; an API-key caller would get a turn with no answer.
-		Suspendable: interactive,
-		Mode:        mode,
-		Resume:      rc.resume,
+		Suspendable:      interactive,
+		Mode:             mode,
+		Resume:           rc.resume,
+		RegulationFilter: rc.regulationFilter,
+		ReviewMode:       rc.reviewMode,
 	}
 	if rc.steerSink != nil {
 		req.SteerSink = rc.steerSink
@@ -232,6 +237,9 @@ func (h *Handler) parseQARequest(c *gin.Context, logPrefix string) (*qaRequestCo
 		)
 	}
 	request.ReasoningEffort = string(level)
+	if err := regulation.ValidateFilter(request.RegulationFilter); err != nil {
+		return nil, nil, errors.NewBadRequestError(err.Error())
+	}
 
 	// Validate syntax before session lookup or QA work, preserving the original
 	// query text. KnowledgeQA applies its XSS-pattern check later in the chat
@@ -540,6 +548,8 @@ func (h *Handler) parseQARequest(c *gin.Context, logPrefix string) (*qaRequestCo
 		reqAgentEnabled:       request.AgentEnabled,
 		reqAgentID:            request.AgentID,
 		resourceRewriter:      resourceRewriter,
+		regulationFilter:      request.RegulationFilter,
+		reviewMode:            request.ReviewMode,
 	}
 
 	return reqCtx, &request, nil
@@ -1214,6 +1224,9 @@ func knowledgeSearchOptions(request *SearchKnowledgeRequest) (*types.KnowledgeSe
 	if err := request.Rerank.Validate(); err != nil {
 		return nil, err
 	}
+	if err := regulation.ValidateFilter(request.RegulationFilter); err != nil {
+		return nil, err
+	}
 	return &types.KnowledgeSearchOptions{
 		VectorThreshold:       request.VectorThreshold,
 		KeywordThreshold:      request.KeywordThreshold,
@@ -1222,6 +1235,7 @@ func knowledgeSearchOptions(request *SearchKnowledgeRequest) (*types.KnowledgeSe
 		DisableVectorMatch:    request.DisableVectorMatch,
 		ParentSlotAggregation: request.ParentSlotAggregation,
 		Rerank:                request.Rerank,
+		RegulationFilter:      request.RegulationFilter,
 	}, nil
 }
 

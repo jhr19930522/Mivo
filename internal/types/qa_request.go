@@ -221,6 +221,11 @@ type QARequest struct {
 	// RunNote is appended to the system prompt of this run only: how the
 	// run was started, for runs nobody is watching.
 	RunNote string
+	// RegulationFilter narrows retrieval by regulatory Effectiveness Status and
+	// regulation metadata (doc_numbers, effective_from, effective_to, business_lines).
+	RegulationFilter *RegulationFilter
+	// ReviewMode activates structured Regulatory Review Mode prompt orchestration.
+	ReviewMode bool
 }
 
 // AgentResume is what a resumed run continues from.

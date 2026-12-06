@@ -81,6 +81,7 @@ func (p *PluginSearch) runQueryExpansion(ctx context.Context, chatManage *types.
 					ScopeTagIDs:           t.ScopeTagIDs,
 					DisableVectorMatch:    true,
 					SkipContextEnrichment: true, // Pipeline handles context assembly in merge stage
+					RegulationFilter:      chatManage.RegulationFilter,
 				}
 				// Apply knowledge ID filter if this is a partial KB search
 				if t.Type == types.SearchTargetTypeKnowledge {

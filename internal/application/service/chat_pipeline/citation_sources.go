@@ -5,6 +5,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/Tencent/WeKnora/internal/application/service/regulation"
 	"github.com/Tencent/WeKnora/internal/searchutil"
 	"github.com/Tencent/WeKnora/internal/types"
 )
@@ -165,6 +166,10 @@ func (p *PluginMerge) attachCitationSources(ctx context.Context, results []*type
 			source.ContentRevision = c.ContentRevision
 			source.ContextHeader = c.ContextHeader
 			source.ChunkMetadata = c.Metadata
+			source.ClauseKey = c.ClauseKey
+			if c.ClauseKey != r.ClauseKey {
+				source.ClauseLabel = ""
+			}
 			source.MatchedContent = ""
 			source.ContentRewritten = false
 			source.SubChunkID = nil
@@ -173,6 +178,7 @@ func (p *PluginMerge) attachCitationSources(ctx context.Context, results []*type
 		}
 		recordCitationSourceEvidence(r)
 	}
+	regulation.HydrateSearchResultClauseLabels(ctx, p.regulationRepo, results)
 }
 
 // recordCitationSourceEvidence preserves, on the merged result, the storage
