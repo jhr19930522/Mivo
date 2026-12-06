@@ -57,3 +57,13 @@ type RegulationRepository interface {
 	// Supersede Candidate.
 	ResolveSupersedeCandidate(ctx context.Context, id string, state types.SupersedeState, resolvedBy string) error
 }
+
+// RegulationService exposes authorized regulatory compliance operations for
+// REST handlers: metadata editing, Supersede Candidate listing & resolution,
+// and Clause detail retrieval.
+type RegulationService interface {
+	UpdateKnowledgeRegulationMetadata(ctx context.Context, knowledgeID string, patch *types.RegulationMetadataUpdate) (*types.Knowledge, error)
+	ListSupersedeCandidates(ctx context.Context, kbID string, state types.SupersedeState) ([]*types.SupersedeCandidate, error)
+	ResolveSupersedeCandidate(ctx context.Context, candidateID string, action types.SupersedeAction) (*types.SupersedeCandidate, error)
+	GetRegulationClause(ctx context.Context, knowledgeID, clauseKey string) (*types.RegulationClauseDetail, error)
+}

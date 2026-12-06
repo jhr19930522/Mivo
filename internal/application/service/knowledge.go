@@ -80,6 +80,7 @@ type knowledgeService struct {
 	spaceMemberService interfaces.SpaceMemberService
 	imageResolver      *docparser.ImageResolver
 	taskPendingRepo    interfaces.TaskPendingOpsRepository
+	regulationRepo     interfaces.RegulationRepository
 
 	// In-memory fallbacks for Lite mode (no Redis)
 	memFAQProgress      sync.Map // taskID -> *types.FAQImportProgress
@@ -166,6 +167,15 @@ func NewKnowledgeService(
 		spanTracker:        spanTracker,
 		audit:              audit,
 	}, nil
+}
+
+// SetRegulationRepository wires the optional RegulationRepository used by
+// processChunks to persist structural regulation Clauses on parse and re-parse.
+func (s *knowledgeService) SetRegulationRepository(repo interfaces.RegulationRepository) {
+	if s == nil {
+		return
+	}
+	s.regulationRepo = repo
 }
 
 // tracker returns a usable SpanTracker — falls back to a no-op when the
