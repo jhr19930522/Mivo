@@ -45,6 +45,12 @@
             clearable
             :placeholder="t('regulationTraining.models.sha256Placeholder')"
           />
+          <span
+            v-if="sha256AutoHashSkipped && !uploadForm.sha256.trim()"
+            class="rt-muted"
+          >
+            {{ t('regulationTraining.models.sha256AutoSkippedHint') }}
+          </span>
         </div>
         <div class="rt-field">
           <label>{{ t('regulationTraining.models.exportIdLabel') }}</label>
@@ -309,6 +315,7 @@ import {
   type TrainingExport,
 } from '@/api/training'
 import {
+  MAX_CLIENT_SHA256_BYTES,
   canActivateModel,
   canEvaluateModel,
   canRollbackModel,
@@ -318,6 +325,7 @@ import {
   isTrapZeroRegression,
   modelStateTheme,
   shortenSha256,
+  shouldAutoHashModelArchive,
   validateModelUploadForm,
 } from './trainingConsoleState'
 
@@ -333,6 +341,7 @@ const { t } = useI18n()
 
 const fileInputRef = ref<HTMLInputElement | null>(null)
 const selectedFileName = ref('')
+const sha256AutoHashSkipped = ref(false)
 const uploading = ref(false)
 const loading = ref(false)
 const busyActionId = ref<string | null>(null)
@@ -367,6 +376,7 @@ const recallDelta = computed(() =>
 )
 
 async function computeFileSha256Hex(file: File): Promise<string> {
+  if (file.size > MAX_CLIENT_SHA256_BYTES) return ''
   if (typeof crypto === 'undefined' || !crypto.subtle) return ''
   try {
     const buffer = await file.arrayBuffer()
@@ -384,7 +394,8 @@ async function onFileSelected(event: Event) {
   const file = input?.files?.[0] ?? null
   uploadForm.file = file
   selectedFileName.value = file?.name || ''
-  if (file && !uploadForm.sha256.trim()) {
+  sha256AutoHashSkipped.value = Boolean(file) && !shouldAutoHashModelArchive(file)
+  if (file && !sha256AutoHashSkipped.value && !uploadForm.sha256.trim()) {
     const hex = await computeFileSha256Hex(file)
     if (hex && uploadForm.file === file && !uploadForm.sha256.trim()) {
       uploadForm.sha256 = hex
@@ -423,6 +434,7 @@ async function handleUpload() {
     uploadForm.sha256 = ''
     uploadForm.exportId = ''
     selectedFileName.value = ''
+    sha256AutoHashSkipped.value = false
     if (fileInputRef.value) fileInputRef.value.value = ''
     await loadModels()
     if (res?.data?.id) selectedModelId.value = res.data.id

@@ -803,6 +803,7 @@ export default {
       versionPlaceholder: '예: reranker-v20261206-180000',
       sha256Label: 'SHA-256 체크섬',
       sha256Placeholder: '64자리 16진수 SHA-256 해시',
+      sha256AutoSkippedHint: '파일 크기가 128 MiB를 초과하여 브라우저 SHA-256 자동 계산을 건너뛰었습니다. weights.tar.gz.sha256의 해시 값을 붙여 넣어 주세요.',
       exportIdLabel: '원본 내보내기 ID (선택)',
       exportIdPlaceholder: '연결할 학습 패키지 ID 선택 또는 입력',
       uploadSuccess: '리랭커 모델 버전이 업로드되었습니다.',

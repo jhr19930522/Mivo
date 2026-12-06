@@ -368,6 +368,9 @@ func BuildContainer(container *dig.Container) *dig.Container {
 		regRepo interfaces.RegulationRepository,
 		relRepo interfaces.ClauseRelationRepository,
 		modelService interfaces.ModelService,
+		retrieveEngine interfaces.RetrieveEngineRegistry,
+		ownership retriever.TenantStoreOwnership,
+		tenantRepo interfaces.TenantRepository,
 		taskEnqueuer interfaces.TaskEnqueuer,
 		spanTracker service.SpanTracker,
 	) interfaces.TaskHandler {
@@ -378,6 +381,11 @@ func BuildContainer(container *dig.Container) *dig.Container {
 			SetClauseRelationRepository(interfaces.ClauseRelationRepository)
 		}); ok && relRepo != nil {
 			aware.SetClauseRelationRepository(relRepo)
+		}
+		if aware, ok := h.(interface {
+			SetTableIndexDependencies(interfaces.RetrieveEngineRegistry, retriever.TenantStoreOwnership, interfaces.TenantRepository)
+		}); ok && retrieveEngine != nil {
+			aware.SetTableIndexDependencies(retrieveEngine, ownership, tenantRepo)
 		}
 		return h
 	}, dig.Name("knowledgeRegulation")))
@@ -714,12 +722,18 @@ func BuildContainer(container *dig.Container) *dig.Container {
 		chunkSvc interfaces.ChunkService,
 		regRepo interfaces.RegulationRepository,
 		relRepo interfaces.ClauseRelationRepository,
+		knowledgeRepo interfaces.KnowledgeRepository,
 	) {
 		pm := chatpipeline.NewPluginMerge(em, chunkRepo, chunkSvc, regRepo)
 		if aware, ok := any(pm).(interface {
 			SetClauseRelationRepository(interfaces.ClauseRelationRepository)
 		}); ok && relRepo != nil {
 			aware.SetClauseRelationRepository(relRepo)
+		}
+		if aware, ok := any(pm).(interface {
+			SetKnowledgeRepository(interfaces.KnowledgeRepository)
+		}); ok && knowledgeRepo != nil {
+			aware.SetKnowledgeRepository(knowledgeRepo)
 		}
 	}))
 	must(container.Invoke(chatpipeline.NewPluginDataAnalysis))

@@ -1392,7 +1392,7 @@ func (s *agentService) registerTools(
 	//     tools.EffectiveAllowedTools also rewrites retired names.
 	allowedTools := tools.EffectiveAllowedTools(config.AllowedTools)
 	logger.Infof(ctx, "Using allowed tools: %v (set in config: %v)", allowedTools, config.AllowedTools != nil)
-	if config.ReviewMode && len(allowedTools) > 0 {
+	if config.ReviewMode && len(allowedTools) > 0 && !slices.Contains(allowedTools, tools.ToolRuleCalc) {
 		allowedTools = append(allowedTools, tools.ToolRuleCalc)
 	}
 	if config.SharedAgentReadOnly {

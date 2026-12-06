@@ -803,6 +803,7 @@ export default {
       versionPlaceholder: '例如：reranker-v20261206-180000',
       sha256Label: 'SHA-256 校驗值',
       sha256Placeholder: '64 位十六進位 SHA-256 摘要',
+      sha256AutoSkippedHint: '檔案超過 128 MiB，已略過瀏覽器自動計算 SHA-256，請從 weights.tar.gz.sha256 貼上摘要。',
       exportIdLabel: '關聯訓練包 ID（可選）',
       exportIdPlaceholder: '選擇或輸入來源訓練包匯出 ID',
       uploadSuccess: '精排模型版本已上傳。',

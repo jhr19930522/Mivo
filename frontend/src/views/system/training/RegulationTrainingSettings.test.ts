@@ -350,3 +350,45 @@ test('ModelVersionsTab gates activation strictly on gate_passed and renders Gate
 
   assert.deepEqual(apiCalls, ['activate:mv-pass', 'rollback:mv-old'])
 })
+
+test('ModelVersionsTab skips browser arrayBuffer SHA-256 hashing above 128 MiB and renders inline hint', async (t) => {
+  const component = loadSfcView(new URL('./ModelVersionsTab.vue', import.meta.url), {
+    cache: false,
+    dependencies: {
+      'tdesign-vue-next': { MessagePlugin: { error() {}, success() {}, warning() {} } },
+      '@/api/training': {
+        listModelVersions: async () => ({ success: true, data: [] }),
+        uploadModelVersion: async () => ({ success: true, data: {} }),
+        evaluateModelVersion: async () => ({ success: true, data: {} }),
+        activateModelVersion: async () => ({ success: true, data: {} }),
+        rollbackModelVersion: async () => ({ success: true, data: {} }),
+      },
+    },
+  })
+
+  const renderer = createHostRenderer()
+  const app = renderer.createApp(component, { exportsList: [] })
+  registerCommonStubs(app)
+  const root = createHostElement('root')
+  app.mount(root)
+  t.after(() => app.unmount())
+  await flush()
+
+  const fileInput = allHostElements(root).find((el) => el.tag === 'input' && el.props.type === 'file')
+  assert.ok(fileInput, 'expected file input element')
+
+  let arrayBufferCalls = 0
+  const hugeFile = {
+    name: 'weights.tar.gz',
+    size: 128 * 1024 * 1024 + 1,
+    arrayBuffer: async () => {
+      arrayBufferCalls++
+      throw new Error('should not read large file into RAM')
+    },
+  }
+  await fileInput.props.onChange({ target: { files: [hugeFile] } })
+  await flush()
+
+  assert.equal(arrayBufferCalls, 0)
+  assert.ok(hostTextOf(root).includes('weights.tar.gz.sha256'))
+})
