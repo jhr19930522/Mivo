@@ -198,6 +198,9 @@ type Chunk struct {
 	// slide, sheet rows, ...) so citations can open the file at this chunk.
 	// Empty when the parser reported no positions.
 	SourceLocators SourceLocators `json:"source_locators,omitempty" gorm:"type:json"`
+	// ClauseKey links this Chunk to its structural RegulationClause key
+	// (e.g. "a20", "a20.k2", "G4F.i1.1.1") when parsed under Regulation Mode.
+	ClauseKey string `json:"clause_key,omitempty" gorm:"column:clause_key;type:varchar(128)"`
 }
 
 // ChunkRevision is an immutable snapshot of a superseded chunk revision.

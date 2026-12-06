@@ -19,7 +19,7 @@ import (
 )
 
 // KnowledgeBasesDDL creates the SQLite `knowledge_bases` table aligned with
-// types.KnowledgeBase and migrations 000138 / 000140 / 000143.
+// types.KnowledgeBase and migrations 000138 / 000140 / 000143 / 000144.
 const KnowledgeBasesDDL = `
 CREATE TABLE IF NOT EXISTS knowledge_bases (
 	id VARCHAR(36) PRIMARY KEY,
@@ -47,6 +47,7 @@ CREATE TABLE IF NOT EXISTS knowledge_bases (
 	faq_config TEXT,
 	question_generation_config TEXT NULL,
 	auto_tag_config TEXT NULL,
+	regulation_config TEXT NULL,
 	profile_config TEXT,
 	generated_profile TEXT,
 	wiki_config TEXT,
@@ -60,7 +61,7 @@ CREATE TABLE IF NOT EXISTS knowledge_bases (
 `
 
 // KnowledgesDDL creates the SQLite `knowledges` table aligned with
-// types.Knowledge and migrations 000138 / 000139 / 000141.
+// types.Knowledge and migrations 000138 / 000139 / 000141 / 000144.
 const KnowledgesDDL = `
 CREATE TABLE IF NOT EXISTS knowledges (
 	id VARCHAR(36) PRIMARY KEY,
@@ -92,6 +93,13 @@ CREATE TABLE IF NOT EXISTS knowledges (
 	metadata TEXT,
 	custom_metadata TEXT NOT NULL DEFAULT '{}',
 	last_faq_import_result TEXT DEFAULT NULL,
+	doc_number VARCHAR(128),
+	issuing_authority VARCHAR(255),
+	effective_date DATE,
+	effectiveness_status VARCHAR(32) CHECK (effectiveness_status IN ('effective', 'partially_amended', 'repealed', 'not_yet_effective')),
+	effectiveness_source VARCHAR(16) CHECK (effectiveness_source IN ('default', 'date_rule', 'manual')),
+	business_lines TEXT NOT NULL DEFAULT '[]',
+	regulation_meta_source TEXT NOT NULL DEFAULT '{}',
 	tag_id VARCHAR(36),
 	created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
 	updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
@@ -99,6 +107,9 @@ CREATE TABLE IF NOT EXISTS knowledges (
 	error_message TEXT,
 	deleted_at DATETIME
 );
+CREATE INDEX IF NOT EXISTS idx_knowledges_kb_effectiveness
+	ON knowledges(knowledge_base_id, effectiveness_status)
+	WHERE deleted_at IS NULL;
 `
 
 // SpaceMembersDDL creates the SQLite `space_members` table aligned with
@@ -187,6 +198,99 @@ CREATE TABLE IF NOT EXISTS knowledge_tag_relations (
 );
 `
 
+// ChunksDDL creates the SQLite `chunks` table aligned with types.Chunk and
+// migration 000144.
+const ChunksDDL = `
+CREATE TABLE IF NOT EXISTS chunks (
+	id VARCHAR(36) PRIMARY KEY,
+	seq_id INTEGER,
+	tenant_id INTEGER NOT NULL,
+	knowledge_id VARCHAR(36) NOT NULL,
+	knowledge_base_id VARCHAR(36) NOT NULL,
+	tag_id VARCHAR(36),
+	content TEXT NOT NULL DEFAULT '',
+	source_content TEXT NOT NULL DEFAULT '',
+	content_revision INTEGER NOT NULL DEFAULT 0,
+	index_status VARCHAR(16) NOT NULL DEFAULT 'ready',
+	last_editor_id VARCHAR(64) NOT NULL DEFAULT '',
+	chunk_index INTEGER NOT NULL DEFAULT 0,
+	is_enabled BOOLEAN NOT NULL DEFAULT 1,
+	flags INTEGER NOT NULL DEFAULT 1,
+	status INTEGER NOT NULL DEFAULT 0,
+	start_at INTEGER NOT NULL DEFAULT 0,
+	end_at INTEGER NOT NULL DEFAULT 0,
+	pre_chunk_id VARCHAR(36),
+	next_chunk_id VARCHAR(36),
+	chunk_type VARCHAR(20) NOT NULL DEFAULT 'text',
+	parent_chunk_id VARCHAR(36),
+	relation_chunks TEXT,
+	indirect_relation_chunks TEXT,
+	metadata TEXT,
+	content_hash VARCHAR(64),
+	image_info TEXT,
+	created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+	updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+	deleted_at DATETIME,
+	context_header TEXT NOT NULL DEFAULT '',
+	source_locators TEXT,
+	clause_key VARCHAR(128)
+);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_chunks_seq_id
+	ON chunks(seq_id);
+CREATE INDEX IF NOT EXISTS idx_chunks_knowledge_clause_key
+	ON chunks(knowledge_id, clause_key)
+	WHERE clause_key IS NOT NULL;
+`
+
+// RegulationClausesDDL creates the SQLite `regulation_clauses` table aligned
+// with types.RegulationClause and migration 000144.
+const RegulationClausesDDL = `
+CREATE TABLE IF NOT EXISTS regulation_clauses (
+	id VARCHAR(36) PRIMARY KEY,
+	tenant_id INTEGER NOT NULL,
+	knowledge_base_id VARCHAR(36) NOT NULL,
+	knowledge_id VARCHAR(36) NOT NULL,
+	clause_key VARCHAR(128) NOT NULL,
+	label VARCHAR(64) NOT NULL,
+	breadcrumb TEXT NOT NULL,
+	ordinal INTEGER NOT NULL,
+	content_hash VARCHAR(64) NOT NULL,
+	scenario_tags TEXT NOT NULL DEFAULT '[]',
+	plain_interpretation TEXT,
+	enrich_status VARCHAR(16) NOT NULL DEFAULT 'none',
+	created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+	updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+	deleted_at DATETIME,
+	UNIQUE (knowledge_id, clause_key)
+);
+CREATE INDEX IF NOT EXISTS idx_regulation_clauses_kb_knowledge
+	ON regulation_clauses(knowledge_base_id, knowledge_id);
+CREATE INDEX IF NOT EXISTS idx_regulation_clauses_tenant_knowledge
+	ON regulation_clauses(tenant_id, knowledge_id);
+`
+
+// SupersedeCandidatesDDL creates the SQLite `supersede_candidates` table
+// aligned with types.SupersedeCandidate and migration 000144.
+const SupersedeCandidatesDDL = `
+CREATE TABLE IF NOT EXISTS supersede_candidates (
+	id VARCHAR(36) PRIMARY KEY,
+	tenant_id INTEGER NOT NULL,
+	knowledge_base_id VARCHAR(36) NOT NULL,
+	new_knowledge_id VARCHAR(36) NOT NULL,
+	old_knowledge_id VARCHAR(36) NOT NULL,
+	kind VARCHAR(16) NOT NULL CHECK (kind IN ('duplicate', 'new_version')),
+	title_similarity REAL,
+	clause_overlap REAL,
+	state VARCHAR(24) NOT NULL DEFAULT 'pending' CHECK (state IN ('pending', 'marked_repealed', 'marked_partial', 'dismissed')),
+	resolved_by VARCHAR(36),
+	resolved_at DATETIME,
+	created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+	UNIQUE (new_knowledge_id, old_knowledge_id)
+);
+CREATE INDEX IF NOT EXISTS idx_supersede_candidates_kb_state
+	ON supersede_candidates(knowledge_base_id, state);
+`
+
 // CoreDDLs is the ordered list of all Mivo core table DDLs.
 var CoreDDLs = []string{
 	KnowledgeBasesDDL,
@@ -196,6 +300,9 @@ var CoreDDLs = []string{
 	GlobalTagDictionaryDDL,
 	KnowledgeTagsDDL,
 	KnowledgeTagRelationsDDL,
+	ChunksDDL,
+	RegulationClausesDDL,
+	SupersedeCandidatesDDL,
 }
 
 // OpenInMemoryDB opens an isolated single-connection in-memory SQLite database

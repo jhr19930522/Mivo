@@ -298,6 +298,12 @@ type SearchParams struct {
 	// truncating to MatchCount. Only the hybrid-search API reads it; internal
 	// callers rerank on their own.
 	Rerank *RerankOptions `json:"rerank,omitempty"`
+	// RegulationFilter narrows retrieval by regulatory Effectiveness Status and
+	// regulation metadata (doc_number, effective_date range, business_lines).
+	RegulationFilter *RegulationFilter `json:"regulation_filter,omitempty"`
+	// ExcludeKnowledgeIDs omits chunks belonging to these Document IDs during
+	// retrieval (e.g. Repealed and Not Yet Effective regulations excluded by default).
+	ExcludeKnowledgeIDs []string `json:"exclude_knowledge_ids,omitempty"`
 }
 
 // Value implements the driver.Valuer interface, used to convert SearchResult to database value
