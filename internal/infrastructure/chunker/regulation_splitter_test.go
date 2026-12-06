@@ -967,6 +967,61 @@ func TestRegulationSplitter_SplitParentChildLargeParentPreservesAllClauseKeys(t 
 	}
 }
 
+func TestRegulationSplitter_StrikethroughRepealedWordDoc(t *testing.T) {
+	// Mirrors Docx2Parser output for struck-through archived Word statutes
+	// (e.g. 2015 外资银行管理条例实施细则).
+	doc := strings.Join([]string{
+		"# 中华人民共和国外资银行管理条例实施细则（2015修订）",
+		"~~第一章　总则~~",
+		"**~~第一条~~**~~根据《中华人民共和国商业银行法》和《中华人民共和国外资银行管理条例》，制定本细则。~~javascript:void(0);",
+		"**~~第二条~~**~~《条例》所称银行业监督管理机构是指中国银监会及其派出机构。~~javascript:void(0);",
+		"**~~第三条~~**~~审慎性条件至少包括下列内容：~~javascript:void(0);",
+		"~~（一）具有良好的行业声誉和社会形象；~~javascript:void(0);",
+		"~~（二）具有良好的持续经营业绩，资产质量良好；~~javascript:void(0);",
+		"~~本条第（二）项仅适用于外商独资银行。~~javascript:void(0);",
+		"**~~第四条~~**~~拟设中外合资银行的主要股东应当将拟设中外合资银行纳入其并表范围。~~javascript:void(0);",
+	}, "\n\n")
+
+	cfg := SplitterConfig{
+		ChunkSize:     300,
+		ChunkOverlap:  40,
+		Strategy:      StrategyRegulation,
+		DocumentTitle: "中华人民共和国外资银行管理条例实施细则（2015修订）",
+	}
+
+	chunks, diag := SplitWithDiagnostics(doc, cfg)
+	if diag == nil || diag.SelectedTier != TierRegulation {
+		t.Fatalf("SelectedTier = %+v, want TierRegulation", diag)
+	}
+	if len(chunks) == 0 {
+		t.Fatal("expected non-empty chunks for strikethrough statute")
+	}
+	assertRegulationOffsets(t, chunks, doc, true)
+
+	specs := ExtractRegulationClauses(chunks)
+	keys := make(map[string]bool, len(specs))
+	for _, sp := range specs {
+		keys[sp.ClauseKey] = true
+	}
+	for _, want := range []string{"a1", "a2", "a3", "a4"} {
+		found := false
+		for k := range keys {
+			if k == want || strings.HasPrefix(k, want+".") || strings.Contains(k, want) {
+				found = true
+				break
+			}
+		}
+		if !found {
+			t.Errorf("expected clause %q in extracted keys %v (chunks: %s)", want, keys, chunkSummary(chunks))
+		}
+	}
+	for i, c := range chunks {
+		if strings.Contains(strings.ToLower(c.Content), "javascript:void(0)") {
+			t.Errorf("chunk[%d] still contains javascript:void(0) artifact", i)
+		}
+	}
+}
+
 func chunkSummary(chunks []Chunk) string {
 	var sb strings.Builder
 	for i, c := range chunks {

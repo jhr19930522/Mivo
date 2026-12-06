@@ -159,6 +159,12 @@ func normalizeLineForMatch(raw string) string {
 	}
 	s = reMDHeadingLead.ReplaceAllString(s, "")
 	s = trimAllSpace(s)
+	// Strip Markdown strikethrough ("~~...~~") emitted when archived/repealed
+	// Word regulations have strikethrough formatting, e.g. "**~~第五条~~**~~...~~".
+	if strings.Contains(s, "~~") {
+		s = strings.ReplaceAll(s, "~~", "")
+		s = trimAllSpace(s)
+	}
 	// Strip leading bold wrapper such as "**第一条** 内容" or "**第一章 总则**".
 	if loc := reMDBoldPrefix.FindStringSubmatchIndex(s); loc != nil {
 		s = s[loc[2]:loc[3]] + s[loc[1]:]
