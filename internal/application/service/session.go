@@ -157,6 +157,7 @@ type sessionService struct {
 	webSearchProviderRepo interfaces.WebSearchProviderRepository // Repository for web search provider entities
 	kbShareService        interfaces.KBShareService              // Service for KB sharing operations
 	spaceMemberService    interfaces.SpaceMemberService          // Mivo three-tier Space RBAC service
+	regulationRepo        interfaces.RegulationRepository        // Regulatory Clauses and Effectiveness Status repository
 	suggestionRepo        interfaces.MessageSuggestionRepository
 	sandboxMgr            sandbox.Manager // Default sandbox backend; used to reclaim per-session MicroVMs on delete
 	sandboxResolver       sandbox.TenantSandboxResolver
@@ -242,6 +243,12 @@ func NewSessionService(cfg *config.Config,
 		busyGate:              busyGate,
 		background:            backgroundWork,
 	}
+}
+
+// SetRegulationRepository wires the optional RegulationRepository for regulatory
+// QA and retrieval flows. Nil is tolerated safely in unit tests.
+func (s *sessionService) SetRegulationRepository(repo interfaces.RegulationRepository) {
+	s.regulationRepo = repo
 }
 
 // CreateSession creates a new conversation session

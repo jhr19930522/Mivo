@@ -95,6 +95,10 @@ type CreateKnowledgeQARequest struct {
 
 	// ReasoningEffort overrides thinking for this request; empty inherits the agent configuration.
 	ReasoningEffort string `json:"reasoning_effort,omitempty"`
+	// RegulationFilter narrows regulatory retrieval by Effectiveness Status and metadata.
+	RegulationFilter *types.RegulationFilter `json:"regulation_filter,omitempty"`
+	// ReviewMode activates structured Regulatory Review Mode output orchestration.
+	ReviewMode bool `json:"review_mode,omitempty"`
 }
 
 // AttachmentUpload represents a file attachment upload from the client
@@ -132,8 +136,9 @@ type SearchKnowledgeRequest struct {
 	DisableVectorMatch   bool     `json:"disable_vector_match,omitempty"`   // Keyword recall only
 	// ParentSlotAggregation gives one top-k slot to all hits sharing a parent
 	// chunk, returning the parent body with the matched child ids.
-	ParentSlotAggregation bool                 `json:"parent_slot_aggregation,omitempty"`
-	Rerank                *types.RerankOptions `json:"rerank,omitempty"` // Rerank override
+	ParentSlotAggregation bool                    `json:"parent_slot_aggregation,omitempty"`
+	Rerank                *types.RerankOptions    `json:"rerank,omitempty"` // Rerank override
+	RegulationFilter      *types.RegulationFilter `json:"regulation_filter,omitempty"`
 }
 
 // StopSessionRequest represents the stop session request

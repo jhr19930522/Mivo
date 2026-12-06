@@ -176,6 +176,7 @@ func BuildContainer(container *dig.Container) *dig.Container {
 	must(container.Provide(repository.NewKnowledgeRepository))
 	must(container.Provide(repository.NewKnowledgeSpanRepository))
 	must(container.Provide(repository.NewChunkRepository))
+	must(container.Provide(repository.NewRegulationRepository))
 	must(container.Provide(repository.NewKnowledgeTagRepository))
 	must(container.Provide(repository.NewGlobalTagDictionaryRepository))
 	must(container.Provide(repository.NewSessionRepository))
@@ -295,6 +296,7 @@ func BuildContainer(container *dig.Container) *dig.Container {
 		wikiRepo interfaces.WikiPageRepository,
 		spaceMemberService interfaces.SpaceMemberService,
 		memberAPIKeyService interfaces.MemberAPIKeyService,
+		regulationRepo interfaces.RegulationRepository,
 	) interfaces.KnowledgeBaseService {
 		svc := service.NewKnowledgeBaseService(
 			repo, kgRepo, chunkRepo, shareRepo, kbShareService,
@@ -307,6 +309,11 @@ func BuildContainer(container *dig.Container) *dig.Container {
 			SetMemberAPIKeyService(interfaces.MemberAPIKeyService)
 		}); ok {
 			aware.SetMemberAPIKeyService(memberAPIKeyService)
+		}
+		if aware, ok := svc.(interface {
+			SetRegulationRepository(interfaces.RegulationRepository)
+		}); ok {
+			aware.SetRegulationRepository(regulationRepo)
 		}
 		return svc
 	}))
@@ -713,6 +720,16 @@ func BuildContainer(container *dig.Container) *dig.Container {
 			WithWorkspaceCleaner(*sandboxalloc.WorkspaceCleaner)
 		}); ok {
 			svc.WithWorkspaceCleaner(c)
+		}
+	}))
+	must(container.Invoke(func(
+		s interfaces.SessionService,
+		regulationRepo interfaces.RegulationRepository,
+	) {
+		if aware, ok := s.(interface {
+			SetRegulationRepository(interfaces.RegulationRepository)
+		}); ok {
+			aware.SetRegulationRepository(regulationRepo)
 		}
 	}))
 	// Deleting a Web account retires that account's sessions before the user

@@ -77,6 +77,8 @@ var (
 	docAttrRE            = regexp.MustCompile(`(?i)\bdoc\s*=\s*"([^"]*)"`)
 	chunkAttrRE          = regexp.MustCompile(`(?i)\bchunk_id\s*=\s*"([^"]+)"`)
 	publicKBAttrRE       = regexp.MustCompile(`(?i)\bkb_id\s*=\s*"([^"]*)"`)
+	clauseKeyAttrRE      = regexp.MustCompile(`(?i)\bclause_key\s*=\s*"([^"]*)"`)
+	clauseLabelAttrRE    = regexp.MustCompile(`(?i)\bclause_label\s*=\s*"([^"]*)"`)
 	urlAttrRE            = regexp.MustCompile(`(?i)\burl\s*=\s*"([^"]+)"`)
 	titleAttrRE          = regexp.MustCompile(`(?i)\btitle\s*=\s*"([^"]*)"`)
 	legacyChunkRE        = regexp.MustCompile(`(?is)<(?:chunk|faq)\b[^>]*>`)
@@ -99,6 +101,8 @@ func (r *sourceRegistry) registerLegacyToolReferences(text string, evidence bool
 			KnowledgeID:     publicAttr(documentAttrRE, tag),
 			KnowledgeBaseID: firstNonEmpty(publicAttr(kbAttrRE, tag), publicAttr(publicKBAttrRE, tag)),
 			DocumentTitle:   firstNonEmpty(publicAttr(knowledgeTitleAttrRE, tag), publicAttr(docAttrRE, tag)),
+			ClauseKey:       publicAttr(clauseKeyAttrRE, tag),
+			ClauseLabel:     publicAttr(clauseLabelAttrRE, tag),
 		}, evidence)
 	}
 }
@@ -119,6 +123,8 @@ func (r *sourceRegistry) CompactPublicCitations(text string, evidence bool) stri
 			ChunkID:         chunkID,
 			KnowledgeBaseID: publicAttr(publicKBAttrRE, tag),
 			DocumentTitle:   publicAttr(docAttrRE, tag),
+			ClauseKey:       publicAttr(clauseKeyAttrRE, tag),
+			ClauseLabel:     publicAttr(clauseLabelAttrRE, tag),
 		}, evidence)
 		return `<ref id="` + handle + `"/>`
 	}))
@@ -228,6 +234,12 @@ func (r *sourceRegistry) citationTag(handle string) string {
 		attrs := fmt.Sprintf(`doc="%s" chunk_id="%s"`, escapeAttr(chunkRef.DocumentTitle), escapeAttr(chunkID))
 		if chunkRef.KnowledgeBaseID != "" {
 			attrs += fmt.Sprintf(` kb_id="%s"`, escapeAttr(chunkRef.KnowledgeBaseID))
+		}
+		if chunkRef.ClauseKey != "" {
+			attrs += fmt.Sprintf(` clause_key="%s"`, escapeAttr(chunkRef.ClauseKey))
+		}
+		if chunkRef.ClauseLabel != "" {
+			attrs += fmt.Sprintf(` clause_label="%s"`, escapeAttr(chunkRef.ClauseLabel))
 		}
 		return "<kb " + attrs + " />"
 	}

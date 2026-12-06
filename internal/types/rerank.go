@@ -144,4 +144,7 @@ type KnowledgeSearchOptions struct {
 	// QueryImageMediaType is the image's MIME type (e.g. "image/png"),
 	// resolved from the request when QueryImage is set.
 	QueryImageMediaType string
+	// RegulationFilter narrows regulatory retrieval by Effectiveness Status and
+	// regulation metadata.
+	RegulationFilter *RegulationFilter
 }

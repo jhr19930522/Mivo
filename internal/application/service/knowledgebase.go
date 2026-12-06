@@ -70,6 +70,7 @@ type knowledgeBaseService struct {
 	wikiRepo            interfaces.WikiPageRepository
 	spaceMemberService  interfaces.SpaceMemberService
 	memberAPIKeyService interfaces.MemberAPIKeyService
+	regulationRepo      interfaces.RegulationRepository
 	indexScheduler      *indexscheduler.Scheduler
 }
 
@@ -84,6 +85,13 @@ func (s *knowledgeBaseService) SetIndexScheduler(sched *indexscheduler.Scheduler
 // all active workspaces identically to the MCP server (ADR-0005).
 func (s *knowledgeBaseService) SetMemberAPIKeyService(svc interfaces.MemberAPIKeyService) {
 	s.memberAPIKeyService = svc
+}
+
+// SetRegulationRepository wires the optional RegulationRepository used for
+// Effectiveness Status filtering, regulation metadata narrowing, and Clause
+// label hydration during search. Nil is handled safely in unit tests.
+func (s *knowledgeBaseService) SetRegulationRepository(repo interfaces.RegulationRepository) {
+	s.regulationRepo = repo
 }
 
 // NewKnowledgeBaseService creates a new knowledge base service

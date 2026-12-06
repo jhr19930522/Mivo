@@ -52,7 +52,7 @@ func prepareMessagesWithModelContext(
 			continue
 		}
 		knowledgeResults = append(knowledgeResults, result)
-		knowledgeRows = append(knowledgeRows, map[string]interface{}{
+		row := map[string]interface{}{
 			"chunk_id":          result.ID,
 			"knowledge_id":      result.KnowledgeID,
 			"knowledge_base_id": result.KnowledgeBaseID,
@@ -60,7 +60,14 @@ func prepareMessagesWithModelContext(
 			"chunk_index":       result.ChunkIndex,
 			"chunk_type":        result.ChunkType,
 			"content":           getEnrichedPassageForChat(ctx, result),
-		})
+		}
+		if result.ClauseKey != "" {
+			row["clause_key"] = result.ClauseKey
+		}
+		if result.ClauseLabel != "" {
+			row["clause_label"] = result.ClauseLabel
+		}
+		knowledgeRows = append(knowledgeRows, row)
 	}
 	registry.RegisterSearchResults(knowledgeResults)
 	var contextParts []string
