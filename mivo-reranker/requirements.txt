@@ -1,0 +1,14 @@
+# Mivo Hot-Reloadable TEI-Compatible Reranker Service Dependencies (ADR-0008)
+# PyTorch cu128 (Blackwell sm_120 support) is installed in Dockerfile via:
+#   pip install --index-url https://download.pytorch.org/whl/cu128 "torch>=2.7.0,<2.9.0"
+
+fastapi>=0.115.0,<0.120.0
+uvicorn[standard]>=0.32.0,<0.36.0
+pydantic>=2.9.0,<3.0.0
+transformers>=4.46.0,<4.52.0
+FlagEmbedding==1.3.4
+safetensors>=0.4.5,<0.6.0
+sentencepiece>=0.2.0,<0.3.0
+protobuf>=4.25.0,<6.0.0
+huggingface-hub>=0.26.0,<0.32.0
+accelerate>=0.34.2,<1.7.0
