@@ -178,7 +178,6 @@ func BuildContainer(container *dig.Container) *dig.Container {
 	must(container.Provide(repository.NewRegulationRepository))
 	must(container.Provide(repository.NewKnowledgeSpanRepository))
 	must(container.Provide(repository.NewChunkRepository))
-	must(container.Provide(repository.NewRegulationRepository))
 	must(container.Provide(repository.NewKnowledgeTagRepository))
 	must(container.Provide(repository.NewGlobalTagDictionaryRepository))
 	must(container.Provide(repository.NewSessionRepository))
