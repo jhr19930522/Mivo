@@ -326,6 +326,9 @@ func chunkDataMap(seq int, c *types.Chunk) map[string]interface{} {
 		"end_at":          c.EndAt,
 		"parent_chunk_id": c.ParentChunkID,
 	}
+	if c.ClauseKey != "" {
+		chunkData["clause_key"] = c.ClauseKey
+	}
 	appendFAQChunkData(chunkData, c)
 	normalizeFAQChunkDataMap(chunkData, c)
 	if images := chunkImageList(c.ImageInfo); len(images) > 0 {
@@ -344,6 +347,9 @@ func writeChunkXML(b *strings.Builder, c *types.Chunk, extraAttrs string) {
 		writeFAQEntryXML(b, c)
 		writeChunkImagesMarkdown(b, c)
 		return
+	}
+	if c.ClauseKey != "" {
+		extraAttrs += fmt.Sprintf(" clause_key=\"%s\"", xmlEscape(c.ClauseKey))
 	}
 	fmt.Fprintf(b, "<chunk chunk_id=\"%s\" chunk_index=\"%d\" type=\"%s\"%s>\n",
 		xmlEscape(c.ID), c.ChunkIndex, c.ChunkType, extraAttrs)

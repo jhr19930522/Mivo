@@ -484,15 +484,5 @@ var Pipeline = map[string][]EventType{
 var Pipline = Pipeline
 
 func cloneRegulationFilter(f *RegulationFilter) *RegulationFilter {
-	if f == nil {
-		return nil
-	}
-	return &RegulationFilter{
-		IncludeRepealed:        f.IncludeRepealed,
-		IncludeNotYetEffective: f.IncludeNotYetEffective,
-		DocNumbers:             slices.Clone(f.DocNumbers),
-		EffectiveFrom:          f.EffectiveFrom,
-		EffectiveTo:            f.EffectiveTo,
-		BusinessLines:          slices.Clone(f.BusinessLines),
-	}
+	return f.Clone()
 }

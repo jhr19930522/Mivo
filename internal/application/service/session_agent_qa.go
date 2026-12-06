@@ -503,6 +503,8 @@ func resumableAgentRequest(ctx context.Context, req *types.QARequest) types.Resu
 		AssistantAccess:     req.AssistantAccess,
 		UserMessageID:       req.UserMessageID,
 		Language:            types.LanguageFromContextOrDefault(ctx),
+		RegulationFilter:    req.RegulationFilter.Clone(),
+		ReviewMode:          req.ReviewMode,
 	}
 	if req.CustomAgent != nil {
 		r.AgentID, r.AgentTenantID = req.CustomAgent.ID, req.CustomAgent.TenantID
@@ -546,6 +548,8 @@ func (s *sessionService) buildAgentConfig(
 		RetainRetrievalHistory:        customAgent.Config.RetainRetrievalHistory,
 		SharedAgentReadOnly:           req.SharedAgentReadOnly,
 		AssistantAccess:               types.CapAccessLevel(req.AssistantAccess, customAgent.Config.AccessLevel),
+		RegulationFilter:              req.RegulationFilter.Clone(),
+		ReviewMode:                    req.ReviewMode,
 		// The model is always told it may call tools in parallel; without
 		// this the engine still ran them one by one, so three searches in
 		// one reply cost three sequential embed/retrieve/rerank rounds.

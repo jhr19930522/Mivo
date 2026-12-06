@@ -203,6 +203,10 @@ type KnowledgeListFilter struct {
 	SortBy KnowledgeListSortField
 	// SortOrder 指定升序或降序；零值与 desc 等价。
 	SortOrder KnowledgeListSortOrder
+	// EffectivenessStatus filters regulation Documents by Effectiveness Status when non-empty.
+	EffectivenessStatus EffectivenessStatus
+	// BusinessLines filters regulation Documents matching any of the requested business lines (OR semantics).
+	BusinessLines []string
 }
 
 // KnowledgeListSortField 是知识文件列表允许使用的排序字段。

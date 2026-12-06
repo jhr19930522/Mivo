@@ -44,6 +44,12 @@ func (r *embedFailureKnowledgeRepo) UpdateKnowledge(_ context.Context, k *types.
 	return nil
 }
 
+func (r *embedFailureKnowledgeRepo) UpdateKnowledgeColumns(
+	context.Context, string, map[string]interface{},
+) error {
+	return nil
+}
+
 type embedFailureModelService struct {
 	interfaces.ModelService
 	err error

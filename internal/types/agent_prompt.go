@@ -188,9 +188,11 @@ type ResumableAgentRequest struct {
 	PageContext         *PageContext    `json:"page_context,omitempty"`
 	// AssistantAccess is the level the user asked for; the ceiling is
 	// applied again on resume, so lowering it in between takes effect.
-	AssistantAccess AssistantAccessLevel `json:"assistant_access,omitempty"`
-	UserMessageID   string               `json:"user_message_id,omitempty"`
-	Language        string               `json:"language,omitempty"`
+	AssistantAccess  AssistantAccessLevel `json:"assistant_access,omitempty"`
+	UserMessageID    string               `json:"user_message_id,omitempty"`
+	Language         string               `json:"language,omitempty"`
+	RegulationFilter *RegulationFilter    `json:"regulation_filter,omitempty"`
+	ReviewMode       bool                 `json:"review_mode,omitempty"`
 }
 
 // ToolApprovalPromptRequest is the Request of an AgentPromptKindToolApproval.

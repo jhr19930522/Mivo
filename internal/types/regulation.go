@@ -4,6 +4,7 @@ import (
 	"database/sql/driver"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -235,6 +236,21 @@ func (f *RegulationFilter) HasExplicitFilters() bool {
 		}
 	}
 	return false
+}
+
+// Clone returns a deep copy of f, or nil when f is nil.
+func (f *RegulationFilter) Clone() *RegulationFilter {
+	if f == nil {
+		return nil
+	}
+	return &RegulationFilter{
+		IncludeRepealed:        f.IncludeRepealed,
+		IncludeNotYetEffective: f.IncludeNotYetEffective,
+		DocNumbers:             slices.Clone(f.DocNumbers),
+		EffectiveFrom:          f.EffectiveFrom,
+		EffectiveTo:            f.EffectiveTo,
+		BusinessLines:          slices.Clone(f.BusinessLines),
+	}
 }
 
 // RegulationMetadataUpdate is the PATCH payload for updating a Document's

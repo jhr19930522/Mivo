@@ -8396,6 +8396,24 @@
                         "description": "排序方向",
                         "name": "sort_order",
                         "in": "query"
+                    },
+                    {
+                        "enum": [
+                            "effective",
+                            "partially_amended",
+                            "repealed",
+                            "not_yet_effective"
+                        ],
+                        "type": "string",
+                        "description": "法规效力状态筛选",
+                        "name": "effectiveness_status",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "适用业务条线筛选，多个值用逗号分隔",
+                        "name": "business_lines",
+                        "in": "query"
                     }
                 ],
                 "responses": {
@@ -27169,11 +27187,13 @@
         "github_com_Tencent_WeKnora_internal_infrastructure_chunker.StrategyTier": {
             "type": "string",
             "enum": [
+                "regulation",
                 "heading",
                 "heuristic",
                 "legacy"
             ],
             "x-enum-varnames": [
+                "TierRegulation",
                 "TierHeading",
                 "TierHeuristic",
                 "TierLegacy"
@@ -28751,6 +28771,14 @@
                     "description": "QueryUnderstandModelID, when set, overrides the chat model used for\nthe query-understanding (rewrite + intent classification) stage only.\nEmpty means fall back to ChatModelID.",
                     "type": "string"
                 },
+                "regulation_filter": {
+                    "description": "Regulatory Compliance Mode retrieval filter and Review Mode prompt toggle",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/github_com_Tencent_WeKnora_internal_types.RegulationFilter"
+                        }
+                    ]
+                },
                 "rerank_model_id": {
                     "description": "Rerank parameters",
                     "type": "string"
@@ -28760,6 +28788,9 @@
                 },
                 "rerank_top_k": {
                     "type": "integer"
+                },
+                "review_mode": {
+                    "type": "boolean"
                 },
                 "rewrite_prompt_system": {
                     "type": "string"
@@ -28803,6 +28834,10 @@
                         }
                     ],
                     "x-agent": true
+                },
+                "clause_key": {
+                    "description": "ClauseKey links this Chunk to its structural RegulationClause key\n(e.g. \"a20\", \"a20.k2\", \"G4F.i1.1.1\") when parsed under Regulation Mode.",
+                    "type": "string"
                 },
                 "content": {
                     "description": "Actual text content of the chunk",
@@ -30023,6 +30058,34 @@
                     "type": "string"
                 }
             }
+        },
+        "github_com_Tencent_WeKnora_internal_types.EffectivenessSource": {
+            "type": "string",
+            "enum": [
+                "default",
+                "date_rule",
+                "manual"
+            ],
+            "x-enum-varnames": [
+                "EffectivenessSourceDefault",
+                "EffectivenessSourceDateRule",
+                "EffectivenessSourceManual"
+            ]
+        },
+        "github_com_Tencent_WeKnora_internal_types.EffectivenessStatus": {
+            "type": "string",
+            "enum": [
+                "effective",
+                "partially_amended",
+                "repealed",
+                "not_yet_effective"
+            ],
+            "x-enum-varnames": [
+                "EffectivenessEffective",
+                "EffectivenessPartiallyAmended",
+                "EffectivenessRepealed",
+                "EffectivenessNotYetEffective"
+            ]
         },
         "github_com_Tencent_WeKnora_internal_types.EmbeddingParameters": {
             "type": "object",
@@ -31689,6 +31752,14 @@
         "github_com_Tencent_WeKnora_internal_types.Knowledge": {
             "type": "object",
             "properties": {
+                "business_lines": {
+                    "description": "BusinessLines lists the applicable banking business lines for regulatory filtering.",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    },
+                    "x-agent": true
+                },
                 "channel": {
                     "description": "Channel indicates through which channel the knowledge was ingested (web, api, browser_extension, wechat, etc.)",
                     "type": "string",
@@ -31719,6 +31790,33 @@
                 "description": {
                     "description": "Description of the knowledge",
                     "type": "string"
+                },
+                "doc_number": {
+                    "description": "DocNumber stores the regulatory document issuance number (e.g. \"银发〔2021〕1号\").",
+                    "type": "string",
+                    "x-agent": true
+                },
+                "effective_date": {
+                    "description": "EffectiveDate stores the calendar date when the regulation takes legal effect.",
+                    "type": "string",
+                    "x-agent": true
+                },
+                "effectiveness_source": {
+                    "description": "EffectivenessSource records how EffectivenessStatus was determined (default, date_rule, manual).",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/github_com_Tencent_WeKnora_internal_types.EffectivenessSource"
+                        }
+                    ]
+                },
+                "effectiveness_status": {
+                    "description": "EffectivenessStatus tracks the legal validity of a regulation Document.\nNil means unset (non-regulation or unclassified Documents are always retrievable).",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/github_com_Tencent_WeKnora_internal_types.EffectivenessStatus"
+                        }
+                    ],
+                    "x-agent": true
                 },
                 "embedding_model_id": {
                     "description": "ID of the embedding model",
@@ -31766,6 +31864,11 @@
                     "description": "Unique identifier of the knowledge",
                     "type": "string",
                     "x-agent": "knowledge_id"
+                },
+                "issuing_authority": {
+                    "description": "IssuingAuthority stores the issuing regulatory authority (e.g. \"中国人民银行\").",
+                    "type": "string",
+                    "x-agent": true
                 },
                 "knowledge_base_id": {
                     "description": "ID of the knowledge base",
@@ -31826,6 +31929,14 @@
                     "allOf": [
                         {
                             "$ref": "#/definitions/github_com_Tencent_WeKnora_internal_types.KnowledgeProfile"
+                        }
+                    ]
+                },
+                "regulation_meta_source": {
+                    "description": "RegulationMetaSource records per-field provenance (\"ai\" or \"manual\") so\nautomated re-extraction preserves Member-edited regulatory metadata.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/github_com_Tencent_WeKnora_internal_types.StringMapJSON"
                         }
                     ]
                 },
@@ -32098,6 +32209,16 @@
                     "x-agent": true,
                     "x-agent-detail": true
                 },
+                "regulation_config": {
+                    "description": "RegulationConfig controls opt-in Regulation Mode for this Space (GLOSSARY.md).\nDisabled by default; toggled by a Space Admin.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/github_com_Tencent_WeKnora_internal_types.RegulationConfig"
+                        }
+                    ],
+                    "x-agent": true,
+                    "x-agent-detail": true
+                },
                 "share_count": {
                     "description": "ShareCount indicates the number of organizations this knowledge base is shared with (not stored in database)",
                     "type": "integer"
@@ -32281,6 +32402,14 @@
                     "allOf": [
                         {
                             "$ref": "#/definitions/github_com_Tencent_WeKnora_internal_types.QuestionGenerationConfig"
+                        }
+                    ]
+                },
+                "regulation_config": {
+                    "description": "RegulationConfig controls opt-in Regulation Mode for this Space. nil means no change.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/github_com_Tencent_WeKnora_internal_types.RegulationConfig"
                         }
                     ]
                 },
@@ -35279,6 +35408,45 @@
                 }
             }
         },
+        "github_com_Tencent_WeKnora_internal_types.RegulationConfig": {
+            "type": "object",
+            "properties": {
+                "enabled": {
+                    "description": "Enabled turns Regulation Mode on for this Space.",
+                    "type": "boolean",
+                    "x-agent": "regulation_enabled"
+                }
+            }
+        },
+        "github_com_Tencent_WeKnora_internal_types.RegulationFilter": {
+            "type": "object",
+            "properties": {
+                "business_lines": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "doc_numbers": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "effective_from": {
+                    "type": "string"
+                },
+                "effective_to": {
+                    "type": "string"
+                },
+                "include_not_yet_effective": {
+                    "type": "boolean"
+                },
+                "include_repealed": {
+                    "type": "boolean"
+                }
+            }
+        },
         "github_com_Tencent_WeKnora_internal_types.RequestRoleUpgradeRequest": {
             "type": "object",
             "required": [
@@ -35937,6 +36105,13 @@
                     "type": "boolean",
                     "x-agent": true
                 },
+                "exclude_knowledge_ids": {
+                    "description": "ExcludeKnowledgeIDs omits chunks belonging to these Document IDs during\nretrieval (e.g. Repealed and Not Yet Effective regulations excluded by default).",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
                 "keyword_threshold": {
                     "description": "Minimum keyword score a hit needs; 0 keeps every keyword hit.",
                     "type": "number",
@@ -35978,6 +36153,14 @@
                     "type": "string",
                     "x-agent": true,
                     "x-agent-required": true
+                },
+                "regulation_filter": {
+                    "description": "RegulationFilter narrows retrieval by regulatory Effectiveness Status and\nregulation metadata (doc_number, effective_date range, business_lines).",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/github_com_Tencent_WeKnora_internal_types.RegulationFilter"
+                        }
+                    ]
                 },
                 "rerank": {
                     "description": "Rerank, when present and enabled, reranks the fused candidates before\ntruncating to MatchCount. Only the hybrid-search API reads it; internal\ncallers rerank on their own.",
@@ -36035,6 +36218,14 @@
                     "description": "Chunk 类型",
                     "type": "string",
                     "x-agent": true
+                },
+                "clause_key": {
+                    "description": "ClauseKey identifies the structural regulatory Clause for this chunk\n(e.g. \"a20\", \"a20.k2\", \"G4F.i1.1.1\") when parsed under Regulation Mode.",
+                    "type": "string"
+                },
+                "clause_label": {
+                    "description": "ClauseLabel is the human-readable structural label of the Clause\n(e.g. \"第二十条第二款\"), hydrated from regulation_clauses.",
+                    "type": "string"
                 },
                 "content": {
                     "description": "Content",
@@ -36887,6 +37078,12 @@
                     "description": "\"local\", \"minio\", \"cos\", \"tos\", \"s3\", \"oss\", \"ks3\", \"obs\"",
                     "type": "string"
                 }
+            }
+        },
+        "github_com_Tencent_WeKnora_internal_types.StringMapJSON": {
+            "type": "object",
+            "additionalProperties": {
+                "type": "string"
             }
         },
         "github_com_Tencent_WeKnora_internal_types.SubmitJoinRequestRequest": {
@@ -39554,6 +39751,10 @@
                     ],
                     "x-agent": true
                 },
+                "clause_key": {
+                    "description": "ClauseKey links this Chunk to its structural RegulationClause key\n(e.g. \"a20\", \"a20.k2\", \"G4F.i1.1.1\") when parsed under Regulation Mode.",
+                    "type": "string"
+                },
                 "content": {
                     "type": "string",
                     "x-agent": true,
@@ -41244,6 +41445,16 @@
                     "x-agent": true,
                     "x-agent-detail": true
                 },
+                "regulation_config": {
+                    "description": "RegulationConfig controls opt-in Regulation Mode for this Space (GLOSSARY.md).\nDisabled by default; toggled by a Space Admin.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/github_com_Tencent_WeKnora_internal_types.RegulationConfig"
+                        }
+                    ],
+                    "x-agent": true,
+                    "x-agent-detail": true
+                },
                 "share_count": {
                     "description": "ShareCount indicates the number of organizations this knowledge base is shared with (not stored in database)",
                     "type": "integer"
@@ -42474,6 +42685,14 @@
                         }
                     ]
                 },
+                "regulation_config": {
+                    "description": "Regulation Mode settings.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/github_com_Tencent_WeKnora_internal_types.RegulationConfig"
+                        }
+                    ]
+                },
                 "storage_backend_id": {
                     "description": "Storage instance to bind. Omit to keep the current one.",
                     "type": "string",
@@ -43664,6 +43883,14 @@
                 },
                 "name": {
                     "type": "string"
+                },
+                "regulation_config": {
+                    "description": "RegulationConfig toggles opt-in Regulation Mode for this Space (GLOSSARY.md).\nOptional: nil means \"no change\". Accepted either at top level or inside config.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/github_com_Tencent_WeKnora_internal_types.RegulationConfig"
+                        }
+                    ]
                 },
                 "vlm_config": {
                     "description": "VLMConfig updates the knowledge base's multimodal (vision) config.\nOptional: nil means \"no change\", mirroring how CreateKnowledgeBase\naccepts a top-level vlm_config.",
@@ -44930,6 +45157,18 @@
                     "description": "ReasoningEffort overrides thinking for this request; empty inherits the agent configuration.",
                     "type": "string"
                 },
+                "regulation_filter": {
+                    "description": "RegulationFilter narrows regulatory retrieval by Effectiveness Status and metadata.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/github_com_Tencent_WeKnora_internal_types.RegulationFilter"
+                        }
+                    ]
+                },
+                "review_mode": {
+                    "description": "ReviewMode activates structured Regulatory Review Mode output orchestration.",
+                    "type": "boolean"
+                },
                 "skill_names": {
                     "description": "Per-request Skills selected via @mention",
                     "type": "array",
@@ -45131,6 +45370,9 @@
                 "query_image": {
                     "description": "QueryImage is a base64 (optionally a data URI) image used as the vector\nquery instead of Query text. When both are set the image drives vector\nrecall and the text drives keyword recall and rerank.",
                     "type": "string"
+                },
+                "regulation_filter": {
+                    "$ref": "#/definitions/github_com_Tencent_WeKnora_internal_types.RegulationFilter"
                 },
                 "rerank": {
                     "description": "Rerank override",

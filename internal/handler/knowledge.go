@@ -1124,6 +1124,8 @@ func buildSpanTree(knowledgeID string, attempt int, rows []types.KnowledgeProces
 // @Param        folder_recursive query     bool    false  "为 true 时同时返回子文件夹内的文档"  extensions(x-agent)
 // @Param        sort_by      query     string  false  "排序字段" Enums(created_at,updated_at,file_name) default(created_at)  extensions(x-agent)
 // @Param        sort_order   query     string  false  "排序方向"  Enums(asc, desc)  default(desc)  extensions(x-agent)
+// @Param        effectiveness_status  query     string  false  "法规效力状态筛选"  Enums(effective,partially_amended,repealed,not_yet_effective)
+// @Param        business_lines        query     string  false  "适用业务条线筛选，多个值用逗号分隔"
 // @Success      200        {object}  handler.PageResponse{data=[]types.Knowledge}  "知识列表"
 // @Failure      400        {object}  errors.AppError                               "请求参数错误"
 // @Failure      403        {object}  errors.AppError                               "无权访问知识库"
@@ -1176,6 +1178,17 @@ func (h *KnowledgeHandler) ListKnowledge(c *gin.Context) {
 		_ = c.Error(errors.NewBadRequestError("invalid sort_order: must be asc or desc"))
 		return
 	}
+	if raw := strings.TrimSpace(c.Query("effectiveness_status")); raw != "" {
+		status := types.EffectivenessStatus(raw)
+		if !status.IsValid() {
+			_ = c.Error(errors.NewBadRequestError(
+				"invalid effectiveness_status: must be effective, partially_amended, repealed, or not_yet_effective",
+			))
+			return
+		}
+		filter.EffectivenessStatus = status
+	}
+	filter.BusinessLines = parseCommaSeparatedValues(c.QueryArray("business_lines"))
 	if raw := c.Query("start_time"); raw != "" {
 		t, err := parseFilterTime(raw)
 		if err != nil {
@@ -1207,7 +1220,7 @@ func (h *KnowledgeHandler) ListKnowledge(c *gin.Context) {
 		ctx,
 		"Retrieving knowledge list under knowledge base, kb_id=%s tag_ids=%s keyword=%s file_type=%s "+
 			"parse_status=%s source=%s start_time=%s end_time=%s folder_path=%s folder_scope=%s "+
-			"sort_by=%s sort_order=%s page=%d page_size=%d effectiveTenantID=%d",
+			"effectiveness_status=%s business_lines=%s sort_by=%s sort_order=%s page=%d page_size=%d effectiveTenantID=%d",
 		secutils.SanitizeForLog(kbID),
 		secutils.SanitizeForLog(strings.Join(filter.TagIDs, ",")),
 		secutils.SanitizeForLog(filter.Keyword),
@@ -1218,6 +1231,8 @@ func (h *KnowledgeHandler) ListKnowledge(c *gin.Context) {
 		secutils.SanitizeForLog(c.Query("end_time")),
 		secutils.SanitizeForLog(filter.FolderPath),
 		string(filter.FolderScope),
+		secutils.SanitizeForLog(string(filter.EffectivenessStatus)),
+		secutils.SanitizeForLog(strings.Join(filter.BusinessLines, ",")),
 		string(filter.SortBy),
 		string(filter.SortOrder),
 		pagination.Page,
@@ -3897,6 +3912,27 @@ func parseCommaSeparatedTagIDs(raw string) []string {
 			continue
 		}
 		result = append(result, p)
+	}
+	return result
+}
+
+// parseCommaSeparatedValues parses repeated and/or comma-separated query parameter
+// values, trimming whitespace, skipping empty segments, and preserving first-seen order.
+func parseCommaSeparatedValues(raws []string) []string {
+	var result []string
+	seen := make(map[string]struct{})
+	for _, raw := range raws {
+		for _, part := range strings.Split(raw, ",") {
+			v := strings.TrimSpace(part)
+			if v == "" {
+				continue
+			}
+			if _, dup := seen[v]; dup {
+				continue
+			}
+			seen[v] = struct{}{}
+			result = append(result, v)
+		}
 	}
 	return result
 }

@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"testing"
 	"time"
 
@@ -615,4 +616,81 @@ func TestWave1RegulationRESTEndpoints_RBACAndContractShapes(t *testing.T) {
 	assert.Equal(t, "chunk-a20-1", clauseResp.Data.Chunks[0].ID)
 	assert.Equal(t, "第二十条 金融机构应当开展客户尽职调查。", clauseResp.Data.Chunks[0].Content)
 	assert.Equal(t, "[《反洗钱操作规程》 > 第三章 > 第二十条]", clauseResp.Data.Chunks[0].ContextHeader)
+}
+
+func TestListKnowledgeRegulationFiltersMultiPage(t *testing.T) {
+	env := newRegulationRouterEnv(t)
+	space := env.seedRegulationSpace(t, "kb-reg-list", true, types.IndexScheduleModeRealtime)
+
+	eff := types.EffectivenessEffective
+	rep := types.EffectivenessRepealed
+	amended := types.EffectivenessPartiallyAmended
+	baseTime := time.Date(2025, 2, 1, 0, 0, 0, 0, time.UTC)
+
+	seedDoc := func(id, title string, minute int, status *types.EffectivenessStatus, lines []string) {
+		doc := &types.Knowledge{
+			ID:                  id,
+			TenantID:            1,
+			KnowledgeBaseID:     space.ID,
+			CreatorID:           "admin-1",
+			Type:                "file",
+			Title:               title,
+			FileName:            title + ".pdf",
+			FileType:            "pdf",
+			ParseStatus:         types.ParseStatusCompleted,
+			EnableStatus:        "enabled",
+			EffectivenessStatus: status,
+			BusinessLines:       types.StringSliceJSON(lines),
+			CreatedAt:           baseTime.Add(time.Duration(minute) * time.Minute),
+			UpdatedAt:           baseTime.Add(time.Duration(minute) * time.Minute),
+		}
+		require.NoError(t, env.db.Create(doc).Error)
+	}
+
+	seedDoc("reg-doc-1", "信贷制度1", 1, &eff, []string{"信贷"})
+	seedDoc("reg-doc-2", "信贷制度2", 2, &eff, []string{"信贷", "公司业务"})
+	seedDoc("reg-doc-3", "支付制度3", 3, &eff, []string{"支付结算"})
+	seedDoc("reg-doc-4", "信贷废止制度4", 4, &rep, []string{"信贷"})
+	seedDoc("reg-doc-5", "信贷修订制度5", 5, &amended, []string{"信贷"})
+
+	// Invalid effectiveness_status -> 400 Bad Request
+	recBad := env.doJSON(t, http.MethodGet,
+		"/api/v1/knowledge-bases/"+space.ID+"/knowledge?effectiveness_status=invalid", "viewer-1", nil)
+	require.Equal(t, http.StatusBadRequest, recBad.Code, recBad.Body.String())
+
+	// Multi-page filtered listing: effectiveness_status=effective & business_lines=信贷,支付结算 (3 total, page_size=2)
+	type pageListResp struct {
+		Success  bool              `json:"success"`
+		Total    int64             `json:"total"`
+		Page     int               `json:"page"`
+		PageSize int               `json:"page_size"`
+		Data     []types.Knowledge `json:"data"`
+	}
+
+	q1 := url.Values{}
+	q1.Set("page", "1")
+	q1.Set("page_size", "2")
+	q1.Set("sort_by", "created_at")
+	q1.Set("sort_order", "asc")
+	q1.Set("effectiveness_status", "effective")
+	q1.Set("business_lines", "信贷,支付结算")
+
+	rec1 := env.doJSON(t, http.MethodGet, "/api/v1/knowledge-bases/"+space.ID+"/knowledge?"+q1.Encode(), "viewer-1", nil)
+	require.Equal(t, http.StatusOK, rec1.Code, rec1.Body.String())
+	var resp1 pageListResp
+	require.NoError(t, json.Unmarshal(rec1.Body.Bytes(), &resp1))
+	assert.True(t, resp1.Success)
+	assert.Equal(t, int64(3), resp1.Total)
+	require.Len(t, resp1.Data, 2)
+	assert.Equal(t, []string{"reg-doc-1", "reg-doc-2"}, []string{resp1.Data[0].ID, resp1.Data[1].ID})
+
+	q1.Set("page", "2")
+	rec2 := env.doJSON(t, http.MethodGet, "/api/v1/knowledge-bases/"+space.ID+"/knowledge?"+q1.Encode(), "viewer-1", nil)
+	require.Equal(t, http.StatusOK, rec2.Code, rec2.Body.String())
+	var resp2 pageListResp
+	require.NoError(t, json.Unmarshal(rec2.Body.Bytes(), &resp2))
+	assert.True(t, resp2.Success)
+	assert.Equal(t, int64(3), resp2.Total)
+	require.Len(t, resp2.Data, 1)
+	assert.Equal(t, "reg-doc-3", resp2.Data[0].ID)
 }

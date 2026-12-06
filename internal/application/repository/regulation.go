@@ -32,8 +32,36 @@ func NewRegulationRepository(db *gorm.DB) interfaces.RegulationRepository {
 	return &regulationRepository{db: db}
 }
 
+func isPostgresDB(db *gorm.DB) bool {
+	return db != nil && db.Dialector != nil && db.Dialector.Name() == "postgres"
+}
+
 func (r *regulationRepository) isPostgres() bool {
-	return r.db != nil && r.db.Dialector != nil && r.db.Dialector.Name() == "postgres"
+	return isPostgresDB(r.db)
+}
+
+// applyBusinessLinesFilter narrows query to Knowledge rows whose business_lines
+// JSON array contains ANY of the requested business lines (OR semantics).
+// Uses PostgreSQL JSONB containment (@>) on Postgres and json_each() on SQLite.
+func applyBusinessLinesFilter(query *gorm.DB, businessLines []string) *gorm.DB {
+	cleaned := cleanNonEmptyStrings(businessLines)
+	if len(cleaned) == 0 {
+		return query
+	}
+	if isPostgresDB(query) {
+		conds := make([]string, 0, len(cleaned))
+		args := make([]any, 0, len(cleaned))
+		for _, bl := range cleaned {
+			encoded, _ := json.Marshal([]string{bl})
+			conds = append(conds, "business_lines @> ?::jsonb")
+			args = append(args, string(encoded))
+		}
+		return query.Where("("+strings.Join(conds, " OR ")+")", args...)
+	}
+	return query.Where(
+		"knowledges.business_lines IS NOT NULL AND json_valid(CAST(knowledges.business_lines AS TEXT)) AND EXISTS (SELECT 1 FROM json_each(CAST(knowledges.business_lines AS TEXT)) WHERE json_each.value IN ?)",
+		cleaned,
+	)
 }
 
 func (r *regulationRepository) UpsertClauses(
@@ -292,27 +320,7 @@ func (r *regulationRepository) FilterKnowledgeIDsByRegulationMeta(
 		}
 
 		// 3. BusinessLines: JSON array contains ANY requested business line.
-		businessLines := cleanNonEmptyStrings(filter.BusinessLines)
-		if len(businessLines) > 0 {
-			if r.isPostgres() {
-				conds := make([]string, 0, len(businessLines))
-				args := make([]any, 0, len(businessLines))
-				for _, bl := range businessLines {
-					encoded, err := json.Marshal([]string{bl})
-					if err != nil {
-						return nil, err
-					}
-					conds = append(conds, "business_lines @> ?::jsonb")
-					args = append(args, string(encoded))
-				}
-				query = query.Where("("+strings.Join(conds, " OR ")+")", args...)
-			} else {
-				query = query.Where(
-					"EXISTS (SELECT 1 FROM json_each(CAST(knowledges.business_lines AS TEXT)) WHERE json_each.value IN ?)",
-					businessLines,
-				)
-			}
-		}
+		query = applyBusinessLinesFilter(query, filter.BusinessLines)
 	}
 
 	var ids []string

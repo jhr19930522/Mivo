@@ -28,20 +28,22 @@ type (
 // runtime scope. Do not serialize credentials, skill environment values,
 // attachment paths or session-owned sandbox state into a child snapshot.
 type inheritedAgentConfig struct {
-	ToolNames                     []string            `json:"tool_names"`
-	Config                        types.AgentConfig   `json:"config"`
-	ModelID                       string              `json:"model_id"`
-	SearchTargets                 types.SearchTargets `json:"search_targets"`
-	WritableKBIDs                 []string            `json:"writable_kb_ids"`
-	SandboxConfigID               string              `json:"sandbox_config_id"`
-	SkillNames                    []string            `json:"skill_names"`
-	OperationsAgentID             string              `json:"operations_agent_id"`
-	AssistantName                 string              `json:"assistant_name"`
-	ProductDocs                   bool                `json:"product_docs"`
-	LocalBrowserEnabled           bool                `json:"local_browser_enabled"`
-	AttachmentParseWaitTimeoutSec int                 `json:"attachment_parse_wait_timeout_sec"`
-	PinnedMCPServiceIDs           []string            `json:"pinned_mcp_service_ids"`
-	PinnedSkillNames              []string            `json:"pinned_skill_names"`
+	ToolNames                     []string                `json:"tool_names"`
+	Config                        types.AgentConfig       `json:"config"`
+	ModelID                       string                  `json:"model_id"`
+	SearchTargets                 types.SearchTargets     `json:"search_targets"`
+	WritableKBIDs                 []string                `json:"writable_kb_ids"`
+	SandboxConfigID               string                  `json:"sandbox_config_id"`
+	SkillNames                    []string                `json:"skill_names"`
+	OperationsAgentID             string                  `json:"operations_agent_id"`
+	AssistantName                 string                  `json:"assistant_name"`
+	ProductDocs                   bool                    `json:"product_docs"`
+	LocalBrowserEnabled           bool                    `json:"local_browser_enabled"`
+	AttachmentParseWaitTimeoutSec int                     `json:"attachment_parse_wait_timeout_sec"`
+	PinnedMCPServiceIDs           []string                `json:"pinned_mcp_service_ids"`
+	PinnedSkillNames              []string                `json:"pinned_skill_names"`
+	RegulationFilter              *types.RegulationFilter `json:"regulation_filter,omitempty"`
+	ReviewMode                    bool                    `json:"review_mode,omitempty"`
 }
 
 func (c delegatedConfig) modelID() string {
@@ -65,6 +67,7 @@ func inheritedChildSnapshot(ctx context.Context, cfg *types.AgentConfig, toolNam
 		ProductDocs: cfg.ProductDocs, LocalBrowserEnabled: cfg.LocalBrowserEnabled,
 		AttachmentParseWaitTimeoutSec: cfg.AttachmentParseWaitTimeoutSec,
 		PinnedMCPServiceIDs:           cfg.PinnedMCPServiceIDs, PinnedSkillNames: cfg.PinnedSkillNames,
+		RegulationFilter: cfg.RegulationFilter.Clone(), ReviewMode: cfg.ReviewMode,
 	}
 	if source.SandboxConfigID != "" {
 		inherited.SandboxConfigID = source.SandboxConfigID
@@ -128,6 +131,8 @@ func (s *sessionService) restoreInheritedConfig(
 	cfg.AttachmentParseWaitTimeoutSec = snapshot.AttachmentParseWaitTimeoutSec
 	cfg.PinnedMCPServiceIDs = snapshot.PinnedMCPServiceIDs
 	cfg.PinnedSkillNames = snapshot.PinnedSkillNames
+	cfg.RegulationFilter = snapshot.RegulationFilter.Clone()
+	cfg.ReviewMode = snapshot.ReviewMode
 	// Independent conversations keep their own follow-up history even if the
 	// source template disables history for ordinary end-user conversations.
 	cfg.MultiTurnEnabled = true

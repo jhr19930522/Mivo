@@ -46,6 +46,16 @@ type QueryKnowledgeGraphTool struct {
 	scopeEnforced         bool
 	graphRepo             interfaces.RetrieveGraphRepository
 	chunkRepo             interfaces.ChunkRepository
+	regulationFilter      *types.RegulationFilter
+}
+
+// WithRegulationFilter attaches a per-turn regulatory retrieval filter
+// forwarded into the complementary HybridSearch call executed by this tool.
+func (t *QueryKnowledgeGraphTool) WithRegulationFilter(
+	filter *types.RegulationFilter,
+) *QueryKnowledgeGraphTool {
+	t.regulationFilter = filter.Clone()
+	return t
 }
 
 // WithGraph lets the tool query the graph store for entities and relations.
@@ -298,6 +308,7 @@ func (t *QueryKnowledgeGraphTool) Execute(ctx context.Context, args json.RawMess
 	searchParams := types.SearchParams{
 		QueryText:             query,
 		MatchCount:            10,
+		RegulationFilter:      t.regulationFilter,
 		SkipContextEnrichment: true,
 	}
 
@@ -578,7 +589,7 @@ func (t *QueryKnowledgeGraphTool) Execute(ctx context.Context, args json.RawMess
 		output += fmt.Sprintf("  📄 Content: %s\n", result.Content)
 		output += fmt.Sprintf("  🆔 chunk_id: %s\n\n", result.ID)
 
-		formattedResults = append(formattedResults, map[string]interface{}{
+		row := map[string]interface{}{
 			"result_index":      i + 1,
 			"chunk_id":          result.ID,
 			"chunk_index":       result.ChunkIndex,
@@ -590,7 +601,14 @@ func (t *QueryKnowledgeGraphTool) Execute(ctx context.Context, args json.RawMess
 			"knowledge_base_id": result.KnowledgeBaseID,
 			"knowledge_title":   result.KnowledgeTitle,
 			"match_type":        FormatMatchType(result.MatchType),
-		})
+		}
+		if result.ClauseKey != "" {
+			row["clause_key"] = result.ClauseKey
+		}
+		if result.ClauseLabel != "" {
+			row["clause_label"] = result.ClauseLabel
+		}
+		formattedResults = append(formattedResults, row)
 	}
 
 	// Build structured graph data for frontend visualization
@@ -802,6 +820,7 @@ func (t *QueryKnowledgeGraphTool) graphEvidenceResults(
 		result.ChunkIndex = chunk.ChunkIndex
 		result.ChunkType = string(chunk.ChunkType)
 		result.ParentChunkID = chunk.ParentChunkID
+		result.ClauseKey = chunk.ClauseKey
 		results = append(results, &result)
 	}
 	return results, nil
