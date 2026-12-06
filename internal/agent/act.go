@@ -190,6 +190,7 @@ var toolDisplayNames = map[string]string{
 	agenttools.LegacyToolGetDocumentInfo:     "获取文档信息",
 	agenttools.ToolSearchConversations:       "回顾历史对话",
 	agenttools.ToolAskUser:                   "向用户提问",
+	agenttools.ToolRuleCalc:                  "监管规则计算",
 	agenttools.ToolRequestSecureForm:         "请求登录凭据",
 	agenttools.ToolBrowserFillSecret:         "填写登录凭据",
 	agenttools.ToolSearchMemory:              "查询长期记忆",

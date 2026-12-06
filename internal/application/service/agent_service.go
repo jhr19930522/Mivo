@@ -1392,6 +1392,9 @@ func (s *agentService) registerTools(
 	//     tools.EffectiveAllowedTools also rewrites retired names.
 	allowedTools := tools.EffectiveAllowedTools(config.AllowedTools)
 	logger.Infof(ctx, "Using allowed tools: %v (set in config: %v)", allowedTools, config.AllowedTools != nil)
+	if config.ReviewMode && len(allowedTools) > 0 {
+		allowedTools = append(allowedTools, tools.ToolRuleCalc)
+	}
 	if config.SharedAgentReadOnly {
 		allowedTools = withoutWikiWriteTools(allowedTools)
 	}
@@ -1598,6 +1601,8 @@ func (s *agentService) registerTools(
 			toolToRegister = tools.NewSequentialThinkingTool()
 		case tools.ToolTodoWrite:
 			toolToRegister = tools.NewTodoWriteTool()
+		case tools.ToolRuleCalc:
+			toolToRegister = tools.NewRuleCalcTool()
 		case tools.ToolAskUser:
 			asker, ok := s.toolApprovalGate.(approval.UserAsker)
 			if !ok || asker == nil {

@@ -14,6 +14,10 @@ const (
 	// ToolAskUser asks the user a question through a card and waits for the
 	// answer; the run may suspend until it arrives.
 	ToolAskUser = "ask_user"
+	// ToolRuleCalc runs deterministic pure-Go regulatory rule calculations
+	// (exact rational ratio/threshold checks, reporting date windows, and
+	// 1104/EAST cross-check formulas) without requiring a sandbox.
+	ToolRuleCalc = "rule_calc"
 	// ToolRequestSecureForm shows a secure credential card for the sandbox
 	// browser; the agent gets a handle, never the values.
 	ToolRequestSecureForm = "request_secure_form"
@@ -124,6 +128,12 @@ func AvailableToolDefinitions() []AvailableTool {
 		{Name: ToolTodoWrite, Label: "制定计划", Description: "创建结构化的研究计划", Group: ToolGroupBase},
 		{Name: ToolAskUser, Label: "向用户提问", Description: "需要用户补充信息或做选择时，弹出卡片等待回答", Group: ToolGroupBase},
 		{
+			Name:        ToolRuleCalc,
+			Label:       "监管规则计算",
+			Description: "纯 Go 确定性监管计算工具：精确比率与阈值判定、报送日期窗口计算、1104/EAST 公式核验",
+			Group:       ToolGroupBase,
+		},
+		{
 			Name:        ToolSearchConversations,
 			Label:       "回顾历史对话",
 			Description: "在用户自己的历史会话中查找之前聊过的内容",
@@ -217,6 +227,11 @@ func DefaultAllowedTools() []string {
 		// Asking the user only reaches someone on clients that render the
 		// card; elsewhere the tool tells the model to ask in its reply.
 		ToolAskUser,
+		// Deterministic pure-Go regulatory calculations (exact rational
+		// ratios/thresholds, reporting date windows, 1104/EAST formulas) are
+		// read-only and need no sandbox, so agents in Regulatory Review Mode
+		// can invoke them safely by default.
+		ToolRuleCalc,
 		// ToolSearchMemory is deliberately absent here and from
 		// AvailableToolDefinitions. Like web_search it is not chosen from this
 		// list at all: registerTools injects it whenever the workspace, the
