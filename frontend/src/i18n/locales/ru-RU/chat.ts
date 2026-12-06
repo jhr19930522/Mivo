@@ -359,7 +359,32 @@ export default {
     attachmentReady: 'Готово',
     attachmentUploadFailed: 'Не удалось загрузить вложение',
     attachmentParseFailed: 'Не удалось обработать вложение',
-    attachmentStillProcessing: 'Вложение {name} ещё обрабатывается'
+    attachmentStillProcessing: 'Вложение {name} ещё обрабатывается',
+    review: {
+      modeLabel: 'Режим проверки',
+      modeTooltip: 'Двухколоночный режим нормативной проверки с постоянной сверкой с первоисточником',
+      uncitedBadge: 'Без ссылки',
+      uncitedSummary: 'Без ссылки: {count}',
+      uncitedBanner: 'Утверждений в выводах без ссылки на норму: {count}. Проверьте их вручную по первоисточнику.',
+      allCited: 'Все со ссылками',
+      filterBarTitle: 'Область поиска норм',
+      defaultEffectiveOnly: 'По умолчанию: действующие и частично изменённые',
+      activeFilterCount: 'Активно: {count}',
+      includeRepealed: 'Включая утратившие силу',
+      includeNotYetEffective: 'Включая не вступившие в силу',
+      resetFilters: 'Сбросить',
+      docNumbersLabel: 'Номер документа',
+      docNumbersPlaceholder: 'Напр.: № 2023-1 (через запятую)',
+      effectiveDateRange: 'Дата вступления в силу',
+      effectiveFromPlaceholder: 'С',
+      effectiveToPlaceholder: 'По',
+      businessLinesLabel: 'Направления бизнеса',
+      businessLinesPlaceholder: 'Напр.: розница, кредитование (через запятую)',
+      sourcePaneTitle: 'Сверка с первоисточником',
+      sourcePanePlaceholderTitle: 'Нажмите на ссылку нормы для проверки текста оригинала',
+      sourcePanePlaceholderDesc: 'Выберите любую ссылку на документ или пункт слева, чтобы перейти к подсвеченной странице PDF или строке таблицы.',
+      closeSplitPane: 'Выйти из режима проверки'
+    }
   },
   createChat: {
     title: 'Привет, я WeKnora — ваши знания всегда под рукой',

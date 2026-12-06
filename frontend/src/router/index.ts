@@ -391,9 +391,10 @@ router.beforeEach(async (to, from, next) => {
     return
   }
 
-  // Mivo Phase 1 workbench-only gate: redirect direct URLs for hidden LLM
-  // surfaces (Chat, Agents, Automations, Sandbox/Artifacts, Toolbox, Wiki/Graph)
-  // cleanly to the knowledge workbench without deleting upstream routes.
+  // Mivo workbench-only gate: redirect direct URLs for hidden surfaces
+  // (Agents, Automations, Sandbox/Artifacts, Toolbox, Wiki/Graph) cleanly to
+  // the knowledge workbench without deleting upstream routes. Chat routes stay
+  // enabled for Regulatory Review Mode.
   const workbenchRedirect = resolveWorkbenchRouteRedirect(to)
   if (workbenchRedirect) {
     next(workbenchRedirect as any)
