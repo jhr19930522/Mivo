@@ -106,6 +106,14 @@ func (s *stubRegulationRepo) ResolveSupersedeCandidate(context.Context, string, 
 	return nil
 }
 
+func (s *stubRegulationRepo) UpdateClauseEnrichment(context.Context, string, string, []string, string, string) error {
+	return nil
+}
+
+func (s *stubRegulationRepo) ListUnenrichedClauses(context.Context, string) ([]*types.RegulationClause, error) {
+	return nil, nil
+}
+
 func TestResolveSearchFilter_NilRepoSafe(t *testing.T) {
 	params := types.SearchParams{
 		QueryText:    "capital ratio",

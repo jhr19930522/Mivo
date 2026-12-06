@@ -483,6 +483,63 @@ definitions:
         type: string
         x-agent: true
     type: object
+  github_com_Tencent_WeKnora_internal_application_service_regulation.CreateCitationCorrectionRequest:
+    properties:
+      correct_clause_key:
+        type: string
+      correct_knowledge_id:
+        type: string
+      is_trap_candidate:
+        type: boolean
+      message_id:
+        type: string
+      query:
+        type: string
+      session_id:
+        type: string
+      wrong_clause_key:
+        type: string
+      wrong_knowledge_id:
+        type: string
+    required:
+    - query
+    - wrong_clause_key
+    - wrong_knowledge_id
+    type: object
+  github_com_Tencent_WeKnora_internal_application_service_regulation.GoldenItemInput:
+    properties:
+      distractors:
+        items:
+          $ref: '#/definitions/github_com_Tencent_WeKnora_internal_types.ClauseRef'
+        type: array
+      expected:
+        items:
+          $ref: '#/definitions/github_com_Tencent_WeKnora_internal_types.ClauseRef'
+        type: array
+      is_trap:
+        type: boolean
+      origin:
+        $ref: '#/definitions/github_com_Tencent_WeKnora_internal_types.GoldenItemOrigin'
+      query:
+        type: string
+    required:
+    - expected
+    - query
+    type: object
+  github_com_Tencent_WeKnora_internal_application_service_regulation.TriggerSynthesizeRequest:
+    properties:
+      knowledge_base_id:
+        type: string
+      knowledge_id:
+        type: string
+      max_clauses:
+        type: integer
+    type: object
+  github_com_Tencent_WeKnora_internal_application_service_regulation.UpdateTrainingConfigRequest:
+    properties:
+      teacher_model_id:
+        type: string
+    type: object
   github_com_Tencent_WeKnora_internal_config.PromptTemplate:
     properties:
       content:
@@ -2582,6 +2639,7 @@ definitions:
     - web_search
     - table_summary
     - table_column
+    - regulation_table
     - wiki_page
     type: string
     x-enum-varnames:
@@ -2596,6 +2654,7 @@ definitions:
     - ChunkTypeWebSearch
     - ChunkTypeTableSummary
     - ChunkTypeTableColumn
+    - ChunkTypeRegulationTable
     - ChunkTypeWikiPage
   github_com_Tencent_WeKnora_internal_types.ChunkingConfig:
     properties:
@@ -2776,6 +2835,15 @@ definitions:
         minimum: 0
         type: integer
         x-agent: true
+    type: object
+  github_com_Tencent_WeKnora_internal_types.ClauseRef:
+    properties:
+      clause_key:
+        type: string
+      knowledge_id:
+        type: string
+      title:
+        type: string
     type: object
   github_com_Tencent_WeKnora_internal_types.ConnectionConfig:
     properties:
@@ -4194,6 +4262,14 @@ definitions:
         description: ROUGE-L score
         type: number
     type: object
+  github_com_Tencent_WeKnora_internal_types.GoldenItemOrigin:
+    enum:
+    - manual
+    - correction
+    type: string
+    x-enum-varnames:
+    - GoldenItemOriginManual
+    - GoldenItemOriginCorrection
   github_com_Tencent_WeKnora_internal_types.GraphNode:
     properties:
       attributes:
@@ -9790,6 +9866,14 @@ definitions:
         description: Whether the tool executed successfully
         type: boolean
     type: object
+  github_com_Tencent_WeKnora_internal_types.TrainingSampleState:
+    enum:
+    - active
+    - rejected
+    type: string
+    x-enum-varnames:
+    - TrainingSampleStateActive
+    - TrainingSampleStateRejected
   github_com_Tencent_WeKnora_internal_types.UpdateMemberRoleRequest:
     properties:
       role:
@@ -15009,6 +15093,13 @@ definitions:
         type: string
         x-agent: true
     type: object
+  internal_handler.updateTrainingSampleStateRequest:
+    properties:
+      state:
+        $ref: '#/definitions/github_com_Tencent_WeKnora_internal_types.TrainingSampleState'
+    required:
+    - state
+    type: object
   internal_handler_session.AttachmentUpload:
     properties:
       data:
@@ -17866,6 +17957,44 @@ paths:
       summary: 删除生成的问题
       tags:
       - 分块管理
+  /citation-corrections:
+    post:
+      consumes:
+      - application/json
+      description: 标记回答中的错误条款引用，并可选绑定正确条款；需要目标空间 Editor 或 Space Admin 权限，若绑定正确条款则还需其所属空间
+        Viewer+ 权限，并自动生成一条 active 训练样本。
+      parameters:
+      - description: 引用纠偏请求
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/github_com_Tencent_WeKnora_internal_application_service_regulation.CreateCitationCorrectionRequest'
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: 创建成功的引用纠偏与训练样本 ID
+          schema:
+            additionalProperties: true
+            type: object
+        "400":
+          description: 参数无效
+          schema:
+            $ref: '#/definitions/github_com_Tencent_WeKnora_internal_errors.AppError'
+        "403":
+          description: 无权操作
+          schema:
+            $ref: '#/definitions/github_com_Tencent_WeKnora_internal_errors.AppError'
+        "404":
+          description: 文档或条款不存在
+          schema:
+            $ref: '#/definitions/github_com_Tencent_WeKnora_internal_errors.AppError'
+      security:
+      - Bearer: []
+      summary: 提交引用纠偏
+      tags:
+      - Regulatory Training
   /datasource:
     get:
       description: List all data sources for a specific knowledge base
@@ -31055,6 +31184,549 @@ paths:
       summary: 搜索空间
       tags:
       - 空间管理
+  /training/config:
+    get:
+      description: 返回全局教师模型 ID、当前重排服务 active/candidate 版本与语料/黄金集统计（仅系统管理员）。
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: 训练配置与统计
+          schema:
+            additionalProperties: true
+            type: object
+        "403":
+          description: 需要系统管理员权限
+          schema:
+            $ref: '#/definitions/github_com_Tencent_WeKnora_internal_errors.AppError'
+      security:
+      - Bearer: []
+      summary: 获取重排训练与模型总览配置
+      tags:
+      - Regulatory Training
+    put:
+      consumes:
+      - application/json
+      description: 更新全局教师模型 ID（regulation.teacher_model_id），仅系统管理员可操作。
+      parameters:
+      - description: 教师模型配置
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/github_com_Tencent_WeKnora_internal_application_service_regulation.UpdateTrainingConfigRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: 更新后的训练配置
+          schema:
+            additionalProperties: true
+            type: object
+        "400":
+          description: 参数无效
+          schema:
+            $ref: '#/definitions/github_com_Tencent_WeKnora_internal_errors.AppError'
+        "403":
+          description: 需要系统管理员权限
+          schema:
+            $ref: '#/definitions/github_com_Tencent_WeKnora_internal_errors.AppError'
+      security:
+      - Bearer: []
+      summary: 更新全局教师模型配置
+      tags:
+      - Regulatory Training
+  /training/exports:
+    get:
+      description: 列出历史导出的云端微调训练包记录（仅系统管理员）。
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: 训练包导出列表
+          schema:
+            additionalProperties: true
+            type: object
+        "403":
+          description: 需要系统管理员权限
+          schema:
+            $ref: '#/definitions/github_com_Tencent_WeKnora_internal_errors.AppError'
+      security:
+      - Bearer: []
+      summary: 获取训练包导出历史
+      tags:
+      - Regulatory Training
+    post:
+      consumes:
+      - application/json
+      description: 仅打包 active 状态的 training_samples（永不包含黄金集），产出符合 trainer/dataset.py
+        契约的 samples.jsonl 与 manifest.json 压缩包（仅系统管理员）。
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: 新建的导出记录
+          schema:
+            additionalProperties: true
+            type: object
+        "403":
+          description: 需要系统管理员权限
+          schema:
+            $ref: '#/definitions/github_com_Tencent_WeKnora_internal_errors.AppError'
+      security:
+      - Bearer: []
+      summary: 导出云端微调训练包（Zip）
+      tags:
+      - Regulatory Training
+  /training/exports/{id}/download:
+    get:
+      description: 下载指定训练导出记录对应的二进制 zip 归档文件（仅系统管理员）。
+      parameters:
+      - description: 训练导出 ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/zip
+      responses:
+        "200":
+          description: 训练包 zip 文件
+          schema:
+            type: file
+        "403":
+          description: 需要系统管理员权限
+          schema:
+            $ref: '#/definitions/github_com_Tencent_WeKnora_internal_errors.AppError'
+        "404":
+          description: 导出文件不存在
+          schema:
+            $ref: '#/definitions/github_com_Tencent_WeKnora_internal_errors.AppError'
+      security:
+      - Bearer: []
+      summary: 下载训练包 Zip 文件
+      tags:
+      - Regulatory Training
+  /training/golden-items:
+    get:
+      description: 列出本地门禁评测专用黄金集条目（永不导出至云端训练），支持按 trap_only 过滤（仅系统管理员）。
+      parameters:
+      - description: 是否仅列出陷阱题
+        in: query
+        name: trap_only
+        type: boolean
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: 黄金集条目列表
+          schema:
+            additionalProperties: true
+            type: object
+        "400":
+          description: 参数无效
+          schema:
+            $ref: '#/definitions/github_com_Tencent_WeKnora_internal_errors.AppError'
+        "403":
+          description: 需要系统管理员权限
+          schema:
+            $ref: '#/definitions/github_com_Tencent_WeKnora_internal_errors.AppError'
+      security:
+      - Bearer: []
+      summary: 获取本地黄金集条目列表
+      tags:
+      - Regulatory Training
+    post:
+      consumes:
+      - application/json
+      description: 新增一条用于本地门禁评测的黄金集条目（仅系统管理员）。
+      parameters:
+      - description: 黄金集条目
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/github_com_Tencent_WeKnora_internal_application_service_regulation.GoldenItemInput'
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: 创建成功的黄金集条目
+          schema:
+            additionalProperties: true
+            type: object
+        "400":
+          description: 参数无效
+          schema:
+            $ref: '#/definitions/github_com_Tencent_WeKnora_internal_errors.AppError'
+        "403":
+          description: 需要系统管理员权限
+          schema:
+            $ref: '#/definitions/github_com_Tencent_WeKnora_internal_errors.AppError'
+      security:
+      - Bearer: []
+      summary: 创建黄金集条目
+      tags:
+      - Regulatory Training
+  /training/golden-items/{id}:
+    delete:
+      description: 软删除一条黄金集条目（仅系统管理员）。
+      parameters:
+      - description: 黄金集条目 ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: 删除结果
+          schema:
+            additionalProperties: true
+            type: object
+        "403":
+          description: 需要系统管理员权限
+          schema:
+            $ref: '#/definitions/github_com_Tencent_WeKnora_internal_errors.AppError'
+        "404":
+          description: 条目不存在
+          schema:
+            $ref: '#/definitions/github_com_Tencent_WeKnora_internal_errors.AppError'
+      security:
+      - Bearer: []
+      summary: 删除黄金集条目
+      tags:
+      - Regulatory Training
+    put:
+      consumes:
+      - application/json
+      description: 修改黄金集条目的问法、期望条款、混淆干扰项或陷阱标记（仅系统管理员）。
+      parameters:
+      - description: 黄金集条目 ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: 黄金集更新内容
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/github_com_Tencent_WeKnora_internal_application_service_regulation.GoldenItemInput'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: 更新后的黄金集条目
+          schema:
+            additionalProperties: true
+            type: object
+        "400":
+          description: 参数无效
+          schema:
+            $ref: '#/definitions/github_com_Tencent_WeKnora_internal_errors.AppError'
+        "403":
+          description: 需要系统管理员权限
+          schema:
+            $ref: '#/definitions/github_com_Tencent_WeKnora_internal_errors.AppError'
+        "404":
+          description: 条目不存在
+          schema:
+            $ref: '#/definitions/github_com_Tencent_WeKnora_internal_errors.AppError'
+      security:
+      - Bearer: []
+      summary: 更新黄金集条目
+      tags:
+      - Regulatory Training
+  /training/models:
+    get:
+      description: 列出所有已导入、评测中、已拒绝、在线及已退役的重排模型版本（仅系统管理员）。
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: 模型版本列表
+          schema:
+            additionalProperties: true
+            type: object
+        "403":
+          description: 需要系统管理员权限
+          schema:
+            $ref: '#/definitions/github_com_Tencent_WeKnora_internal_errors.AppError'
+      security:
+      - Bearer: []
+      summary: 获取重排模型版本列表
+      tags:
+      - Regulatory Training
+    post:
+      consumes:
+      - multipart/form-data
+      description: 接收 multipart/form-data（file=weights.tar.gz, version, sha256, export_id），校验版本名与
+        SHA-256 并安全解压至重排模型目录（仅系统管理员）。
+      parameters:
+      - description: weights.tar.gz 压缩包
+        in: formData
+        name: file
+        required: true
+        type: file
+      - description: 模型版本标识（^[a-zA-Z0-9._-]+$）
+        in: formData
+        name: version
+        required: true
+        type: string
+      - description: 可选 64 位十六进制 SHA-256 校验值
+        in: formData
+        name: sha256
+        type: string
+      - description: 可选关联的训练导出 ID
+        in: formData
+        name: export_id
+        type: string
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: 导入的模型版本记录
+          schema:
+            additionalProperties: true
+            type: object
+        "400":
+          description: 归档或校验无效
+          schema:
+            $ref: '#/definitions/github_com_Tencent_WeKnora_internal_errors.AppError'
+        "403":
+          description: 需要系统管理员权限
+          schema:
+            $ref: '#/definitions/github_com_Tencent_WeKnora_internal_errors.AppError'
+        "409":
+          description: 版本号已存在
+          schema:
+            $ref: '#/definitions/github_com_Tencent_WeKnora_internal_errors.AppError'
+      security:
+      - Bearer: []
+      summary: 导入微调重排模型权重包
+      tags:
+      - Regulatory Training
+  /training/models/{id}/activate:
+    post:
+      description: 要求目标版本已通过黄金集门禁评测（eval_report.gate_passed=true），原子提升 candidate ->
+        active 并退役旧版本（仅系统管理员）。
+      parameters:
+      - description: 模型版本 ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: 已上线的模型版本
+          schema:
+            additionalProperties: true
+            type: object
+        "400":
+          description: 未通过门禁评测
+          schema:
+            $ref: '#/definitions/github_com_Tencent_WeKnora_internal_errors.AppError'
+        "403":
+          description: 需要系统管理员权限
+          schema:
+            $ref: '#/definitions/github_com_Tencent_WeKnora_internal_errors.AppError'
+        "404":
+          description: 模型版本不存在
+          schema:
+            $ref: '#/definitions/github_com_Tencent_WeKnora_internal_errors.AppError'
+      security:
+      - Bearer: []
+      summary: 热切换上线候选重排模型
+      tags:
+      - Regulatory Training
+  /training/models/{id}/evaluate:
+    post:
+      description: 将目标版本加载至 mivo-reranker candidate 槽位，逐条对比 active 与 candidate 的 MRR@10、Recall@5
+        与陷阱题零退化门禁（仅系统管理员）。
+      parameters:
+      - description: 模型版本 ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: 包含 eval_report 的模型版本
+          schema:
+            additionalProperties: true
+            type: object
+        "400":
+          description: 黄金集为空或加载失败
+          schema:
+            $ref: '#/definitions/github_com_Tencent_WeKnora_internal_errors.AppError'
+        "403":
+          description: 需要系统管理员权限
+          schema:
+            $ref: '#/definitions/github_com_Tencent_WeKnora_internal_errors.AppError'
+        "404":
+          description: 模型版本不存在
+          schema:
+            $ref: '#/definitions/github_com_Tencent_WeKnora_internal_errors.AppError'
+      security:
+      - Bearer: []
+      summary: 执行本地黄金集门禁评测
+      tags:
+      - Regulatory Training
+  /training/models/{id}/rollback:
+    post:
+      description: 调用 mivo-reranker /reload 切回指定已退役或已通过门禁的版本并更新在线状态（仅系统管理员）。
+      parameters:
+      - description: 模型版本 ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: 回滚后生效的模型版本
+          schema:
+            additionalProperties: true
+            type: object
+        "400":
+          description: 目标版本不可回滚
+          schema:
+            $ref: '#/definitions/github_com_Tencent_WeKnora_internal_errors.AppError'
+        "403":
+          description: 需要系统管理员权限
+          schema:
+            $ref: '#/definitions/github_com_Tencent_WeKnora_internal_errors.AppError'
+        "404":
+          description: 模型版本不存在
+          schema:
+            $ref: '#/definitions/github_com_Tencent_WeKnora_internal_errors.AppError'
+      security:
+      - Bearer: []
+      summary: 一键回滚至历史重排模型版本
+      tags:
+      - Regulatory Training
+  /training/samples:
+    get:
+      description: 分页列出重排训练语料，支持按 origin（synthetic/correction）和 state（active/rejected）过滤（仅系统管理员）。
+      parameters:
+      - description: '样本来源: synthetic | correction'
+        in: query
+        name: origin
+        type: string
+      - description: '样本状态: active | rejected'
+        in: query
+        name: state
+        type: string
+      - description: 页码（默认 1）
+        in: query
+        name: page
+        type: integer
+      - description: 每页数量（默认 20，最大 200）
+        in: query
+        name: page_size
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: 训练样本列表及总数
+          schema:
+            additionalProperties: true
+            type: object
+        "400":
+          description: 过滤参数无效
+          schema:
+            $ref: '#/definitions/github_com_Tencent_WeKnora_internal_errors.AppError'
+        "403":
+          description: 需要系统管理员权限
+          schema:
+            $ref: '#/definitions/github_com_Tencent_WeKnora_internal_errors.AppError'
+      security:
+      - Bearer: []
+      summary: 查询训练样本列表
+      tags:
+      - Regulatory Training
+  /training/samples/{id}:
+    patch:
+      consumes:
+      - application/json
+      description: 在 active 与 rejected 之间切换训练样本状态，控制是否参与训练包导出（仅系统管理员）。
+      parameters:
+      - description: 训练样本 ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: 目标状态
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/internal_handler.updateTrainingSampleStateRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: 更新后的训练样本
+          schema:
+            additionalProperties: true
+            type: object
+        "400":
+          description: 参数无效
+          schema:
+            $ref: '#/definitions/github_com_Tencent_WeKnora_internal_errors.AppError'
+        "403":
+          description: 需要系统管理员权限
+          schema:
+            $ref: '#/definitions/github_com_Tencent_WeKnora_internal_errors.AppError'
+        "404":
+          description: 样本不存在
+          schema:
+            $ref: '#/definitions/github_com_Tencent_WeKnora_internal_errors.AppError'
+      security:
+      - Bearer: []
+      summary: 更新训练样本状态
+      tags:
+      - Regulatory Training
+  /training/synthesize:
+    post:
+      consumes:
+      - application/json
+      description: 按指定文档、空间或全公司所有开启制度模式的空间入队 regulation:synthesize 任务，生成一线口语化问法与难负例挖掘任务（仅系统管理员）。
+      parameters:
+      - description: 合成范围参数
+        in: body
+        name: request
+        schema:
+          $ref: '#/definitions/github_com_Tencent_WeKnora_internal_application_service_regulation.TriggerSynthesizeRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: 入队条款数
+          schema:
+            additionalProperties: true
+            type: object
+        "400":
+          description: 参数无效或未配置教师模型
+          schema:
+            $ref: '#/definitions/github_com_Tencent_WeKnora_internal_errors.AppError'
+        "403":
+          description: 需要系统管理员权限
+          schema:
+            $ref: '#/definitions/github_com_Tencent_WeKnora_internal_errors.AppError'
+      security:
+      - Bearer: []
+      summary: 触发教师模型合成造数
+      tags:
+      - Regulatory Training
   /user/favorites:
     get:
       description: Lists this user's starred resources in the current workspace for

@@ -3868,6 +3868,64 @@
                 "x-agent-hint": "Read saved earlier revisions of a document chunk. Current revision is returned by chunk.get."
             }
         },
+        "/citation-corrections": {
+            "post": {
+                "description": "标记回答中的错误条款引用，并可选绑定正确条款；需要目标空间 Editor 或 Space Admin 权限，若绑定正确条款则还需其所属空间 Viewer+ 权限，并自动生成一条 active 训练样本。",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Regulatory Training"
+                ],
+                "summary": "提交引用纠偏",
+                "parameters": [
+                    {
+                        "description": "引用纠偏请求",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/github_com_Tencent_WeKnora_internal_application_service_regulation.CreateCitationCorrectionRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "201": {
+                        "description": "创建成功的引用纠偏与训练样本 ID",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": true
+                        }
+                    },
+                    "400": {
+                        "description": "参数无效",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_Tencent_WeKnora_internal_errors.AppError"
+                        }
+                    },
+                    "403": {
+                        "description": "无权操作",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_Tencent_WeKnora_internal_errors.AppError"
+                        }
+                    },
+                    "404": {
+                        "description": "文档或条款不存在",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_Tencent_WeKnora_internal_errors.AppError"
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "Bearer": []
+                    }
+                ]
+            }
+        },
         "/datasource": {
             "get": {
                 "description": "List all data sources for a specific knowledge base",
@@ -24244,6 +24302,849 @@
                 ]
             }
         },
+        "/training/config": {
+            "get": {
+                "description": "返回全局教师模型 ID、当前重排服务 active/candidate 版本与语料/黄金集统计（仅系统管理员）。",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Regulatory Training"
+                ],
+                "summary": "获取重排训练与模型总览配置",
+                "responses": {
+                    "200": {
+                        "description": "训练配置与统计",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": true
+                        }
+                    },
+                    "403": {
+                        "description": "需要系统管理员权限",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_Tencent_WeKnora_internal_errors.AppError"
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "Bearer": []
+                    }
+                ]
+            },
+            "put": {
+                "description": "更新全局教师模型 ID（regulation.teacher_model_id），仅系统管理员可操作。",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Regulatory Training"
+                ],
+                "summary": "更新全局教师模型配置",
+                "parameters": [
+                    {
+                        "description": "教师模型配置",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/github_com_Tencent_WeKnora_internal_application_service_regulation.UpdateTrainingConfigRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "更新后的训练配置",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": true
+                        }
+                    },
+                    "400": {
+                        "description": "参数无效",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_Tencent_WeKnora_internal_errors.AppError"
+                        }
+                    },
+                    "403": {
+                        "description": "需要系统管理员权限",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_Tencent_WeKnora_internal_errors.AppError"
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "Bearer": []
+                    }
+                ]
+            }
+        },
+        "/training/exports": {
+            "get": {
+                "description": "列出历史导出的云端微调训练包记录（仅系统管理员）。",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Regulatory Training"
+                ],
+                "summary": "获取训练包导出历史",
+                "responses": {
+                    "200": {
+                        "description": "训练包导出列表",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": true
+                        }
+                    },
+                    "403": {
+                        "description": "需要系统管理员权限",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_Tencent_WeKnora_internal_errors.AppError"
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "Bearer": []
+                    }
+                ]
+            },
+            "post": {
+                "description": "仅打包 active 状态的 training_samples（永不包含黄金集），产出符合 trainer/dataset.py 契约的 samples.jsonl 与 manifest.json 压缩包（仅系统管理员）。",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Regulatory Training"
+                ],
+                "summary": "导出云端微调训练包（Zip）",
+                "responses": {
+                    "201": {
+                        "description": "新建的导出记录",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": true
+                        }
+                    },
+                    "403": {
+                        "description": "需要系统管理员权限",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_Tencent_WeKnora_internal_errors.AppError"
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "Bearer": []
+                    }
+                ]
+            }
+        },
+        "/training/exports/{id}/download": {
+            "get": {
+                "description": "下载指定训练导出记录对应的二进制 zip 归档文件（仅系统管理员）。",
+                "produces": [
+                    "application/zip"
+                ],
+                "tags": [
+                    "Regulatory Training"
+                ],
+                "summary": "下载训练包 Zip 文件",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "训练导出 ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "训练包 zip 文件",
+                        "schema": {
+                            "type": "file"
+                        }
+                    },
+                    "403": {
+                        "description": "需要系统管理员权限",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_Tencent_WeKnora_internal_errors.AppError"
+                        }
+                    },
+                    "404": {
+                        "description": "导出文件不存在",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_Tencent_WeKnora_internal_errors.AppError"
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "Bearer": []
+                    }
+                ]
+            }
+        },
+        "/training/golden-items": {
+            "get": {
+                "description": "列出本地门禁评测专用黄金集条目（永不导出至云端训练），支持按 trap_only 过滤（仅系统管理员）。",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Regulatory Training"
+                ],
+                "summary": "获取本地黄金集条目列表",
+                "parameters": [
+                    {
+                        "type": "boolean",
+                        "description": "是否仅列出陷阱题",
+                        "name": "trap_only",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "黄金集条目列表",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": true
+                        }
+                    },
+                    "400": {
+                        "description": "参数无效",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_Tencent_WeKnora_internal_errors.AppError"
+                        }
+                    },
+                    "403": {
+                        "description": "需要系统管理员权限",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_Tencent_WeKnora_internal_errors.AppError"
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "Bearer": []
+                    }
+                ]
+            },
+            "post": {
+                "description": "新增一条用于本地门禁评测的黄金集条目（仅系统管理员）。",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Regulatory Training"
+                ],
+                "summary": "创建黄金集条目",
+                "parameters": [
+                    {
+                        "description": "黄金集条目",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/github_com_Tencent_WeKnora_internal_application_service_regulation.GoldenItemInput"
+                        }
+                    }
+                ],
+                "responses": {
+                    "201": {
+                        "description": "创建成功的黄金集条目",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": true
+                        }
+                    },
+                    "400": {
+                        "description": "参数无效",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_Tencent_WeKnora_internal_errors.AppError"
+                        }
+                    },
+                    "403": {
+                        "description": "需要系统管理员权限",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_Tencent_WeKnora_internal_errors.AppError"
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "Bearer": []
+                    }
+                ]
+            }
+        },
+        "/training/golden-items/{id}": {
+            "put": {
+                "description": "修改黄金集条目的问法、期望条款、混淆干扰项或陷阱标记（仅系统管理员）。",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Regulatory Training"
+                ],
+                "summary": "更新黄金集条目",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "黄金集条目 ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "黄金集更新内容",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/github_com_Tencent_WeKnora_internal_application_service_regulation.GoldenItemInput"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "更新后的黄金集条目",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": true
+                        }
+                    },
+                    "400": {
+                        "description": "参数无效",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_Tencent_WeKnora_internal_errors.AppError"
+                        }
+                    },
+                    "403": {
+                        "description": "需要系统管理员权限",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_Tencent_WeKnora_internal_errors.AppError"
+                        }
+                    },
+                    "404": {
+                        "description": "条目不存在",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_Tencent_WeKnora_internal_errors.AppError"
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "Bearer": []
+                    }
+                ]
+            },
+            "delete": {
+                "description": "软删除一条黄金集条目（仅系统管理员）。",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Regulatory Training"
+                ],
+                "summary": "删除黄金集条目",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "黄金集条目 ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "删除结果",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": true
+                        }
+                    },
+                    "403": {
+                        "description": "需要系统管理员权限",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_Tencent_WeKnora_internal_errors.AppError"
+                        }
+                    },
+                    "404": {
+                        "description": "条目不存在",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_Tencent_WeKnora_internal_errors.AppError"
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "Bearer": []
+                    }
+                ]
+            }
+        },
+        "/training/models": {
+            "get": {
+                "description": "列出所有已导入、评测中、已拒绝、在线及已退役的重排模型版本（仅系统管理员）。",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Regulatory Training"
+                ],
+                "summary": "获取重排模型版本列表",
+                "responses": {
+                    "200": {
+                        "description": "模型版本列表",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": true
+                        }
+                    },
+                    "403": {
+                        "description": "需要系统管理员权限",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_Tencent_WeKnora_internal_errors.AppError"
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "Bearer": []
+                    }
+                ]
+            },
+            "post": {
+                "description": "接收 multipart/form-data（file=weights.tar.gz, version, sha256, export_id），校验版本名与 SHA-256 并安全解压至重排模型目录（仅系统管理员）。",
+                "consumes": [
+                    "multipart/form-data"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Regulatory Training"
+                ],
+                "summary": "导入微调重排模型权重包",
+                "parameters": [
+                    {
+                        "type": "file",
+                        "description": "weights.tar.gz 压缩包",
+                        "name": "file",
+                        "in": "formData",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "模型版本标识（^[a-zA-Z0-9._-]+$）",
+                        "name": "version",
+                        "in": "formData",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "可选 64 位十六进制 SHA-256 校验值",
+                        "name": "sha256",
+                        "in": "formData"
+                    },
+                    {
+                        "type": "string",
+                        "description": "可选关联的训练导出 ID",
+                        "name": "export_id",
+                        "in": "formData"
+                    }
+                ],
+                "responses": {
+                    "201": {
+                        "description": "导入的模型版本记录",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": true
+                        }
+                    },
+                    "400": {
+                        "description": "归档或校验无效",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_Tencent_WeKnora_internal_errors.AppError"
+                        }
+                    },
+                    "403": {
+                        "description": "需要系统管理员权限",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_Tencent_WeKnora_internal_errors.AppError"
+                        }
+                    },
+                    "409": {
+                        "description": "版本号已存在",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_Tencent_WeKnora_internal_errors.AppError"
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "Bearer": []
+                    }
+                ]
+            }
+        },
+        "/training/models/{id}/activate": {
+            "post": {
+                "description": "要求目标版本已通过黄金集门禁评测（eval_report.gate_passed=true），原子提升 candidate -\u003e active 并退役旧版本（仅系统管理员）。",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Regulatory Training"
+                ],
+                "summary": "热切换上线候选重排模型",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "模型版本 ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "已上线的模型版本",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": true
+                        }
+                    },
+                    "400": {
+                        "description": "未通过门禁评测",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_Tencent_WeKnora_internal_errors.AppError"
+                        }
+                    },
+                    "403": {
+                        "description": "需要系统管理员权限",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_Tencent_WeKnora_internal_errors.AppError"
+                        }
+                    },
+                    "404": {
+                        "description": "模型版本不存在",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_Tencent_WeKnora_internal_errors.AppError"
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "Bearer": []
+                    }
+                ]
+            }
+        },
+        "/training/models/{id}/evaluate": {
+            "post": {
+                "description": "将目标版本加载至 mivo-reranker candidate 槽位，逐条对比 active 与 candidate 的 MRR@10、Recall@5 与陷阱题零退化门禁（仅系统管理员）。",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Regulatory Training"
+                ],
+                "summary": "执行本地黄金集门禁评测",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "模型版本 ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "包含 eval_report 的模型版本",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": true
+                        }
+                    },
+                    "400": {
+                        "description": "黄金集为空或加载失败",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_Tencent_WeKnora_internal_errors.AppError"
+                        }
+                    },
+                    "403": {
+                        "description": "需要系统管理员权限",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_Tencent_WeKnora_internal_errors.AppError"
+                        }
+                    },
+                    "404": {
+                        "description": "模型版本不存在",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_Tencent_WeKnora_internal_errors.AppError"
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "Bearer": []
+                    }
+                ]
+            }
+        },
+        "/training/models/{id}/rollback": {
+            "post": {
+                "description": "调用 mivo-reranker /reload 切回指定已退役或已通过门禁的版本并更新在线状态（仅系统管理员）。",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Regulatory Training"
+                ],
+                "summary": "一键回滚至历史重排模型版本",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "模型版本 ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "回滚后生效的模型版本",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": true
+                        }
+                    },
+                    "400": {
+                        "description": "目标版本不可回滚",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_Tencent_WeKnora_internal_errors.AppError"
+                        }
+                    },
+                    "403": {
+                        "description": "需要系统管理员权限",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_Tencent_WeKnora_internal_errors.AppError"
+                        }
+                    },
+                    "404": {
+                        "description": "模型版本不存在",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_Tencent_WeKnora_internal_errors.AppError"
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "Bearer": []
+                    }
+                ]
+            }
+        },
+        "/training/samples": {
+            "get": {
+                "description": "分页列出重排训练语料，支持按 origin（synthetic/correction）和 state（active/rejected）过滤（仅系统管理员）。",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Regulatory Training"
+                ],
+                "summary": "查询训练样本列表",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "样本来源: synthetic | correction",
+                        "name": "origin",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "样本状态: active | rejected",
+                        "name": "state",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "description": "页码（默认 1）",
+                        "name": "page",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "description": "每页数量（默认 20，最大 200）",
+                        "name": "page_size",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "训练样本列表及总数",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": true
+                        }
+                    },
+                    "400": {
+                        "description": "过滤参数无效",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_Tencent_WeKnora_internal_errors.AppError"
+                        }
+                    },
+                    "403": {
+                        "description": "需要系统管理员权限",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_Tencent_WeKnora_internal_errors.AppError"
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "Bearer": []
+                    }
+                ]
+            }
+        },
+        "/training/samples/{id}": {
+            "patch": {
+                "description": "在 active 与 rejected 之间切换训练样本状态，控制是否参与训练包导出（仅系统管理员）。",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Regulatory Training"
+                ],
+                "summary": "更新训练样本状态",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "训练样本 ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "目标状态",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/internal_handler.updateTrainingSampleStateRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "更新后的训练样本",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": true
+                        }
+                    },
+                    "400": {
+                        "description": "参数无效",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_Tencent_WeKnora_internal_errors.AppError"
+                        }
+                    },
+                    "403": {
+                        "description": "需要系统管理员权限",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_Tencent_WeKnora_internal_errors.AppError"
+                        }
+                    },
+                    "404": {
+                        "description": "样本不存在",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_Tencent_WeKnora_internal_errors.AppError"
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "Bearer": []
+                    }
+                ]
+            }
+        },
+        "/training/synthesize": {
+            "post": {
+                "description": "按指定文档、空间或全公司所有开启制度模式的空间入队 regulation:synthesize 任务，生成一线口语化问法与难负例挖掘任务（仅系统管理员）。",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Regulatory Training"
+                ],
+                "summary": "触发教师模型合成造数",
+                "parameters": [
+                    {
+                        "description": "合成范围参数",
+                        "name": "request",
+                        "in": "body",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_Tencent_WeKnora_internal_application_service_regulation.TriggerSynthesizeRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "入队条款数",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": true
+                        }
+                    },
+                    "400": {
+                        "description": "参数无效或未配置教师模型",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_Tencent_WeKnora_internal_errors.AppError"
+                        }
+                    },
+                    "403": {
+                        "description": "需要系统管理员权限",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_Tencent_WeKnora_internal_errors.AppError"
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "Bearer": []
+                    }
+                ]
+            }
+        },
         "/user/favorites": {
             "get": {
                 "description": "Lists this user's starred resources in the current workspace for a given type",
@@ -26294,6 +27195,92 @@
                 "summary": {
                     "type": "string",
                     "x-agent": true
+                }
+            }
+        },
+        "github_com_Tencent_WeKnora_internal_application_service_regulation.CreateCitationCorrectionRequest": {
+            "type": "object",
+            "required": [
+                "query",
+                "wrong_clause_key",
+                "wrong_knowledge_id"
+            ],
+            "properties": {
+                "correct_clause_key": {
+                    "type": "string"
+                },
+                "correct_knowledge_id": {
+                    "type": "string"
+                },
+                "is_trap_candidate": {
+                    "type": "boolean"
+                },
+                "message_id": {
+                    "type": "string"
+                },
+                "query": {
+                    "type": "string"
+                },
+                "session_id": {
+                    "type": "string"
+                },
+                "wrong_clause_key": {
+                    "type": "string"
+                },
+                "wrong_knowledge_id": {
+                    "type": "string"
+                }
+            }
+        },
+        "github_com_Tencent_WeKnora_internal_application_service_regulation.GoldenItemInput": {
+            "type": "object",
+            "required": [
+                "expected",
+                "query"
+            ],
+            "properties": {
+                "distractors": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/github_com_Tencent_WeKnora_internal_types.ClauseRef"
+                    }
+                },
+                "expected": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/github_com_Tencent_WeKnora_internal_types.ClauseRef"
+                    }
+                },
+                "is_trap": {
+                    "type": "boolean"
+                },
+                "origin": {
+                    "$ref": "#/definitions/github_com_Tencent_WeKnora_internal_types.GoldenItemOrigin"
+                },
+                "query": {
+                    "type": "string"
+                }
+            }
+        },
+        "github_com_Tencent_WeKnora_internal_application_service_regulation.TriggerSynthesizeRequest": {
+            "type": "object",
+            "properties": {
+                "knowledge_base_id": {
+                    "type": "string"
+                },
+                "knowledge_id": {
+                    "type": "string"
+                },
+                "max_clauses": {
+                    "type": "integer"
+                }
+            }
+        },
+        "github_com_Tencent_WeKnora_internal_application_service_regulation.UpdateTrainingConfigRequest": {
+            "type": "object",
+            "properties": {
+                "teacher_model_id": {
+                    "type": "string"
                 }
             }
         },
@@ -29045,6 +30032,7 @@
                 "web_search",
                 "table_summary",
                 "table_column",
+                "regulation_table",
                 "wiki_page"
             ],
             "x-enum-varnames": [
@@ -29059,6 +30047,7 @@
                 "ChunkTypeWebSearch",
                 "ChunkTypeTableSummary",
                 "ChunkTypeTableColumn",
+                "ChunkTypeRegulationTable",
                 "ChunkTypeWikiPage"
             ]
         },
@@ -29241,6 +30230,20 @@
                     "maximum": 100000,
                     "minimum": 0,
                     "x-agent": true
+                }
+            }
+        },
+        "github_com_Tencent_WeKnora_internal_types.ClauseRef": {
+            "type": "object",
+            "properties": {
+                "clause_key": {
+                    "type": "string"
+                },
+                "knowledge_id": {
+                    "type": "string"
+                },
+                "title": {
+                    "type": "string"
                 }
             }
         },
@@ -30955,6 +31958,17 @@
                     "type": "number"
                 }
             }
+        },
+        "github_com_Tencent_WeKnora_internal_types.GoldenItemOrigin": {
+            "type": "string",
+            "enum": [
+                "manual",
+                "correction"
+            ],
+            "x-enum-varnames": [
+                "GoldenItemOriginManual",
+                "GoldenItemOriginCorrection"
+            ]
         },
         "github_com_Tencent_WeKnora_internal_types.GraphNode": {
             "type": "object",
@@ -38017,6 +39031,17 @@
                 }
             }
         },
+        "github_com_Tencent_WeKnora_internal_types.TrainingSampleState": {
+            "type": "string",
+            "enum": [
+                "active",
+                "rejected"
+            ],
+            "x-enum-varnames": [
+                "TrainingSampleStateActive",
+                "TrainingSampleStateRejected"
+            ]
+        },
         "github_com_Tencent_WeKnora_internal_types.UpdateMemberRoleRequest": {
             "type": "object",
             "required": [
@@ -45029,6 +46054,17 @@
                     "maxLength": 128,
                     "minLength": 1,
                     "x-agent": true
+                }
+            }
+        },
+        "internal_handler.updateTrainingSampleStateRequest": {
+            "type": "object",
+            "required": [
+                "state"
+            ],
+            "properties": {
+                "state": {
+                    "$ref": "#/definitions/github_com_Tencent_WeKnora_internal_types.TrainingSampleState"
                 }
             }
         },
