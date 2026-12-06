@@ -67,3 +67,45 @@ _Avoid_: Public toggle, API flag
 **API Key**:
 A credential issued to a **Member** authorizing external tools to retrieve content strictly within the intersection of the **Member**'s readable **Space**s, **Space**s with **External API Exposure** enabled, and non-**Personal Vault** **Space**s.
 _Avoid_: Token, secret
+
+## Regulatory Compliance
+
+**Regulation Mode**:
+An opt-in **Space**-level policy (disabled by default, toggled by a **Space Admin**) that treats the **Space**'s **Document**s as regulations: structure-aware **Clause** chunking, **Effectiveness Status** filtering, and external-model enrichment, backfilling existing **Document**s when turned on.
+_Avoid_: Compliance space, legal mode
+
+**Clause**:
+A unit of a regulation **Document** located by its structural path (part, chapter, section, article, paragraph, item, sub-item, or attachment), whose identity stays stable across re-parsing; one **Clause** may span several **Chunk**s and one **Chunk** may hold several short **Clause**s.
+_Avoid_: Article chunk, provision slice
+
+**Effectiveness Status**:
+The legal validity of a regulation **Document**: *Effective*, *Partially Amended*, *Repealed*, or *Not Yet Effective*; *Repealed* and *Not Yet Effective* **Document**s are excluded from retrieval by default, while **Document**s without a status are always retrievable.
+_Avoid_: Status, validity flag, parse status
+
+**Supersede Candidate**:
+A suspected pairing in which a newly added regulation **Document** is a new version of an older **Document** in the same **Space**, raised for a **Member** to decide whether the older one becomes *Repealed* or *Partially Amended*; an exact re-upload is a duplicate, not a **Supersede Candidate**.
+_Avoid_: Duplicate, conflict, version clash
+
+**Clause Relation**:
+A directed link from one **Clause** to another **Clause** or to an external regulation, typed as *references*, *amends*, *repeals*, *supplements*, or *exception to*.
+_Avoid_: Graph edge, link, citation
+
+**Citation Correction**:
+A **Member**'s judgment on an answer citation that marks the cited **Clause** as wrongly retrieved and optionally binds the correct **Clause**, becoming training evidence for the shared retrieval models.
+_Avoid_: Feedback, rating, thumbs-down
+
+**Golden Dataset**:
+A **System Admin**-curated set of queries with expected **Clause**s, including deliberately confusable trap queries, used only locally to gate whether new retrieval model weights may go live.
+_Avoid_: Test set, benchmark, eval set
+
+**Labeling Model**:
+The high-throughput, low-cost external language model a **Space** uses for bulk enrichment such as metadata extraction, **Tag**ging, and **Clause** interpretation.
+_Avoid_: Cheap model, fast model
+
+**Reasoning Model**:
+The flagship external language model that answers questions, resolves conflicts between **Clause**s, and writes cited reports.
+_Avoid_: Strong model, chat model
+
+**Teacher Model**:
+The company-wide external language model, configured by a **System Admin**, that synthesizes training queries for the shared retrieval models.
+_Avoid_: Generator model, synthetic model

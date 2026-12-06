@@ -130,11 +130,8 @@ after(async () => {
   else Reflect.deleteProperty(globalThis, 'history')
 })
 
-test('authenticated Member navigating directly to hidden LLM URLs is redirected to the knowledge workbench', async () => {
+test('authenticated Member navigating directly to hidden URLs is redirected to the knowledge workbench', async () => {
   const hiddenUrls = [
-    '/platform/creatChat',
-    '/platform/knowledge-bases/space-1/creatChat',
-    '/platform/chat/session-123',
     '/platform/agents',
     '/platform/automations',
     '/platform/automations/auto-42',
@@ -149,6 +146,23 @@ test('authenticated Member navigating directly to hidden LLM URLs is redirected 
       router.currentRoute.value.path,
       '/platform/knowledge-bases',
       `direct navigation to ${url} should redirect cleanly to /platform/knowledge-bases`,
+    )
+  }
+})
+
+test('authenticated Member navigating directly to Chat routes is allowed for Regulatory Review Mode', async () => {
+  const allowedChatUrls = [
+    '/platform/creatChat',
+    '/platform/knowledge-bases/space-1/creatChat',
+    '/platform/chat/session-123',
+  ]
+
+  for (const url of allowedChatUrls) {
+    await router.push(url)
+    assert.equal(
+      router.currentRoute.value.path,
+      url,
+      `direct navigation to ${url} should remain accessible in Regulatory Review Mode`,
     )
   }
 })

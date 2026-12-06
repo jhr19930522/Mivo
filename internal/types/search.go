@@ -247,6 +247,14 @@ type SearchResult struct {
 	// highlight anchoring in the slide-over reading drawer.
 	Anchor *SearchHitAnchor `json:"anchor,omitempty" gorm:"-"`
 
+	// ClauseKey identifies the structural regulatory Clause for this chunk
+	// (e.g. "a20", "a20.k2", "G4F.i1.1.1") when parsed under Regulation Mode.
+	ClauseKey string `json:"clause_key,omitempty"`
+
+	// ClauseLabel is the human-readable structural label of the Clause
+	// (e.g. "第二十条第二款"), hydrated from regulation_clauses.
+	ClauseLabel string `json:"clause_label,omitempty"`
+
 	// ContentRevision is the chunk edit revision at retrieval time.
 	// Internal only: used by the merge pipeline to decide whether source
 	// coordinates are still trustworthy.
@@ -298,6 +306,12 @@ type SearchParams struct {
 	// truncating to MatchCount. Only the hybrid-search API reads it; internal
 	// callers rerank on their own.
 	Rerank *RerankOptions `json:"rerank,omitempty"`
+	// RegulationFilter narrows retrieval by regulatory Effectiveness Status and
+	// regulation metadata (doc_number, effective_date range, business_lines).
+	RegulationFilter *RegulationFilter `json:"regulation_filter,omitempty"`
+	// ExcludeKnowledgeIDs omits chunks belonging to these Document IDs during
+	// retrieval (e.g. Repealed and Not Yet Effective regulations excluded by default).
+	ExcludeKnowledgeIDs []string `json:"exclude_knowledge_ids,omitempty"`
 }
 
 // Value implements the driver.Valuer interface, used to convert SearchResult to database value

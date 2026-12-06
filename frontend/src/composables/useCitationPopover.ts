@@ -103,7 +103,9 @@ export function useCitationPopover(rootRef: Ref<HTMLElement | null>, options: Ci
   const openKb = async (el: HTMLElement, retry = false) => {
     // Embedded hover historically loads the raw ID; drawer highlights resolve aliases.
     const chunkId = isChat ? resolveChunkId(el) : el.getAttribute('data-chunk-id') || ''
-    const title = el.getAttribute('data-doc') || ''
+    const baseTitle = el.getAttribute('data-doc') || ''
+    const clauseLabel = (el.getAttribute('data-clause-label') || '').trim()
+    const title = clauseLabel && baseTitle ? `${baseTitle} · ${clauseLabel}` : (baseTitle || clauseLabel)
     if (!chunkId) return
     const version = ++requestVersion
     float.value.type = 'kb'
@@ -194,7 +196,8 @@ export function useCitationPopover(rootRef: Ref<HTMLElement | null>, options: Ci
 
   const openDrawerForCitation = (payload: ReferenceHighlightTarget) => {
     const refs = options?.getKnowledgeReferences?.() || []
-    if (!referencesDrawer || !refs.length) return false
+    const canResolveClauseDirectly = Boolean(payload.openSource && payload.clauseKey && payload.knowledgeId)
+    if (!referencesDrawer || (!refs.length && !canResolveClauseDirectly)) return false
     // A delayed hover or an in-flight load must not resurrect a popup after
     // the user has opened the references drawer instead.
     reset()
@@ -222,10 +225,20 @@ export function useCitationPopover(rootRef: Ref<HTMLElement | null>, options: Ci
       e.preventDefault()
       e.stopPropagation()
       const chunkId = resolveChunkId(kbEl)
+      const knowledgeId = (kbEl.getAttribute('data-knowledge-id') || '').trim()
+      const clauseKey = (kbEl.getAttribute('data-clause-key') || '').trim()
+      const clauseLabel = (kbEl.getAttribute('data-clause-label') || '').trim()
       // Chat opens the cited document at the cited passage; the embed has no
       // access to original files and keeps the reference list.
-      const source = isChat ? { anchorText: citationAnchorText(kbEl), openSource: true,
-        documentTitle: kbEl.getAttribute('data-doc') || '', knowledgeBaseId: kbEl.getAttribute('data-kb-id') || '' } : {}
+      const source = isChat ? {
+        anchorText: citationAnchorText(kbEl),
+        openSource: true,
+        documentTitle: kbEl.getAttribute('data-doc') || '',
+        knowledgeBaseId: kbEl.getAttribute('data-kb-id') || '',
+        ...(knowledgeId ? { knowledgeId } : {}),
+        ...(clauseKey ? { clauseKey } : {}),
+        ...(clauseLabel ? { clauseLabel } : {}),
+      } : {}
       if (openDrawerForCitation({ chunkId, ...source })) return
       void openKb(kbEl, true)
       return

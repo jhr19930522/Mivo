@@ -1,11 +1,16 @@
 import { ref, reactive } from "vue";
 import { storeToRefs } from "pinia";
 import { formatStringDate } from "../utils/index";
+import type {
+  EffectivenessSource,
+  EffectivenessStatus,
+  ListKnowledgeFilesParams,
+  RegulationMetaSource,
+} from "@/api/knowledge-base/index";
 import {
   listKnowledgeFiles,
   getKnowledgeDetails,
   getKnowledgeDetailsCon,
-  type ListKnowledgeFilesParams,
 } from "@/api/knowledge-base/index";
 import { knowledgeStore } from "@/stores/knowledge";
 import { useRoute } from 'vue-router';
@@ -22,6 +27,7 @@ export default function (knowledgeBaseId?: string) {
     time: "",
     md: [] as any[],
     id: "",
+    creator_id: "",
     total: 0,
     type: "",
     source: "",
@@ -39,6 +45,13 @@ export default function (knowledgeBaseId?: string) {
     chunkLoading: false,
     chunkLoadError: "",
     tags: [] as Array<{ id: string; name: string; color?: string }>,
+    doc_number: "",
+    issuing_authority: "",
+    effective_date: null as string | null,
+    effectiveness_status: null as EffectivenessStatus | null,
+    effectiveness_source: null as EffectivenessSource | null,
+    business_lines: [] as string[],
+    regulation_meta_source: {} as RegulationMetaSource,
   });
   let knowledgeListGeneration = 0;
   let detailRequestGeneration = 0;
@@ -103,6 +116,7 @@ export default function (knowledgeBaseId?: string) {
       time: "",
       md: [],
       id: "",
+      creator_id: item?.creator_id || "",
       type: "",
       source: "",
       metadata: {},
@@ -118,6 +132,13 @@ export default function (knowledgeBaseId?: string) {
 	  custom_metadata: {},
       chunkLoadError: "",
       tags: item?.tags ? [...item.tags] : [],
+      doc_number: item?.doc_number || "",
+      issuing_authority: item?.issuing_authority || "",
+      effective_date: item?.effective_date ?? null,
+      effectiveness_status: item?.effectiveness_status ?? null,
+      effectiveness_source: item?.effectiveness_source ?? null,
+      business_lines: Array.isArray(item?.business_lines) ? [...item.business_lines] : [],
+      regulation_meta_source: item?.regulation_meta_source ? { ...item.regulation_meta_source } : {},
     });
     getKnowledgeDetails(item.id)
       .then((result: any) => {
@@ -128,6 +149,7 @@ export default function (knowledgeBaseId?: string) {
             title: data.file_name || data.title || data.source || t('knowledgeBase.untitledDocument'),
             time: formatStringDate(new Date(data.updated_at)),
             id: data.id,
+            creator_id: data.creator_id || item?.creator_id || '',
             type: data.type || 'file',
             source: data.source || '',
             metadata: data.metadata || {},
@@ -142,6 +164,13 @@ export default function (knowledgeBaseId?: string) {
             error_message: data.error_message || '',
 			custom_metadata: data.custom_metadata || {},
             tags: data.tags?.length ? data.tags : (item?.tags || []),
+            doc_number: data.doc_number || '',
+            issuing_authority: data.issuing_authority || '',
+            effective_date: data.effective_date ?? null,
+            effectiveness_status: data.effectiveness_status ?? null,
+            effectiveness_source: data.effectiveness_source ?? null,
+            business_lines: Array.isArray(data.business_lines) ? [...data.business_lines] : [],
+            regulation_meta_source: data.regulation_meta_source ? { ...data.regulation_meta_source } : {},
           });
         }
       })

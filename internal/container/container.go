@@ -58,6 +58,7 @@ import (
 	"github.com/Tencent/WeKnora/internal/application/service/file"
 	"github.com/Tencent/WeKnora/internal/application/service/indexscheduler"
 	"github.com/Tencent/WeKnora/internal/application/service/memory"
+	"github.com/Tencent/WeKnora/internal/application/service/regulation"
 	"github.com/Tencent/WeKnora/internal/application/service/retriever"
 	"github.com/Tencent/WeKnora/internal/application/service/sandboxalloc"
 	"github.com/Tencent/WeKnora/internal/browserskill"
@@ -174,6 +175,7 @@ func BuildContainer(container *dig.Container) *dig.Container {
 	must(container.Provide(repository.NewKnowledgeBaseRepository))
 	must(container.Provide(repository.NewSpaceMemberRepository))
 	must(container.Provide(repository.NewKnowledgeRepository))
+	must(container.Provide(repository.NewRegulationRepository))
 	must(container.Provide(repository.NewKnowledgeSpanRepository))
 	must(container.Provide(repository.NewChunkRepository))
 	must(container.Provide(repository.NewKnowledgeTagRepository))
@@ -295,6 +297,7 @@ func BuildContainer(container *dig.Container) *dig.Container {
 		wikiRepo interfaces.WikiPageRepository,
 		spaceMemberService interfaces.SpaceMemberService,
 		memberAPIKeyService interfaces.MemberAPIKeyService,
+		regulationRepo interfaces.RegulationRepository,
 	) interfaces.KnowledgeBaseService {
 		svc := service.NewKnowledgeBaseService(
 			repo, kgRepo, chunkRepo, shareRepo, kbShareService,
@@ -308,6 +311,11 @@ func BuildContainer(container *dig.Container) *dig.Container {
 		}); ok {
 			aware.SetMemberAPIKeyService(memberAPIKeyService)
 		}
+		if aware, ok := svc.(interface {
+			SetRegulationRepository(interfaces.RegulationRepository)
+		}); ok {
+			aware.SetRegulationRepository(regulationRepo)
+		}
 		return svc
 	}))
 	must(container.Provide(service.NewGraphSearchService))
@@ -317,6 +325,7 @@ func BuildContainer(container *dig.Container) *dig.Container {
 	) // KBShareService must be registered before KnowledgeService and KnowledgeTagService
 	must(container.Provide(service.NewAgentShareService))
 	must(container.Provide(service.NewKnowledgeService))
+	must(container.Provide(regulation.NewService))
 	must(container.Provide(service.NewSpanTracker))
 	must(container.Provide(service.NewChunkService))
 	must(container.Provide(service.NewKnowledgeTagService))
@@ -348,6 +357,7 @@ func BuildContainer(container *dig.Container) *dig.Container {
 	must(container.Provide(service.NewKnowledgePostProcessService, dig.Name("knowledgePostProcess")))
 	must(container.Provide(service.NewKnowledgeAutoTagService, dig.Name("knowledgeAutoTag")))
 	must(container.Provide(service.NewSpaceAutoTagBackfillService, dig.Name("spaceAutoTagBackfill")))
+	must(container.Provide(service.NewKnowledgeRegulationService, dig.Name("knowledgeRegulation")))
 	must(container.Provide(service.NewKnowledgeBaseProfileService))
 	must(container.Provide(func(s *service.KnowledgeBaseProfileService) interfaces.KnowledgeBaseProfileService {
 		return s
@@ -665,6 +675,11 @@ func BuildContainer(container *dig.Container) *dig.Container {
 	must(container.Provide(indexscheduler.NewScheduler))
 	must(container.Invoke(startSpaceIndexScheduler))
 	logger.Debugf(ctx, "[Container] Space Cron indexing scheduler registered")
+	must(container.Provide(func(repo interfaces.RegulationRepository) *regulation.EffectivenessScheduler {
+		return regulation.NewEffectivenessScheduler(repo)
+	}))
+	must(container.Invoke(startRegulationServices))
+	logger.Debugf(ctx, "[Container] Regulation services and daily effectiveness scheduler registered")
 	must(container.Provide(chatpipeline.NewEventManager))
 	must(container.Invoke(chatpipeline.NewPluginSearch))
 	must(container.Invoke(chatpipeline.NewPluginRerank))
@@ -713,6 +728,16 @@ func BuildContainer(container *dig.Container) *dig.Container {
 			WithWorkspaceCleaner(*sandboxalloc.WorkspaceCleaner)
 		}); ok {
 			svc.WithWorkspaceCleaner(c)
+		}
+	}))
+	must(container.Invoke(func(
+		s interfaces.SessionService,
+		regulationRepo interfaces.RegulationRepository,
+	) {
+		if aware, ok := s.(interface {
+			SetRegulationRepository(interfaces.RegulationRepository)
+		}); ok {
+			aware.SetRegulationRepository(regulationRepo)
 		}
 	}))
 	// Deleting a Web account retires that account's sessions before the user
@@ -793,6 +818,7 @@ func BuildContainer(container *dig.Container) *dig.Container {
 	must(container.Provide(handler.NewKnowledgeBaseHandler))
 	must(container.Provide(handler.NewGraphSearchHandler))
 	must(container.Provide(handler.NewKnowledgeHandler))
+	must(container.Provide(handler.NewRegulationHandler))
 	must(container.Provide(handler.NewChunkHandler))
 	must(container.Provide(handler.NewFAQHandler))
 	must(container.Provide(handler.NewTagHandler))
@@ -2306,6 +2332,31 @@ func startSpaceIndexScheduler(
 		logger.Warnf(context.Background(), "[Container] space index scheduler start failed: %v", err)
 	}
 	cleaner.RegisterWithName("SpaceIndexScheduler", func() error {
+		sched.StopWithin(cleanupStepTimeout)
+		return nil
+	})
+}
+
+// startRegulationServices wires RegulationRepository into KnowledgeService and
+// starts the daily Effectiveness Status transition scheduler (Wave 1.3 / 1.5).
+func startRegulationServices(
+	sched *regulation.EffectivenessScheduler,
+	regRepo interfaces.RegulationRepository,
+	knowledgeSvc interfaces.KnowledgeService,
+	cleaner interfaces.ResourceCleaner,
+) {
+	if aware, ok := knowledgeSvc.(interface {
+		SetRegulationRepository(interfaces.RegulationRepository)
+	}); ok && regRepo != nil {
+		aware.SetRegulationRepository(regRepo)
+	}
+	if sched == nil {
+		return
+	}
+	if err := sched.Start(context.Background()); err != nil {
+		logger.Warnf(context.Background(), "[Container] regulation effectiveness scheduler start failed: %v", err)
+	}
+	cleaner.RegisterWithName("RegulationEffectivenessScheduler", func() error {
 		sched.StopWithin(cleanupStepTimeout)
 		return nil
 	})

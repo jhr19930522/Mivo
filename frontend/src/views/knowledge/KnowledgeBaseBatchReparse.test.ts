@@ -94,7 +94,7 @@ async function setup(t: TestContext, initialRows: Row[] = [row('doc')]) {
     '@/composables/useAssistantPageContext': { useAssistantPageContext() {} },
     '@/utils/kbPermission': { permissionCanEditKB: () => true, permissionCanManageKB: () => true },
     '@/utils/knowledgeDeletion': {}, '@/utils/knowledgeTrace': {},
-    '@/utils/knowledgeProcessingStall': stall, '@/api/wiki': {}, '@/api/knowledge-base': {},
+    '@/utils/knowledgeProcessingStall': stall, '@/api/wiki': {}, '@/api/regulation': {}, '@/api/knowledge-base': {},
     '@/api/knowledge-base/index': {
       batchQueryKnowledge, batchReparseKnowledge,
       listKnowledgeFolders: async () => ({ data: { folders: [{ path: 'other', name: 'other' }] } }),

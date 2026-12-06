@@ -53,6 +53,12 @@ import {
   knowledgeSemanticSearch,
   type KnowledgeFolderTree,
 } from "@/api/knowledge-base/index";
+import {
+  listSupersedeCandidates,
+  type EffectivenessStatus,
+  type SupersedeCandidate,
+  type SupersedeResolveAction,
+} from '@/api/regulation';
 import { isBatchDownloadableKnowledge } from './knowledgeDownloadFileName';
 import { waitForKnowledgeDeletion } from '@/utils/knowledgeDeletion';
 import { knowledgeSpansPayloadHasTrace } from '@/utils/knowledgeTrace';
@@ -65,6 +71,16 @@ import KbUploadSourceDropdown from './components/KbUploadSourceDropdown.vue';
 import KbFolderTree from './components/KbFolderTree.vue';
 import WorkbenchLeftPane from './components/WorkbenchLeftPane.vue';
 import BatchTagDialog from './components/BatchTagDialog.vue';
+import SupersedeCandidatesDrawer from './components/SupersedeCandidatesDrawer.vue';
+import {
+  EFFECTIVENESS_STATUS_ORDER,
+  canResolveSupersedeCandidates,
+  collectSpaceBusinessLines,
+  filterDocumentsByRegulation,
+  hasActiveRegulationFilter,
+  isSpaceRegulationModeEnabled,
+} from './regulationDisplay';
+import type { RegulationMetadataSnapshot } from '../../components/regulationMetadataState';
 import { isWorkbenchHiddenKbTab, isWorkbenchOnlyMode } from '../../config/mivoMode';
 import { pickDefaultSpaceId, type WorkbenchSpaceItem } from './workbenchSpaces';
 import { createWorkbenchDrawerScrollState, shouldCloseDrawerOnEscape } from './workbenchDrawer';
@@ -134,6 +150,7 @@ const kbLoading = ref(false);
 const kbListLoading = ref(false);
 const docListLoading = ref(true);
 const isFAQ = computed(() => (kbInfo.value?.type || '') === 'faq');
+const isRegulationMode = computed(() => !isFAQ.value && isSpaceRegulationModeEnabled(kbInfo.value));
 const isWiki = computed(() => !workbenchOnly && !!kbInfo.value?.indexing_strategy?.wiki_enabled);
 const validTabs = ['documents', 'wiki', 'graph', 'gallery'] as const
 type KbTab = typeof validTabs[number]
@@ -405,6 +422,56 @@ const canMutateKnowledge = computed(() => {
   if (authStore.hasRole('admin')) return true;
   return authStore.hasRole('contributor');
 });
+
+const canResolveSupersede = computed(() =>
+  canResolveSupersedeCandidates(effectiveSpaceRole.value, canEdit.value),
+);
+
+const supersedeCandidates = ref<SupersedeCandidate[]>([]);
+const supersedeCandidatesLoading = ref(false);
+const supersedeDrawerVisible = ref(false);
+let supersedeRequestSeq = 0;
+const pendingSupersedeCount = computed(() => supersedeCandidates.value.length);
+
+const loadSupersedeCandidates = async (targetKbId: string) => {
+  const seq = ++supersedeRequestSeq;
+  if (!targetKbId || !isRegulationMode.value || typeof listSupersedeCandidates !== 'function') {
+    supersedeCandidates.value = [];
+    supersedeCandidatesLoading.value = false;
+    return;
+  }
+  supersedeCandidatesLoading.value = true;
+  try {
+    const res = await listSupersedeCandidates(targetKbId, 'pending');
+    if (seq !== supersedeRequestSeq || !isCurrentKb(targetKbId)) return;
+    const rows = Array.isArray(res?.data) ? res.data : [];
+    supersedeCandidates.value = rows.filter((item) => item && item.state === 'pending');
+  } catch {
+    // Fail-silent when the endpoint is unavailable, returns 404, or is empty.
+    if (seq === supersedeRequestSeq) {
+      supersedeCandidates.value = [];
+    }
+  } finally {
+    if (seq === supersedeRequestSeq) {
+      supersedeCandidatesLoading.value = false;
+    }
+  }
+};
+
+watch(
+  [kbId, isRegulationMode],
+  ([newKbId, enabled]) => {
+    supersedeDrawerVisible.value = false;
+    if (newKbId && enabled) {
+      void loadSupersedeCandidates(newKbId);
+    } else {
+      supersedeRequestSeq++;
+      supersedeCandidates.value = [];
+      supersedeCandidatesLoading.value = false;
+    }
+  },
+  { immediate: true },
+);
 
 // Phase 1 Viewer download rule: any Member with Viewer or higher access to a
 // readable Space can download original Documents (single and batch).
@@ -886,6 +953,42 @@ const sourceOptions = computed(() => [
 ]);
 // Date range as [start, end] in "YYYY-MM-DD" form (t-date-range-picker default).
 const updatedTimeRange = ref<string[]>([]);
+const selectedEffectivenessStatus = ref<EffectivenessStatus | ''>('');
+const selectedBusinessLines = ref<string[]>([]);
+const effectivenessFilterOptions = computed<Array<{ value: EffectivenessStatus | ''; label: string }>>(() => [
+  { value: '', label: t('knowledgeBase.regulation.filterAll') },
+  { value: EFFECTIVENESS_STATUS_ORDER[0], label: t('knowledgeBase.regulation.statusEffective') },
+  { value: EFFECTIVENESS_STATUS_ORDER[1], label: t('knowledgeBase.regulation.statusPartiallyAmended') },
+  { value: EFFECTIVENESS_STATUS_ORDER[2], label: t('knowledgeBase.regulation.statusRepealed') },
+  { value: EFFECTIVENESS_STATUS_ORDER[3], label: t('knowledgeBase.regulation.statusNotYetEffective') },
+]);
+const availableBusinessLines = computed(() => {
+  const discovered = collectSpaceBusinessLines(cardList.value || []);
+  const combined = new Set<string>([...discovered, ...selectedBusinessLines.value]);
+  return Array.from(combined).sort((a, b) => a.localeCompare(b));
+});
+const businessLineSelectOptions = computed(() =>
+  availableBusinessLines.value.map((line) => ({ label: line, value: line })),
+);
+const regulationFilterActive = computed(() =>
+  isRegulationMode.value
+  && hasActiveRegulationFilter({
+    effectivenessStatus: selectedEffectivenessStatus.value,
+    businessLines: selectedBusinessLines.value,
+  }),
+);
+const displayedCardList = computed(() => {
+  const items = cardList.value || [];
+  if (!isRegulationMode.value) return items;
+  return filterDocumentsByRegulation(items, {
+    effectivenessStatus: selectedEffectivenessStatus.value,
+    businessLines: selectedBusinessLines.value,
+  });
+});
+const clearRegulationFilters = () => {
+  selectedEffectivenessStatus.value = '';
+  selectedBusinessLines.value = [];
+};
 const filtersExpanded = ref(false);
 const activeFilterCount = computed(() =>
   [selectedFileType.value, selectedParseStatus.value, selectedSource.value,
@@ -896,6 +999,7 @@ const clearDocumentFilters = () => {
   selectedParseStatus.value = '';
   selectedSource.value = '';
   updatedTimeRange.value = [];
+  clearRegulationFilters();
   handleTagFilterChange([]);
 };
 // Disable any date after today so users cannot filter into the future.
@@ -986,6 +1090,8 @@ const isFiltering = computed(() =>
     parseStatus: selectedParseStatus.value,
     source: selectedSource.value,
     timeRange: updatedTimeRange.value,
+    effectivenessStatus: isRegulationMode.value ? selectedEffectivenessStatus.value : '',
+    businessLines: isRegulationMode.value ? selectedBusinessLines.value : [],
   }),
 );
 // A row's folder is worth showing only when the list can span folders.
@@ -1006,7 +1112,7 @@ const folderBreadcrumbs = computed(() => buildFolderBreadcrumbs(selectedFolderPa
 // and in the empty state below. Filtering searches the subtree instead and
 // reports only the flat result set, so it adds no folder number.
 const folderContentsCount = computed<{ documents: number; folders: number }>(() => ({
-  documents: total.value,
+  documents: regulationFilterActive.value ? displayedCardList.value.length : total.value,
   folders: isFiltering.value ? 0 : childFolders(folderTree.value, selectedFolderPath.value).length,
 }));
 // A folder with no sub-folders would otherwise end the breadcrumb with
@@ -1047,6 +1153,12 @@ const filterParams = computed(() => {
     source: selectedSource.value || undefined,
     start_time: start ? `${start} 00:00:00` : undefined,
     end_time: end ? `${end} 23:59:59` : undefined,
+    effectiveness_status: isRegulationMode.value && selectedEffectivenessStatus.value
+      ? selectedEffectivenessStatus.value
+      : undefined,
+    business_lines: isRegulationMode.value && selectedBusinessLines.value.length > 0
+      ? selectedBusinessLines.value.join(',')
+      : undefined,
     ...getDocumentSortParams(selectedDocumentSort.value),
     folder_path: selectedFolderPath.value,
     // Filtering searches descendants; browsing shows this folder's documents.
@@ -1604,6 +1716,7 @@ const loadKnowledgeList = async () => {
       creator_id: item.creator_id,
       is_pinned: item.is_pinned,
       knowledge_count: item.knowledge_count,
+      regulation_config: item.regulation_config,
     }));
 
     // Also include shared knowledge bases from orgStore
@@ -1618,6 +1731,7 @@ const loadKnowledgeList = async () => {
         creator_id: (s.knowledge_base as any).creator_id,
         knowledge_count: s.knowledge_base.knowledge_count,
         permission: s.permission,
+        regulation_config: (s.knowledge_base as any).regulation_config,
       }));
 
     // Merge and deduplicate by id (my KBs take precedence)
@@ -1688,6 +1802,7 @@ watch(() => kbId.value, (newKbId, oldKbId) => {
     uiStore.clearSelectedTagIds();
     folderTree.value = null;
     selectedFolderPath.value = ROOT_FOLDER_PATH;
+    clearRegulationFilters();
   }
   if (newKbId) {
     writeLastSpaceId(newKbId);
@@ -1748,6 +1863,13 @@ watch(selectedFileType, (newVal, oldVal) => {
 // 监听解析状态/来源/更新时间范围筛选变化（与文件类型行为一致）
 watch([selectedParseStatus, selectedSource, updatedTimeRange], () => {
   if (kbId.value) {
+    resetPage();
+    loadKnowledgeFiles(kbId.value);
+  }
+}, { deep: true });
+
+watch([selectedEffectivenessStatus, selectedBusinessLines], () => {
+  if (kbId.value && isRegulationMode.value) {
     resetPage();
     loadKnowledgeFiles(kbId.value);
   }
@@ -2765,8 +2887,46 @@ const syncDocumentSummaryState = (state: { id?: string; summary_status?: string;
   }
 };
 
+const syncDocumentRegulationMetadata = (state: { id?: string } & RegulationMetadataSnapshot) => {
+  if (!state?.id) return;
+  const card = (cardList.value || []).find((item: any) => item.id === state.id) as any;
+  if (!card) return;
+  card.doc_number = state.doc_number || '';
+  card.issuing_authority = state.issuing_authority || '';
+  card.effective_date = state.effective_date ?? null;
+  card.effectiveness_status = state.effectiveness_status ?? null;
+  card.effectiveness_source = state.effectiveness_source ?? null;
+  card.business_lines = Array.isArray(state.business_lines) ? [...state.business_lines] : [];
+  card.regulation_meta_source = state.regulation_meta_source ? { ...state.regulation_meta_source } : {};
+};
+
+const handleSupersedeResolved = async (payload: {
+  candidate: SupersedeCandidate;
+  action: SupersedeResolveAction;
+}) => {
+  const targetKbId = kbId.value;
+  if (!targetKbId) return;
+  await Promise.all([
+    loadSupersedeCandidates(targetKbId),
+    loadKnowledgeFiles(targetKbId),
+  ]);
+  if (
+    isCardDetails.value
+    && details.id
+    && payload?.candidate?.old_knowledge_id === details.id
+  ) {
+    getCardDetails({ id: details.id });
+  }
+};
+
+const openSupersedeDocument = (knowledgeId: string) => {
+  if (!knowledgeId) return;
+  supersedeDrawerVisible.value = false;
+  openSourceDoc(knowledgeId);
+};
+
 const toggleSelectRow = (id: string, checked: boolean, shiftKey?: boolean) => {
-  const items = cardList.value || [];
+  const items = displayedCardList.value || [];
   const idx = items.findIndex((i: KnowledgeCard) => i.id === id);
   if (shiftKey && lastSelectedIndex >= 0 && idx >= 0) {
     const [s, e] = idx < lastSelectedIndex
@@ -2790,9 +2950,9 @@ const onCardGridCheckboxChange = (id: string, checked: boolean, ctx?: { e?: Even
 
 const toggleSelectAll = (checked: boolean) => {
   if (checked) {
-    for (const item of cardList.value || []) selectedIds.value.add(item.id);
+    for (const item of displayedCardList.value || []) selectedIds.value.add(item.id);
   } else {
-    for (const item of cardList.value || []) selectedIds.value.delete(item.id);
+    for (const item of displayedCardList.value || []) selectedIds.value.delete(item.id);
   }
 };
 
@@ -3067,7 +3227,7 @@ const handleListAction = (
 
 // Clear selection on filter/tag/kb change to avoid acting on hidden items.
 watch(
-  [selectedTagIds, docSearchKeyword, selectedFileType, selectedParseStatus, selectedSource, updatedTimeRange, kbId],
+  [selectedTagIds, docSearchKeyword, selectedFileType, selectedParseStatus, selectedSource, updatedTimeRange, selectedEffectivenessStatus, selectedBusinessLines, kbId],
   () => {
     clearSelection();
   },
@@ -3150,6 +3310,9 @@ const handleKBEditorSuccess = (kbIdValue: string, meta?: { autoTagBackfillTrigge
             </h2>
             <!-- 标题行右侧的动作锚点：聚拢"信息"和"设置"两个圆形按钮。 -->
             <div class="kb-title-actions">
+              <span v-if="isRegulationMode" class="kb-regulation-mode-badge" data-testid="space-regulation-mode-badge">
+                {{ $t('knowledgeBase.regulation.modeBadge') }}
+              </span>
               <KBInfoPopover v-if="kbInfo && !authStore.isLiteMode" :kb-info="kbInfo"
                 :supported-file-types="[...supportedFileTypes]" />
               <t-tooltip v-if="canManage" :content="$t('knowledgeBase.settings')" placement="top">
@@ -3160,6 +3323,17 @@ const handleKBEditorSuccess = (kbIdValue: string, meta?: { autoTagBackfillTrigge
             </div>
           </div>
           <p v-if="kbInfo?.description" class="document-subtitle">{{ kbInfo.description }}</p>
+          <button
+            v-if="isRegulationMode && pendingSupersedeCount > 0"
+            type="button"
+            class="supersede-notice-banner"
+            data-testid="supersede-candidates-notice"
+            @click="supersedeDrawerVisible = true"
+          >
+            <t-icon name="info-circle" class="supersede-notice-banner__icon" />
+            <span>{{ $t('knowledgeBase.regulation.supersedeNoticeBanner', { count: pendingSupersedeCount }) }}</span>
+            <span class="supersede-notice-banner__action">{{ $t('knowledgeBase.regulation.supersedeReviewAction') }} →</span>
+          </button>
           <p v-if="canEdit && unsupportedFileTypes.length" class="parser-hint" @click="goToParserSettings">
             <t-icon name="info-circle" class="parser-hint-icon" />
             <span>{{$t('knowledgeBase.unsupportedTypesHint', {
@@ -3322,7 +3496,7 @@ const handleKBEditorSuccess = (kbIdValue: string, meta?: { autoTagBackfillTrigge
                       </section>
                     </template>
                   </t-popup>
-                  <button v-if="viewMode === 'grid' && (canDownloadKnowledge || canMutateKnowledge) && cardList.length"
+                  <button v-if="viewMode === 'grid' && (canDownloadKnowledge || canMutateKnowledge) && displayedCardList.length"
                     type="button" class="doc-filter-toggle doc-batch-toggle" :class="{ active: batchMode }" :aria-pressed="batchMode"
                     :disabled="batchDeleting || batchReparsing || batchTagging || batchDownloading"
                     @click="toggleBatchMode">
@@ -3385,9 +3559,56 @@ const handleKBEditorSuccess = (kbIdValue: string, meta?: { autoTagBackfillTrigge
                   </div>
                 </div>
               </div>
+              <div
+                v-if="isRegulationMode"
+                class="regulation-filter-bar"
+                data-testid="regulation-filter-bar"
+                :aria-label="$t('knowledgeBase.regulation.filterBarAriaLabel')"
+              >
+                <div class="regulation-status-pills" role="group" :aria-label="$t('knowledgeBase.regulation.effectivenessStatusLabel')">
+                  <button
+                    v-for="opt in effectivenessFilterOptions"
+                    :key="opt.value || 'all'"
+                    type="button"
+                    class="regulation-status-pill"
+                    :class="[
+                      { active: selectedEffectivenessStatus === opt.value },
+                      opt.value ? `is-${opt.value}` : 'is-all',
+                    ]"
+                    :data-effectiveness-filter="opt.value || 'all'"
+                    :aria-pressed="selectedEffectivenessStatus === opt.value"
+                    @click="selectedEffectivenessStatus = opt.value"
+                  >
+                    {{ opt.label }}
+                  </button>
+                </div>
+                <div class="regulation-filter-bar__right">
+                  <t-select
+                    v-model="selectedBusinessLines"
+                    class="regulation-business-lines-select"
+                    size="small"
+                    multiple
+                    clearable
+                    filterable
+                    creatable
+                    :min-collapsed-num="1"
+                    :options="businessLineSelectOptions"
+                    :placeholder="$t('knowledgeBase.regulation.businessLinesFilterPlaceholder')"
+                  />
+                  <button
+                    v-if="regulationFilterActive"
+                    type="button"
+                    class="regulation-filter-clear"
+                    data-testid="regulation-filter-clear"
+                    @click="clearRegulationFilters"
+                  >
+                    {{ $t('knowledgeBase.clearFilters') }}
+                  </button>
+                </div>
+              </div>
               <div class="doc-scroll-container"
                 :class="{
-                  'is-empty': !cardList.length && !visibleSubFolders.length && !docListLoading,
+                  'is-empty': !displayedCardList.length && !visibleSubFolders.length && !docListLoading,
                   'is-marquee-active': docMarqueeVisible,
                 }"
                 ref="knowledgeScroll" @scroll="handleScroll" @mousedown="onDocMarqueeMouseDown">
@@ -3442,9 +3663,9 @@ const handleKBEditorSuccess = (kbIdValue: string, meta?: { autoTagBackfillTrigge
                     </div>
                   </div>
                 </div>
-                <template v-else-if="(cardList.length || visibleSubFolders.length) && viewMode === 'grid'">
+                <template v-else-if="(displayedCardList.length || visibleSubFolders.length) && viewMode === 'grid'">
                   <DocumentCardView :kb-id="kbId"
-                    :items="cardList"
+                    :items="displayedCardList"
                     :folder-options="folderOptions"
                     :sub-folders="visibleSubFolders"
                     :selected-ids="selectedIds"
@@ -3477,8 +3698,8 @@ const handleKBEditorSuccess = (kbIdValue: string, meta?: { autoTagBackfillTrigge
                     @update:move-mode="(mode: any) => moveMode = mode"
                   />
                 </template>
-                <template v-else-if="(cardList.length || visibleSubFolders.length) && viewMode === 'list'">
-                  <DocumentListView :kb-id="kbId" :items="cardList" :folder-options="folderOptions"
+                <template v-else-if="(displayedCardList.length || visibleSubFolders.length) && viewMode === 'list'">
+                  <DocumentListView :kb-id="kbId" :items="displayedCardList" :folder-options="folderOptions"
                     :sub-folders="visibleSubFolders"
                     :selected-ids="selectedIds"
                     :active-document-id="isCardDetails ? details.id : ''"
@@ -3543,7 +3764,9 @@ const handleKBEditorSuccess = (kbIdValue: string, meta?: { autoTagBackfillTrigge
           <DocContent v-if="workbenchOnly && shownKbTab === 'documents'" ref="docContentRef" :docked="workbenchOnly"
             :visible="isCardDetails" :details="details" :canEditKB="canMutateDocument(details)"
             :canDownloadKB="canDownloadKnowledge" :kbId="kbId" :locate="activeDrawerLocate"
-            @closeDoc="closeDoc" @getDoc="getDoc" @summaryStateChange="syncDocumentSummaryState">
+            :regulationMode="isRegulationMode"
+            @closeDoc="closeDoc" @getDoc="getDoc" @summaryStateChange="syncDocumentSummaryState"
+            @regulationMetadataChange="syncDocumentRegulationMetadata">
           </DocContent>
         </div>
       </template>
@@ -3552,8 +3775,20 @@ const handleKBEditorSuccess = (kbIdValue: string, meta?: { autoTagBackfillTrigge
       <DocContent v-if="!workbenchOnly || shownKbTab !== 'documents'" ref="docContentRef" :docked="false"
         :visible="isCardDetails" :details="details" :canEditKB="canMutateDocument(details)"
         :canDownloadKB="canDownloadKnowledge" :kbId="kbId" :locate="activeDrawerLocate"
-        @closeDoc="closeDoc" @getDoc="getDoc" @summaryStateChange="syncDocumentSummaryState">
+        :regulationMode="isRegulationMode"
+        @closeDoc="closeDoc" @getDoc="getDoc" @summaryStateChange="syncDocumentSummaryState"
+        @regulationMetadataChange="syncDocumentRegulationMetadata">
       </DocContent>
+
+      <SupersedeCandidatesDrawer
+        v-if="isRegulationMode"
+        v-model:visible="supersedeDrawerVisible"
+        :candidates="supersedeCandidates"
+        :loading="supersedeCandidatesLoading"
+        :can-resolve="canResolveSupersede"
+        @resolved="handleSupersedeResolved"
+        @open-document="openSupersedeDocument"
+      />
     </div>
   </template>
   <template v-else>
@@ -4549,6 +4784,137 @@ const handleKBEditorSuccess = (kbIdValue: string, meta?: { autoTagBackfillTrigge
     color: inherit;
     padding: 0 2px;
     border-radius: var(--app-radius-xs);
+  }
+}
+
+.kb-regulation-mode-badge {
+  display: inline-flex;
+  align-items: center;
+  height: 24px;
+  padding: 0 10px;
+  border-radius: var(--app-radius-pill);
+  background: color-mix(in srgb, var(--td-brand-color) 12%, transparent);
+  color: var(--td-brand-color);
+  font-size: var(--app-text-xs);
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.supersede-notice-banner {
+  display: inline-flex;
+  align-items: center;
+  align-self: flex-start;
+  gap: 6px;
+  margin-top: 6px;
+  padding: 4px 10px;
+  border: 1px solid var(--td-warning-color-3);
+  border-radius: var(--app-radius-sm);
+  background: var(--td-warning-color-1);
+  color: var(--td-warning-color-7);
+  font-size: var(--app-text-sm);
+  cursor: pointer;
+  transition: background-color var(--app-motion-fast) ease, border-color var(--app-motion-fast) ease;
+
+  &:hover {
+    background: var(--td-warning-color-2);
+    border-color: var(--td-warning-color);
+  }
+}
+
+.supersede-notice-banner__icon {
+  flex-shrink: 0;
+}
+
+.supersede-notice-banner__action {
+  font-weight: 500;
+}
+
+.regulation-filter-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  padding: 8px 0 4px;
+  border-bottom: 1px solid var(--td-component-stroke);
+}
+
+.regulation-status-pills {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.regulation-status-pill {
+  height: 26px;
+  padding: 0 10px;
+  border: 1px solid var(--td-component-stroke);
+  border-radius: var(--app-radius-pill);
+  background: var(--td-bg-color-container);
+  color: var(--td-text-color-secondary);
+  font-size: var(--app-text-xs);
+  font-weight: 500;
+  cursor: pointer;
+  transition: border-color var(--app-motion-fast) ease, background-color var(--app-motion-fast) ease, color var(--app-motion-fast) ease;
+
+  &:hover {
+    border-color: var(--td-brand-color);
+    color: var(--td-text-color-primary);
+  }
+
+  &.active {
+    background: var(--app-selection-bg);
+    border-color: var(--td-brand-color);
+    color: var(--td-brand-color);
+  }
+
+  &.active.is-effective {
+    background: var(--td-success-color-1);
+    border-color: var(--td-success-color);
+    color: var(--td-success-color-7);
+  }
+
+  &.active.is-partially_amended {
+    background: var(--td-warning-color-1);
+    border-color: var(--td-warning-color);
+    color: var(--td-warning-color-7);
+  }
+
+  &.active.is-repealed {
+    background: var(--td-error-color-1);
+    border-color: var(--td-error-color);
+    color: var(--td-error-color-7);
+  }
+
+  &.active.is-not_yet_effective {
+    background: color-mix(in srgb, #2563eb 10%, var(--td-bg-color-secondarycontainer));
+    border-color: color-mix(in srgb, #2563eb 55%, var(--td-component-border));
+    color: color-mix(in srgb, #2563eb 80%, var(--td-text-color-primary));
+  }
+}
+
+.regulation-filter-bar__right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.regulation-business-lines-select {
+  width: 210px;
+}
+
+.regulation-filter-clear {
+  border: 0;
+  padding: 0 4px;
+  background: transparent;
+  color: var(--td-text-color-secondary);
+  font-size: var(--app-text-xs);
+  cursor: pointer;
+  transition: color var(--app-motion-fast) ease;
+
+  &:hover {
+    color: var(--td-brand-color);
   }
 }
 

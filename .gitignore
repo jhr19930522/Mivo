@@ -64,3 +64,6 @@ miniprogram/project.private.config.json
 
 # Locally built BrowserSkill runtime and extension bundles
 /artifacts/browserskill/
+
+# Local regulatory document corpus (large/proprietary; use sanitized fixtures in tests)
+/testdata/regulation/

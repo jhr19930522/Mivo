@@ -14,6 +14,7 @@ import (
 	"github.com/Tencent/WeKnora/internal/application/access"
 	"github.com/Tencent/WeKnora/internal/application/repository"
 	"github.com/Tencent/WeKnora/internal/application/service"
+	"github.com/Tencent/WeKnora/internal/application/service/regulation"
 	"github.com/Tencent/WeKnora/internal/config"
 	"github.com/Tencent/WeKnora/internal/errors"
 	apperrors "github.com/Tencent/WeKnora/internal/errors"
@@ -403,6 +404,10 @@ func (h *KnowledgeBaseHandler) HybridSearch(c *gin.Context) {
 		return
 	}
 	if err := req.Rerank.Validate(); err != nil {
+		_ = c.Error(apperrors.NewBadRequestError(err.Error()))
+		return
+	}
+	if err := regulation.ValidateFilter(req.RegulationFilter); err != nil {
 		_ = c.Error(apperrors.NewBadRequestError(err.Error()))
 		return
 	}
@@ -856,6 +861,9 @@ type UpdateKnowledgeBaseRequest struct {
 	// ExternalAPIEnabled toggles Mivo Space External API Exposure (ADR-0005).
 	// Optional: nil means "no change". Forbidden (400) when true on Personal Vaults.
 	ExternalAPIEnabled *bool `json:"external_api_enabled,omitempty"`
+	// RegulationConfig toggles opt-in Regulation Mode for this Space (GLOSSARY.md).
+	// Optional: nil means "no change". Accepted either at top level or inside config.
+	RegulationConfig *types.RegulationConfig `json:"regulation_config,omitempty"`
 	// IndexScheduleMode / IndexCronExpr allow updating Space indexing schedule
 	// either at top level or inside config.
 	IndexScheduleMode *types.IndexScheduleMode `json:"index_schedule_mode,omitempty"`
@@ -951,6 +959,14 @@ func (h *KnowledgeBaseHandler) UpdateKnowledgeBase(c *gin.Context) {
 		}
 		if req.Config.ExternalAPIEnabled == nil {
 			req.Config.ExternalAPIEnabled = req.ExternalAPIEnabled
+		}
+	}
+	if req.RegulationConfig != nil {
+		if req.Config == nil {
+			req.Config = &types.KnowledgeBaseConfig{ChunkingConfig: currentKB.ChunkingConfig}
+		}
+		if req.Config.RegulationConfig == nil {
+			req.Config.RegulationConfig = req.RegulationConfig
 		}
 	}
 	if req.Config != nil && req.Config.ExternalAPIEnabled != nil && *req.Config.ExternalAPIEnabled &&
@@ -1069,6 +1085,8 @@ type PatchKnowledgeBaseRequest struct {
 	Wiki *types.WikiConfig `json:"wiki_config"`
 	// Automatic tagging.
 	AutoTag *types.AutoTagConfig `json:"auto_tag_config"`
+	// Regulation Mode settings.
+	Regulation *types.RegulationConfig `json:"regulation_config"`
 	// AI description of the knowledge base.
 	Profile *types.KnowledgeBaseProfileConfig `json:"profile_config"`
 	// Image captions.
@@ -1214,6 +1232,17 @@ func applyKnowledgeBasePatch(
 	}
 	if _, ok := sections["auto_tag_config"]; ok && string(sections["auto_tag_config"]) != "null" {
 		cfg.AutoTagConfig = &autoTag
+	}
+
+	regCfg := types.RegulationConfig{}
+	if kb.RegulationConfig != nil {
+		regCfg = *kb.RegulationConfig
+	}
+	if err := merge("regulation_config", &regCfg); err != nil {
+		return out, err
+	}
+	if _, ok := sections["regulation_config"]; ok && string(sections["regulation_config"]) != "null" {
+		cfg.RegulationConfig = &regCfg
 	}
 
 	profile := types.KnowledgeBaseProfileConfig{}

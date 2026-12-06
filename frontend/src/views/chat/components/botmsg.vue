@@ -18,7 +18,7 @@
                 <RagPipelineProgress :session="session" :embedded-mode="embeddedMode" />
                 <AgentStreamDisplay v-if="session.isAgentMode" :session="session" :session-id="sessionId"
                     :user-query="userQuery" :rag-mode="true" :follow-up-loading="followUpLoading"
-                    :embedded-mode="embeddedMode" defer-tool-approvals
+                    :embedded-mode="embeddedMode" :review-mode="reviewMode" defer-tool-approvals
                     :can-fork="canFork"
                     :can-rewind="canRewind"
                     @fork="emit('fork', $event)"
@@ -35,7 +35,7 @@
                 <docInfo v-if="session.knowledge_references?.length" :session="session"></docInfo>
                 <AgentStreamDisplay :session="session" :session-id="sessionId" :user-query="userQuery"
                     v-if="session.isAgentMode" :follow-up-loading="followUpLoading"
-                    :embedded-mode="embeddedMode" defer-tool-approvals
+                    :embedded-mode="embeddedMode" :review-mode="reviewMode" defer-tool-approvals
                     :can-fork="canFork"
                     :can-rewind="canRewind"
                     @fork="emit('fork', $event)"
@@ -49,7 +49,13 @@
             <!-- 直接渲染完整内容，避免切分导致的问题，样式与 thinking 一致 -->
             <!-- 只有当有实际内容时才显示包围框 -->
             <div class="content-wrapper" v-if="hasActualContent">
-                <div class="ai-markdown-template markdown-content" v-stable-html="renderedHTML">
+                <ReviewModeAnswer
+                    v-if="isReviewAnswer"
+                    :content="typedAnswer"
+                    :render-markdown="renderBotMarkdown"
+                    :streaming="!session?.is_completed"
+                />
+                <div v-else class="ai-markdown-template markdown-content" v-stable-html="renderedHTML">
                 </div>
             </div>
             <!-- 复制和添加到知识库按钮 - 非 Agent 模式下显示 -->
@@ -158,6 +164,8 @@ import ChatRequestInfoButton from '@/components/ChatRequestInfoButton.vue';
 import ChatCitationFloat from '@/components/ChatCitationFloat.vue';
 import picturePreview from '@/components/picture-preview.vue';
 import ChatArtifactsDrawer from './ChatArtifactsDrawer.vue';
+import ReviewModeAnswer from '../review/ReviewModeAnswer.vue';
+import { isReviewModeAnswer } from '../review/reviewSections';
 import { isCollectingSkillArtifacts } from '@/utils/skillArtifacts';
 import { useArtifactArriveMotion } from '@/composables/useArtifactArriveMotion';
 import { useChatSandboxPanel } from '@/composables/useChatSandboxPanel';
@@ -258,6 +266,10 @@ const props = defineProps({
         default: false
     },
     canAskAssistant: {
+        type: Boolean,
+        default: false
+    },
+    reviewMode: {
         type: Boolean,
         default: false
     }
@@ -449,9 +461,7 @@ watch(
     { immediate: true },
 );
 
-// 单次渲染整个 Markdown 内容（替代 token-by-token，修复 KaTeX 公式在 streaming 时闪烁消失的问题）
-const renderedHTML = computed(() => {
-    const text = typedAnswer.value;
+const renderBotMarkdown = (text) => {
     if (!text || typeof text !== 'string') return '';
     return renderChatMarkdown(text, {
         renderer: markdownRenderer,
@@ -460,7 +470,14 @@ const renderedHTML = computed(() => {
         streaming: !props.session?.is_completed,
         knowledgeReferences: props.session?.knowledge_references,
     });
-});
+};
+
+const isReviewAnswer = computed(() =>
+    Boolean(props.reviewMode) && !props.embeddedMode && isReviewModeAnswer(typedAnswer.value),
+);
+
+// 单次渲染整个 Markdown 内容（替代 token-by-token，修复 KaTeX 公式在 streaming 时闪烁消失的问题）
+const renderedHTML = computed(() => renderBotMarkdown(typedAnswer.value));
 
 // 计算属性：判断是否有实际内容（非空且不只是空白）
 const hasActualContent = computed(() => {

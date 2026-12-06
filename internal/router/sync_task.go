@@ -263,6 +263,7 @@ type SyncTaskParams struct {
 	KnowledgePostProcess interfaces.TaskHandler `name:"knowledgePostProcess"`
 	KnowledgeAutoTag     interfaces.TaskHandler `name:"knowledgeAutoTag"`
 	SpaceAutoTagBackfill interfaces.TaskHandler `name:"spaceAutoTagBackfill"`
+	KnowledgeRegulation  interfaces.TaskHandler `name:"knowledgeRegulation"`
 	KnowledgeBaseProfile interfaces.TaskHandler `name:"knowledgeBaseProfile"`
 	WikiIngest           interfaces.TaskHandler `name:"wikiIngest"`
 	TemporaryDocument    interfaces.TemporaryDocumentService
@@ -295,6 +296,11 @@ func RegisterSyncHandlers(params SyncTaskParams) {
 	params.Executor.RegisterHandler(types.TypeKnowledgeAutoTag, params.KnowledgeAutoTag.Handle)
 	if params.SpaceAutoTagBackfill != nil {
 		params.Executor.RegisterHandler(types.TypeSpaceAutoTagBackfill, params.SpaceAutoTagBackfill.Handle)
+	}
+	if params.KnowledgeRegulation != nil {
+		params.Executor.RegisterHandler(types.TypeRegulationBackfill, params.KnowledgeRegulation.Handle)
+		params.Executor.RegisterHandler(types.TypeRegulationMetadata, params.KnowledgeRegulation.Handle)
+		params.Executor.RegisterHandler(types.TypeRegulationSupersede, params.KnowledgeRegulation.Handle)
 	}
 	params.Executor.RegisterHandler(types.TypeKnowledgeBaseProfile, params.KnowledgeBaseProfile.Handle)
 	params.Executor.RegisterHandler(types.TypeDataSourceSync, params.DataSourceService.ProcessSync)

@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 
+	"github.com/Tencent/WeKnora/internal/application/service/regulation"
 	"github.com/Tencent/WeKnora/internal/application/service/retriever"
 	apperrors "github.com/Tencent/WeKnora/internal/errors"
 	"github.com/Tencent/WeKnora/internal/logger"
@@ -192,8 +193,11 @@ func (s *knowledgeBaseService) HybridSearch(ctx context.Context,
 	params.MatchCount = normalizedMatchCount(params.MatchCount)
 
 	chunks, grantedCtx, err := s.hybridSearchCandidatesWithContext(ctx, id, params)
-	if err != nil || len(chunks) == 0 {
+	if err != nil {
 		return nil, err
+	}
+	if len(chunks) == 0 {
+		return []*types.SearchResult{}, nil
 	}
 
 	recordImageRecallDecision(grantedCtx, "fusion.candidate_selection", "",
@@ -257,6 +261,22 @@ func (s *knowledgeBaseService) hybridSearchCandidatesWithContext(ctx context.Con
 	ctx, err = s.authorizeKBAccessWithContext(ctx, kbs)
 	if err != nil {
 		return nil, ctx, err
+	}
+
+	// Enforce default Effectiveness Status exclusion and optional regulation
+	// metadata narrowing right after ACL succeeds and before embedding/fan-out.
+	authorizedKBIDs := make([]string, 0, len(kbs))
+	for _, authorizedKB := range kbs {
+		authorizedKBIDs = append(authorizedKBIDs, authorizedKB.ID)
+	}
+	var emptyResult bool
+	params, emptyResult, err = regulation.ResolveSearchFilter(ctx, s.regulationRepo, authorizedKBIDs, params)
+	if err != nil {
+		return nil, ctx, err
+	}
+	if emptyResult {
+		logger.Infof(ctx, "Regulation filter matched no documents for KBs %v; short-circuiting search", authorizedKBIDs)
+		return nil, ctx, nil
 	}
 
 	// Explicit embedding-model consistency check. Multi-KB searches that
@@ -553,6 +573,7 @@ func (s *knowledgeBaseService) buildRetrievalParams(
 				Threshold:                     params.VectorThreshold,
 				RetrieverType:                 types.VectorRetrieverType,
 				KnowledgeIDs:                  params.KnowledgeIDs,
+				ExcludeKnowledgeIDs:           params.ExcludeKnowledgeIDs,
 				TagIDs:                        params.TagIDs,
 				KnowledgeType:                 knowledgeType,
 				ExcludeGeneratedQuestionKBIDs: generatedQuestionKBIDs(kbIDs, questionOffKBIDs),
@@ -583,6 +604,7 @@ func (s *knowledgeBaseService) buildRetrievalParams(
 			Threshold:                     params.KeywordThreshold,
 			RetrieverType:                 types.KeywordsRetrieverType,
 			KnowledgeIDs:                  params.KnowledgeIDs,
+			ExcludeKnowledgeIDs:           params.ExcludeKnowledgeIDs,
 			TagIDs:                        params.TagIDs,
 			ExcludeGeneratedQuestionKBIDs: generatedQuestionKBIDs(docKeywordKBIDs, questionOffKBIDs),
 		})

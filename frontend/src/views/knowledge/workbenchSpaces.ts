@@ -6,6 +6,7 @@
  *   3. Personal Vault (`personal_vault`)
  */
 
+import type { RegulationConfig } from '../../api/regulation'
 import {
   groupSpacesByTier as groupCanonicalSpacesByTier,
   isSpaceType,
@@ -27,6 +28,7 @@ export interface WorkbenchSpaceItem extends SpaceTierItem {
   document_count?: number
   knowledge_count?: number
   permission?: string
+  regulation_config?: RegulationConfig
 }
 
 export interface SpaceGroup {

@@ -359,7 +359,32 @@ export default {
     attachmentReady: '解析完成',
     attachmentUploadFailed: '附件上傳失敗',
     attachmentParseFailed: '附件解析失敗',
-    attachmentStillProcessing: '附件 {name} 仍在解析，請稍候'
+    attachmentStillProcessing: '附件 {name} 仍在解析，請稍候',
+    review: {
+      modeLabel: '審查模式',
+      modeTooltip: '雙欄合規審查模式，右側常駐原文對照定位',
+      uncitedBadge: '無出處',
+      uncitedSummary: '{count} 條無出處',
+      uncitedBanner: '有 {count} 條結論未關聯條款出處，請結合法規原文人工覆核。',
+      allCited: '全部有出處',
+      filterBarTitle: '制度檢索範圍',
+      defaultEffectiveOnly: '預設僅現行有效 / 部分修訂',
+      activeFilterCount: '已選 {count} 項',
+      includeRepealed: '包含已廢止',
+      includeNotYetEffective: '包含尚未生效',
+      resetFilters: '重設',
+      docNumbersLabel: '文號',
+      docNumbersPlaceholder: '如：銀保監發〔2023〕1號，多個用逗號分隔',
+      effectiveDateRange: '生效日期',
+      effectiveFromPlaceholder: '起始日期',
+      effectiveToPlaceholder: '截止日期',
+      businessLinesLabel: '業務條線',
+      businessLinesPlaceholder: '如：零售金融、授信審批，多個用逗號分隔',
+      sourcePaneTitle: '原文對照',
+      sourcePanePlaceholderTitle: '點擊條款引用，在此核驗原文',
+      sourcePanePlaceholderDesc: '點擊左側回答中的法規或條款引用標籤，即可直接定位並高亮原文件頁碼或表格列。',
+      closeSplitPane: '退出審查模式'
+    }
   },
   createChat: {
     title: 'Hi，我是 WeKnora，讓你的知識觸手可及',

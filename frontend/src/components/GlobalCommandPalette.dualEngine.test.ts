@@ -170,6 +170,7 @@ async function mountWorkbenchPalette(options: { kbId?: string } = {}) {
           getKnowledgeDetails: async () => ({ data: { type: 'file', source: 'upload', file_type: 'md', file_name: '招聘制度.md', file_path: 'hr' } }),
           getChunkByIdOnly: async (id: string) => ({ data: { knowledge_id: 'doc-1', chunk_type: 'text', content_revision: 0, content: `Chunk ${id}`, source_locators: null } }),
         }
+        if (name === '@/api/regulation') return { getRegulationClause: async () => ({ data: null }) }
         if (name.startsWith('@/utils/')) return require(`../utils/${name.slice('@/utils/'.length)}.ts`)
         if (name.endsWith('.vue')) return { render: () => null }
         throw new Error(`Unexpected import: ${name}`)

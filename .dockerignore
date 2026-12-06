@@ -52,6 +52,7 @@ data/*.db
 data/*.db-wal
 data/*.db-shm
 test/data/mswag.txt
+testdata/regulation/
 
 # 敏感文件
 .env

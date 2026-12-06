@@ -5,6 +5,7 @@ import (
 	"slices"
 	"sync"
 
+	"github.com/Tencent/WeKnora/internal/application/service/regulation"
 	"github.com/Tencent/WeKnora/internal/logger"
 	"github.com/Tencent/WeKnora/internal/searchutil"
 	"github.com/Tencent/WeKnora/internal/types"
@@ -163,6 +164,9 @@ func (p *PluginSearchEntity) OnEvent(ctx context.Context,
 		if knowledge == nil || !chunk.IsEnabled {
 			continue
 		}
+		if !regulation.KnowledgeMatchesFilter(knowledge, chatManage.RegulationFilter) {
+			continue
+		}
 		entityResults = append(entityResults, chunk2SearchResult(chunk, knowledge))
 	}
 	searchutil.EnrichSearchResultsImageInfoOnly(ctx, p.chunkRepo, entityResults)
@@ -266,5 +270,6 @@ func chunk2SearchResult(chunk *types.Chunk, knowledge *types.Knowledge) *types.S
 		ChunkMetadata:           chunk.Metadata,
 		KnowledgeBaseID:         knowledge.KnowledgeBaseID,
 		SourceLocators:          chunk.SourceLocators,
+		ClauseKey:               chunk.ClauseKey,
 	}
 }

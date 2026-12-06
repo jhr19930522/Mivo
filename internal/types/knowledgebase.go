@@ -123,6 +123,9 @@ type KnowledgeBase struct {
 	QuestionGenerationConfig *QuestionGenerationConfig `yaml:"question_generation_config" json:"question_generation_config" gorm:"column:question_generation_config;type:json" extensions:"x-agent,x-agent-detail"`
 	// AutoTagConfig controls asynchronous association of existing tags after parsing.
 	AutoTagConfig *AutoTagConfig `yaml:"auto_tag_config" json:"auto_tag_config" gorm:"type:json" extensions:"x-agent,x-agent-detail"`
+	// RegulationConfig controls opt-in Regulation Mode for this Space (GLOSSARY.md).
+	// Disabled by default; toggled by a Space Admin.
+	RegulationConfig *RegulationConfig `yaml:"regulation_config" json:"regulation_config,omitempty" gorm:"column:regulation_config;type:jsonb" extensions:"x-agent,x-agent-detail"`
 	// ProfileConfig controls automatic generation of the knowledge-base
 	// description from per-document profiles (document knowledge bases only).
 	ProfileConfig *KnowledgeBaseProfileConfig `yaml:"profile_config" json:"profile_config" gorm:"column:profile_config;type:json" extensions:"x-agent,x-agent-detail"` //nolint:lll // one-line struct tag
@@ -191,6 +194,8 @@ type KnowledgeBaseConfig struct {
 	WikiConfig *WikiConfig `yaml:"wiki_config"             json:"wiki_config"`
 	// AutoTagConfig controls optional automatic association of existing KB tags.
 	AutoTagConfig *AutoTagConfig `yaml:"auto_tag_config" json:"auto_tag_config"`
+	// RegulationConfig controls opt-in Regulation Mode for this Space. nil means no change.
+	RegulationConfig *RegulationConfig `yaml:"regulation_config" json:"regulation_config,omitempty"`
 	// ProfileConfig controls optional automatic knowledge-base description
 	// generation. nil means "no change" when updating.
 	ProfileConfig *KnowledgeBaseProfileConfig `yaml:"profile_config" json:"profile_config"`
@@ -919,6 +924,7 @@ func (kb *KnowledgeBase) EnsureDefaults() {
 	if kb.Type != KnowledgeBaseTypeDocument {
 		kb.AutoTagConfig = nil
 		kb.ProfileConfig = nil
+		kb.RegulationConfig = nil
 	} else {
 		if kb.AutoTagConfig == nil {
 			skip := false
@@ -1064,6 +1070,11 @@ func (kb *KnowledgeBase) NeedsEmbeddingModel() bool {
 // to its configured Cron batch window instead of dispatching immediately on upload.
 func (kb *KnowledgeBase) IsCronIndexScheduled() bool {
 	return kb != nil && NormalizeIndexScheduleMode(kb.IndexScheduleMode) == IndexScheduleModeCron
+}
+
+// IsRegulationModeEnabled reports whether Regulation Mode is enabled for this Space.
+func (kb *KnowledgeBase) IsRegulationModeEnabled() bool {
+	return kb != nil && kb.RegulationConfig.IsEnabled()
 }
 
 // IsMultimodalEnabled 判断多模态是否启用，由 VLMConfig.IsEnabled() 决定。

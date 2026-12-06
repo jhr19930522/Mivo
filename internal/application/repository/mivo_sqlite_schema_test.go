@@ -32,6 +32,9 @@ var mivoCoreModels = []mivoModelSpec{
 	{table: "global_tag_dictionary", model: &types.GlobalTagDictionaryEntry{}},
 	{table: "knowledge_tags", model: &types.KnowledgeTag{}},
 	{table: "knowledge_tag_relations", model: &types.KnowledgeTagRelation{}},
+	{table: "chunks", model: &types.Chunk{}},
+	{table: "regulation_clauses", model: &types.RegulationClause{}},
+	{table: "supersede_candidates", model: &types.SupersedeCandidate{}},
 }
 
 func sqliteTableColumns(t *testing.T, db *gorm.DB, table string) map[string]bool {
@@ -125,6 +128,7 @@ func TestMivoSQLiteSchemaCoversAllGORMModelColumns(t *testing.T) {
 		CreatorID:          "alice",
 		EmbeddingModelID:   "mivo-bge-m3-1024",
 		SummaryModelID:     "summary-model",
+		RegulationConfig:   &types.RegulationConfig{Enabled: true},
 		CreatedAt:          now,
 		UpdatedAt:          now,
 	}
@@ -135,31 +139,50 @@ func TestMivoSQLiteSchemaCoversAllGORMModelColumns(t *testing.T) {
 	assert.True(t, gotKB.ExternalAPIEnabled)
 	assert.Equal(t, kb.IndexScheduleMode, gotKB.IndexScheduleMode)
 	assert.Equal(t, kb.IndexCronExpr, gotKB.IndexCronExpr)
+	assert.True(t, gotKB.IsRegulationModeEnabled())
 
+	effectiveDate := time.Date(2024, 5, 1, 0, 0, 0, 0, time.UTC)
+	effStatus := types.EffectivenessEffective
+	effSource := types.EffectivenessSourceManual
 	doc := &types.Knowledge{
-		ID:              uuid.NewString(),
-		TenantID:        1,
-		KnowledgeBaseID: kb.ID,
-		CreatorID:       "alice",
-		Type:            "file",
-		Title:           "招聘制度.pdf",
-		FileName:        "招聘制度.pdf",
-		FolderPath:      "人事/制度",
-		Pinyin:          "zhaopinzhidu",
-		PinyinInitials:  "zpzd",
-		FileType:        "pdf",
-		ParseStatus:     types.ParseStatusPendingIndex,
-		EnableStatus:    "enabled",
-		PreviewPDFPath:  "minio://mivo/preview/1.pdf",
-		PreviewStatus:   types.PreviewStatusReady,
-		CreatedAt:       now,
-		UpdatedAt:       now,
+		ID:                   uuid.NewString(),
+		TenantID:             1,
+		KnowledgeBaseID:      kb.ID,
+		CreatorID:            "alice",
+		Type:                 "file",
+		Title:                "招聘制度.pdf",
+		FileName:             "招聘制度.pdf",
+		FolderPath:           "人事/制度",
+		Pinyin:               "zhaopinzhidu",
+		PinyinInitials:       "zpzd",
+		FileType:             "pdf",
+		ParseStatus:          types.ParseStatusPendingIndex,
+		EnableStatus:         "enabled",
+		PreviewPDFPath:       "minio://mivo/preview/1.pdf",
+		PreviewStatus:        types.PreviewStatusReady,
+		DocNumber:            "银发〔2024〕1号",
+		IssuingAuthority:     "中国人民银行",
+		EffectiveDate:        &effectiveDate,
+		EffectivenessStatus:  &effStatus,
+		EffectivenessSource:  &effSource,
+		BusinessLines:        types.StringSliceJSON{"零售", "信贷"},
+		RegulationMetaSource: types.StringMapJSON{"doc_number": types.RegulationMetaSourceManual},
+		CreatedAt:            now,
+		UpdatedAt:            now,
 	}
 	require.NoError(t, db.Create(doc).Error)
 	var gotDoc types.Knowledge
 	require.NoError(t, db.First(&gotDoc, "id = ?", doc.ID).Error)
 	assert.Equal(t, doc.PinyinInitials, gotDoc.PinyinInitials)
 	assert.Equal(t, doc.PreviewStatus, gotDoc.PreviewStatus)
+	assert.Equal(t, doc.DocNumber, gotDoc.DocNumber)
+	assert.Equal(t, doc.IssuingAuthority, gotDoc.IssuingAuthority)
+	require.NotNil(t, gotDoc.EffectivenessStatus)
+	assert.Equal(t, types.EffectivenessEffective, *gotDoc.EffectivenessStatus)
+	require.NotNil(t, gotDoc.EffectivenessSource)
+	assert.Equal(t, types.EffectivenessSourceManual, *gotDoc.EffectivenessSource)
+	assert.Equal(t, types.StringSliceJSON{"零售", "信贷"}, gotDoc.BusinessLines)
+	assert.Equal(t, types.StringMapJSON{"doc_number": types.RegulationMetaSourceManual}, gotDoc.RegulationMetaSource)
 
 	member := &types.SpaceMember{
 		SpaceID:   kb.ID,
@@ -211,6 +234,65 @@ func TestMivoSQLiteSchemaCoversAllGORMModelColumns(t *testing.T) {
 		CreatedAt:   now,
 	}
 	require.NoError(t, db.Create(rel).Error)
+
+	chunk := &types.Chunk{
+		ID:              uuid.NewString(),
+		SeqID:           1,
+		TenantID:        1,
+		KnowledgeID:     doc.ID,
+		KnowledgeBaseID: kb.ID,
+		Content:         "第二十条 本办法适用于商业银行。",
+		ChunkIndex:      0,
+		IsEnabled:       true,
+		ClauseKey:       "a20",
+		CreatedAt:       now,
+		UpdatedAt:       now,
+	}
+	require.NoError(t, db.Create(chunk).Error)
+	var gotChunk types.Chunk
+	require.NoError(t, db.First(&gotChunk, "id = ?", chunk.ID).Error)
+	assert.Equal(t, "a20", gotChunk.ClauseKey)
+
+	regClause := &types.RegulationClause{
+		ID:              uuid.NewString(),
+		TenantID:        1,
+		KnowledgeBaseID: kb.ID,
+		KnowledgeID:     doc.ID,
+		ClauseKey:       "a20",
+		Label:           "第二十条",
+		Breadcrumb:      "第一章 总则 > 第二十条",
+		Ordinal:         1,
+		ContentHash:     strings.Repeat("b", 64),
+		ScenarioTags:    types.StringSliceJSON{"准入", "资本"},
+		EnrichStatus:    types.RegulationClauseEnrichNone,
+		CreatedAt:       now,
+		UpdatedAt:       now,
+	}
+	require.NoError(t, db.Create(regClause).Error)
+	var gotClause types.RegulationClause
+	require.NoError(t, db.First(&gotClause, "id = ?", regClause.ID).Error)
+	assert.Equal(t, regClause.ClauseKey, gotClause.ClauseKey)
+	assert.Equal(t, types.StringSliceJSON{"准入", "资本"}, gotClause.ScenarioTags)
+
+	sim := float32(0.92)
+	overlap := float32(0.75)
+	cand := &types.SupersedeCandidate{
+		ID:              uuid.NewString(),
+		TenantID:        1,
+		KnowledgeBaseID: kb.ID,
+		NewKnowledgeID:  doc.ID,
+		OldKnowledgeID:  uuid.NewString(),
+		Kind:            types.SupersedeKindNewVersion,
+		TitleSimilarity: &sim,
+		ClauseOverlap:   &overlap,
+		State:           types.SupersedeStatePending,
+		CreatedAt:       now,
+	}
+	require.NoError(t, db.Create(cand).Error)
+	var gotCand types.SupersedeCandidate
+	require.NoError(t, db.First(&gotCand, "id = ?", cand.ID).Error)
+	assert.Equal(t, types.SupersedeKindNewVersion, gotCand.Kind)
+	assert.Equal(t, types.SupersedeStatePending, gotCand.State)
 }
 
 var (
@@ -351,8 +433,8 @@ func TestMivoSQLiteSchemaMatchesMivoMigrations(t *testing.T) {
 	require.NoError(t, err)
 	sort.Strings(matches)
 
-	// Confirm baseline Mivo migrations 000138..000143 are all inspected.
-	requiredPrefixes := []string{"000138_", "000139_", "000140_", "000141_", "000142_", "000143_"}
+	// Confirm baseline Mivo migrations 000138..000144 are all inspected.
+	requiredPrefixes := []string{"000138_", "000139_", "000140_", "000141_", "000142_", "000143_", "000144_"}
 	for _, prefix := range requiredPrefixes {
 		found := false
 		for _, p := range matches {
@@ -420,7 +502,7 @@ func TestMivoSQLiteSchemaMatchesMivoMigrations(t *testing.T) {
 }
 
 var reInlineMivoCreateTable = regexp.MustCompile(
-	`(?i)CREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?(knowledge_bases|knowledges|space_members|member_api_keys|global_tag_dictionary|knowledge_tag_relations)\s*\(`,
+	`(?i)CREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?(knowledge_bases|knowledges|space_members|member_api_keys|global_tag_dictionary|knowledge_tag_relations|regulation_clauses|supersede_candidates)\s*\(`,
 )
 
 // TestMivoSQLiteNoDuplicateHandwrittenTestDDLs prevents handwritten SQLite DDL

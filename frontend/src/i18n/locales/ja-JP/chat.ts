@@ -582,6 +582,31 @@ export default {
     attachmentReady: '解析完了',
     attachmentUploadFailed: '添付ファイルのアップロードに失敗しました',
     attachmentParseFailed: '添付ファイルの解析に失敗しました',
-    attachmentStillProcessing: '添付ファイル{name}は解析中です'
+    attachmentStillProcessing: '添付ファイル{name}は解析中です',
+    review: {
+      modeLabel: 'レビューモード',
+      modeTooltip: '2カラム規程レビューモード（右ペインで原文を常時照合）',
+      uncitedBadge: '出典なし',
+      uncitedSummary: '出典なし {count} 件',
+      uncitedBanner: '条項の出典がない結論が {count} 件あります。原文を手動で確認してください。',
+      allCited: 'すべて出典あり',
+      filterBarTitle: '規程の検索範囲',
+      defaultEffectiveOnly: '現行有効・一部改正のみ（既定）',
+      activeFilterCount: '{count} 件適用中',
+      includeRepealed: '廃止済みを含める',
+      includeNotYetEffective: '未施行を含める',
+      resetFilters: 'リセット',
+      docNumbersLabel: '文書番号',
+      docNumbersPlaceholder: '例：規程第2023-1号（カンマ区切り）',
+      effectiveDateRange: '施行日',
+      effectiveFromPlaceholder: '開始日',
+      effectiveToPlaceholder: '終了日',
+      businessLinesLabel: '業務ライン',
+      businessLinesPlaceholder: '例：リテール、与信審査（カンマ区切り）',
+      sourcePaneTitle: '原文照合',
+      sourcePanePlaceholderTitle: '条項の引用をクリックして原文を確認',
+      sourcePanePlaceholderDesc: '左側の回答内の規程または条項バッジをクリックすると、該当するPDFページまたは表の行にジャンプして強調表示します。',
+      closeSplitPane: 'レビューモードを終了'
+    }
   }
 }

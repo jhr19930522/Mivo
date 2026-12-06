@@ -45,6 +45,7 @@ type AsynqTaskParams struct {
 	KnowledgePostProcess interfaces.TaskHandler `name:"knowledgePostProcess"`
 	KnowledgeAutoTag     interfaces.TaskHandler `name:"knowledgeAutoTag"`
 	SpaceAutoTagBackfill interfaces.TaskHandler `name:"spaceAutoTagBackfill"`
+	KnowledgeRegulation  interfaces.TaskHandler `name:"knowledgeRegulation"`
 	KnowledgeBaseProfile interfaces.TaskHandler `name:"knowledgeBaseProfile"`
 	WikiIngest           interfaces.TaskHandler `name:"wikiIngest"`
 	TemporaryDocument    interfaces.TemporaryDocumentService
@@ -308,6 +309,11 @@ func RunAsynqServer(params AsynqTaskParams) *asynq.ServeMux {
 	mux.HandleFunc(types.TypeKnowledgePostProcess, params.KnowledgePostProcess.Handle)
 	mux.HandleFunc(types.TypeKnowledgeAutoTag, params.KnowledgeAutoTag.Handle)
 	mux.HandleFunc(types.TypeSpaceAutoTagBackfill, params.SpaceAutoTagBackfill.Handle)
+	if params.KnowledgeRegulation != nil {
+		mux.HandleFunc(types.TypeRegulationBackfill, params.KnowledgeRegulation.Handle)
+		mux.HandleFunc(types.TypeRegulationMetadata, params.KnowledgeRegulation.Handle)
+		mux.HandleFunc(types.TypeRegulationSupersede, params.KnowledgeRegulation.Handle)
+	}
 	mux.HandleFunc(types.TypeKnowledgeBaseProfile, params.KnowledgeBaseProfile.Handle)
 
 	// Register data source sync handler

@@ -168,7 +168,7 @@ func (p *PluginIntoChatMessage) OnEvent(ctx context.Context,
 			for i, result := range docResults {
 				passage := getEnrichedPassageForChat(ctx, result)
 				contextOrder = append(contextOrder, result)
-				contextsBuilder.WriteString(fmt.Sprintf("<context id=\"DOC-%d\">%s</context>\n", i+1, passage))
+				contextsBuilder.WriteString(fmt.Sprintf("<context id=\"DOC-%d\"%s>%s</context>\n", i+1, formatContextClauseAttrs(result), passage))
 			}
 			contextsBuilder.WriteString("</source>")
 		}
@@ -179,7 +179,7 @@ func (p *PluginIntoChatMessage) OnEvent(ctx context.Context,
 			if i > 0 {
 				contextsBuilder.WriteString("\n")
 			}
-			contextsBuilder.WriteString(fmt.Sprintf("<context id=\"%d\">%s</context>", i+1, passage))
+			contextsBuilder.WriteString(fmt.Sprintf("<context id=\"%d\"%s>%s</context>", i+1, formatContextClauseAttrs(result), passage))
 		}
 	}
 
@@ -402,4 +402,18 @@ func appendImageChunkLinks(content, imageInfo string) string {
 // enrichContentWithImageInfo delegates to the shared searchutil implementation.
 func enrichContentWithImageInfo(_ context.Context, content string, imageInfoJSON string) string {
 	return searchutil.EnrichContentWithImageInfoForChat(content, imageInfoJSON)
+}
+
+func formatContextClauseAttrs(result *types.SearchResult) string {
+	if result == nil || (result.ClauseKey == "" && result.ClauseLabel == "") {
+		return ""
+	}
+	var b strings.Builder
+	if result.ClauseKey != "" {
+		fmt.Fprintf(&b, ` clause_key="%s"`, html.EscapeString(result.ClauseKey))
+	}
+	if result.ClauseLabel != "" {
+		fmt.Fprintf(&b, ` clause_label="%s"`, html.EscapeString(result.ClauseLabel))
+	}
+	return b.String()
 }

@@ -25,11 +25,8 @@ test('workbench-only mode defaults to enabled for Mivo Phase 1 and honors explic
   assert.equal(isWorkbenchOnlyMode({ VITE_MIVO_WORKBENCH_ONLY: false }), false)
 })
 
-test('hidden LLM routes redirect cleanly to the knowledge workbench when workbench-only mode is enabled', () => {
+test('hidden surfaces redirect cleanly to the knowledge workbench while Chat routes stay enabled', () => {
   const hiddenTargets = [
-    { name: 'globalCreatChat', path: '/platform/creatChat' },
-    { name: 'kbCreatChat', path: '/platform/knowledge-bases/space-1/creatChat' },
-    { name: 'chat', path: '/platform/chat/session-42' },
     { name: 'agentList', path: '/platform/agents' },
     { name: 'automationList', path: '/platform/automations' },
     { name: 'automationList', path: '/platform/automations/auto-9' },
@@ -37,8 +34,6 @@ test('hidden LLM routes redirect cleanly to the knowledge workbench when workben
     { name: 'toolbox', path: '/platform/toolbox' },
     { name: 'toolbox', path: '/platform/toolbox/skills' },
     // Path-only lookup (e.g. saved Lite deep-link path or raw URL)
-    { path: '/platform/chat/abc' },
-    { path: '/platform/knowledge-bases/space-1/creatChat' },
     { path: '/platform/agents' },
     { path: '/platform/automations/123' },
     { path: '/platform/artifacts' },
@@ -53,6 +48,12 @@ test('hidden LLM routes redirect cleanly to the knowledge workbench when workben
   }
 
   const allowedTargets = [
+    { name: 'globalCreatChat', path: '/platform/creatChat' },
+    { name: 'kbCreatChat', path: '/platform/knowledge-bases/space-1/creatChat' },
+    { name: 'chat', path: '/platform/chat/session-42' },
+    { path: '/platform/creatChat' },
+    { path: '/platform/chat/abc' },
+    { path: '/platform/knowledge-bases/space-1/creatChat' },
     { name: 'knowledgeBaseList', path: '/platform/knowledge-bases' },
     { name: 'knowledgeBaseDetail', path: '/platform/knowledge-bases/space-1' },
     { name: 'settings', path: '/platform/settings' },
@@ -99,18 +100,19 @@ test('wiki and graph tabs on a Space URL strip the hidden tab while keeping othe
   )
 })
 
-test('hidden menu paths and command palette actions exclude LLM surfaces in workbench-only mode', () => {
-  for (const hiddenPath of ['creatChat', 'artifacts', 'agents', 'automations', 'toolbox']) {
+test('hidden menu paths and command palette actions exclude out-of-scope surfaces while allowing Chat', () => {
+  for (const hiddenPath of ['artifacts', 'agents', 'automations', 'toolbox']) {
     assert.equal(isWorkbenchHiddenMenuPath(hiddenPath, true), true)
     assert.equal(isWorkbenchHiddenMenuPath(hiddenPath, false), false)
   }
-  for (const allowedPath of ['knowledge-bases', 'organizations', 'settings', 'logout']) {
+  for (const allowedPath of ['creatChat', 'knowledge-bases', 'organizations', 'settings', 'logout']) {
     assert.equal(isWorkbenchHiddenMenuPath(allowedPath, true), false)
   }
-  for (const hiddenCmd of ['open-assistant', 'new-chat', 'open-agents']) {
+  for (const hiddenCmd of ['open-assistant', 'open-agents']) {
     assert.equal(isWorkbenchHiddenCommand(hiddenCmd, true), true)
     assert.equal(isWorkbenchHiddenCommand(hiddenCmd, false), false)
   }
+  assert.equal(isWorkbenchHiddenCommand('new-chat', true), false)
   assert.equal(isWorkbenchHiddenCommand('open-kb-list', true), false)
   assert.equal(isWorkbenchHiddenCommand('open-settings', true), false)
 })
@@ -167,7 +169,7 @@ after(async () => {
   else Reflect.deleteProperty(globalThis, 'localStorage')
 })
 
-test('useMenuStore hides Chat, Agents, Automations, Artifacts, and Toolbox from visibleMenuArr in workbench-only mode', () => {
+test('useMenuStore shows Chat alongside Knowledge workbench while hiding Agents, Automations, Artifacts, and Toolbox', () => {
   storage.clear()
   const pinia = createPinia()
   const authStore = useAuthStore(pinia)
@@ -185,9 +187,10 @@ test('useMenuStore hides Chat, Agents, Automations, Artifacts, and Toolbox from 
   const menuStore = useMenuStore(pinia)
 
   const visiblePaths = menuStore.visibleMenuArr.map((item) => item.path)
+  assert.ok(visiblePaths.includes('creatChat'), 'Chat entry must be visible for Regulatory Review Mode')
   assert.ok(visiblePaths.includes('knowledge-bases'), 'Knowledge workbench entry must remain visible')
   assert.ok(visiblePaths.includes('settings'), 'Settings entry must remain visible')
-  for (const hidden of ['creatChat', 'artifacts', 'agents', 'automations', 'toolbox']) {
+  for (const hidden of ['artifacts', 'agents', 'automations', 'toolbox']) {
     assert.equal(visiblePaths.includes(hidden), false, `${hidden} must be hidden in workbench-only mode`)
   }
 })

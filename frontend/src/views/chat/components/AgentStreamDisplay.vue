@@ -507,7 +507,13 @@
             <div v-else-if="event.type === 'answer' && (event.done || (event.content && event.content.trim()))"
               class="answer-event">
               <div v-if="event.content && event.content.trim()" class="answer-content markdown-content">
-                <div v-stable-html="renderAnswerContent(event === activeAnswerEventRef ? typedAnswer : event.content)">
+                <ReviewModeAnswer
+                  v-if="reviewMode && !embeddedMode && isReviewAnswerEvent(event === activeAnswerEventRef ? typedAnswer : event.content)"
+                  :content="unwrappedAnswerText(event === activeAnswerEventRef ? typedAnswer : event.content)"
+                  :render-markdown="renderAnswerContent"
+                  :streaming="!event.done"
+                />
+                <div v-else v-stable-html="renderAnswerContent(event === activeAnswerEventRef ? typedAnswer : event.content)">
                 </div>
               </div>
               <div v-if="event === pinnedAnswerEvent && (pinnedPageLinks.length > 0 || pinnedPageEdits.length > 0)"
@@ -849,6 +855,8 @@ import {
 } from '@/utils/sandboxArtifactRefs';
 import type { ProtectedFileAccessContext } from '@/utils/protectedFileAccess';
 import { unwrapFinalAnswerWrappers, thinkingEqualsAnswer } from '@/utils/finalAnswer';
+import ReviewModeAnswer from '../review/ReviewModeAnswer.vue';
+import { isReviewModeAnswer } from '../review/reviewSections';
 import { getAgentToolIconName } from '@/utils/agent-tool-icons';
 import { getMcpToolDisplayType, getMcpToolTitle, mcpToolResultOutput } from '@/utils/mcpToolDisplay';
 import { getCatalogToolDisplayType, getCatalogToolTitle } from '@/utils/catalogToolDisplay';
@@ -1235,6 +1243,7 @@ const props = defineProps<{
   embedSessionSig?: string;
   embedVisitorId?: string;
   ragMode?: boolean;
+  reviewMode?: boolean;
   followUpLoading?: boolean;
   canFork?: boolean;
   canRewind?: boolean;
@@ -1423,7 +1432,10 @@ const openReferencesDrawer = (
   refsOverride?: KnowledgeReferenceLike[] | null,
 ) => {
   const refs = getReferencesForDrawer(refsOverride)
-  if (!referencesDrawer || !refs?.length) return false
+  const canResolveClauseDirectly = Boolean(
+    highlight?.openSource && highlight?.clauseKey && highlight?.knowledgeId,
+  )
+  if (!referencesDrawer || (!refs?.length && !canResolveClauseDirectly)) return false
   referencesDrawer.open({
     references: refs,
     highlight: highlight || null,
@@ -2713,12 +2725,15 @@ const onRootClick = (e: Event) => {
 
   // Handle KB citation clicks -> open references drawer when available
   const kbEl = target.closest?.('.citation-kb') as HTMLElement | null;
-  if (kbEl && kbEl.getAttribute('data-chunk-id')) {
+  if (kbEl && (kbEl.getAttribute('data-chunk-id') || kbEl.getAttribute('data-clause-key'))) {
     e.preventDefault();
     e.stopPropagation();
-    const rawChunkId = kbEl.getAttribute('data-chunk-id') || '';
+    const rawChunkId = (kbEl.getAttribute('data-chunk-id') || '').trim();
     const title = kbEl.getAttribute('data-doc') || '';
     const kbId = kbEl.getAttribute('data-kb-id') || '';
+    const knowledgeId = (kbEl.getAttribute('data-knowledge-id') || '').trim();
+    const clauseKey = (kbEl.getAttribute('data-clause-key') || '').trim();
+    const clauseLabel = (kbEl.getAttribute('data-clause-label') || '').trim();
     const chunkId =
       resolveCitationChunkId(
         rawChunkId,
@@ -2729,6 +2744,9 @@ const onRootClick = (e: Event) => {
       chunkId,
       documentTitle: title,
       knowledgeBaseId: kbId,
+      ...(knowledgeId ? { knowledgeId } : {}),
+      ...(clauseKey ? { clauseKey } : {}),
+      ...(clauseLabel ? { clauseLabel } : {}),
       anchorText: citationAnchorText(kbEl),
       openSource: !props.embeddedMode,
     })) {
@@ -2806,14 +2824,17 @@ const onRootKeydown = (e: KeyboardEvent) => {
     return;
   }
 
-  // Handle KB citation keyboard -> navigate to KB detail
+  // Handle KB citation keyboard -> open references drawer or navigate to KB detail
   const kbEl = target.closest?.('.citation-kb') as HTMLElement | null;
-  if (kbEl) {
+  if (kbEl && (kbEl.getAttribute('data-chunk-id') || kbEl.getAttribute('data-clause-key'))) {
     if (e.key === 'Enter' || e.key === ' ') {
       e.preventDefault();
-      const rawChunkId = kbEl.getAttribute('data-chunk-id') || '';
+      const rawChunkId = (kbEl.getAttribute('data-chunk-id') || '').trim();
       const title = kbEl.getAttribute('data-doc') || '';
       const kbId = kbEl.getAttribute('data-kb-id') || '';
+      const knowledgeId = (kbEl.getAttribute('data-knowledge-id') || '').trim();
+      const clauseKey = (kbEl.getAttribute('data-clause-key') || '').trim();
+      const clauseLabel = (kbEl.getAttribute('data-clause-label') || '').trim();
       const chunkId =
         resolveCitationChunkId(
           rawChunkId,
@@ -2824,6 +2845,9 @@ const onRootKeydown = (e: KeyboardEvent) => {
         chunkId,
         documentTitle: title,
         knowledgeBaseId: kbId,
+        ...(knowledgeId ? { knowledgeId } : {}),
+        ...(clauseKey ? { clauseKey } : {}),
+        ...(clauseLabel ? { clauseLabel } : {}),
         anchorText: citationAnchorText(kbEl),
         openSource: !props.embeddedMode,
       })) {
@@ -2978,12 +3002,19 @@ const renderMarkdownContent = (content: unknown): string => {
   return renderAgentMarkdown(content, sanitizeForDisplay);
 };
 
+const unwrappedAnswerText = (content: unknown): string => {
+  const contentStr = typeof content === 'string' ? content : String(content || '');
+  return unwrapFinalAnswerWrappers(contentStr);
+};
+
+const isReviewAnswerEvent = (content: unknown): boolean =>
+  isReviewModeAnswer(unwrappedAnswerText(content));
+
 // Renders an answer event's content. Strips final-answer wrappers
 // (e.g. <answer>…</answer>, "Final Answer:") that some models wrap their
 // plain-text answer in, then delegates to the standard markdown renderer.
 const renderAnswerContent = (content: unknown): string => {
-  const contentStr = typeof content === 'string' ? content : String(content || '');
-  return renderMarkdownContent(unwrapFinalAnswerWrappers(contentStr));
+  return renderMarkdownContent(unwrappedAnswerText(content));
 };
 
 // Legacy Markdown rendering function (kept for summaries)

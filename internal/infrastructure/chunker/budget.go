@@ -141,6 +141,8 @@ func enforceChunkBudget(chunks []Chunk, budget int) []Chunk {
 			out = append(out, Chunk{
 				Content:       piece,
 				ContextHeader: c.ContextHeader,
+				ClauseKey:     c.ClauseKey,
+				ClauseLabel:   c.ClauseLabel,
 				Seq:           len(out),
 				Start:         c.Start + offset,
 				End:           c.Start + end,

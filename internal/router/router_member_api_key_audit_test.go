@@ -108,6 +108,7 @@ func newFullAuditRouter() *gin.Engine {
 		KBHandler:                    &handler.KnowledgeBaseHandler{},
 		GraphSearchHandler:           &handler.GraphSearchHandler{},
 		KnowledgeHandler:             &handler.KnowledgeHandler{},
+		RegulationHandler:            &handler.RegulationHandler{},
 		TenantHandler:                &handler.TenantHandler{},
 		MemberAPIKeyHandler:          &handler.MemberAPIKeyHandler{},
 		TenantMemberHandler:          &handler.TenantMemberHandler{},

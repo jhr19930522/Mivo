@@ -135,6 +135,45 @@
       </div>
       </template>
 
+      <div class="setting-row" data-testid="space-regulation-mode-setting">
+        <div class="setting-info">
+          <label>{{ $t('knowledgeEditor.advanced.regulation.label') }}</label>
+          <p class="desc">{{ $t('knowledgeEditor.advanced.regulation.description') }}</p>
+          <p v-if="!canManage" class="hint regulation-admin-hint">
+            {{ $t('knowledgeEditor.advanced.regulation.adminOnlyHint') }}
+          </p>
+        </div>
+        <div class="setting-control">
+          <t-tooltip
+            v-if="!canManage"
+            :content="$t('knowledgeEditor.advanced.regulation.adminOnlyHint')"
+            placement="top"
+          >
+            <span>
+              <t-switch
+                :value="localRegulation.enabled"
+                :disabled="true"
+                size="medium"
+                data-testid="space-regulation-mode-switch"
+              />
+            </span>
+          </t-tooltip>
+          <t-switch
+            v-else
+            :value="localRegulation.enabled"
+            size="medium"
+            data-testid="space-regulation-mode-switch"
+            @change="handleRegulationToggle"
+          />
+        </div>
+      </div>
+
+      <div v-if="localRegulation.enabled" class="subsection">
+        <p class="auto-tag-policy-note">
+          {{ $t('knowledgeEditor.advanced.regulation.enabledPolicyHint') }}
+        </p>
+      </div>
+
       <div class="setting-row">
         <div class="setting-info">
           <label>{{ $t('knowledgeEditor.advanced.autoTag.label') }}</label>
@@ -292,6 +331,8 @@ import {
   shouldPromptAutoTagCompliance,
   type AutoTagConfig,
 } from './autoTagSettings'
+import { createDefaultRegulationConfig } from '../regulationDisplay'
+import type { RegulationConfig } from '@/api/regulation'
 import {
   INDEX_CRON_PRESETS,
   normalizeIndexScheduleMode,
@@ -316,6 +357,8 @@ interface Props {
   indexSchedule?: IndexScheduleConfig
   questionGeneration?: QuestionGenerationConfig
   autoTag?: AutoTagConfig
+  regulationConfig?: RegulationConfig
+  canManage?: boolean
   profileConfig?: ProfileConfig
   ragEnabled?: boolean
   allModels?: any[]
@@ -325,12 +368,14 @@ interface Props {
 
 const props = withDefaults(defineProps<Props>(), {
   embedded: false,
+  canManage: true,
 })
 
 const emit = defineEmits<{
   'update:indexSchedule': [value: IndexScheduleConfig]
   'update:questionGeneration': [value: QuestionGenerationConfig]
   'update:autoTag': [value: AutoTagConfig]
+  'update:regulationConfig': [value: RegulationConfig]
   'update:profileConfig': [value: ProfileConfig]
   'update:tableMetadataInstructions': [value: string]
 }>()
@@ -393,6 +438,12 @@ const localAutoTag = ref<AutoTagConfig>(
   props.autoTag ? { ...createDefaultAutoTagConfig(), ...props.autoTag } : createDefaultAutoTagConfig()
 )
 
+const localRegulation = ref<RegulationConfig>(
+  props.regulationConfig
+    ? { enabled: Boolean(props.regulationConfig.enabled) }
+    : createDefaultRegulationConfig()
+)
+
 watch(() => props.questionGeneration, (newVal) => {
   if (newVal) {
     localQuestionGeneration.value = { customInstructions: '', ...newVal }
@@ -402,6 +453,16 @@ watch(() => props.questionGeneration, (newVal) => {
 watch(() => props.autoTag, (newVal) => {
   if (newVal) localAutoTag.value = { ...createDefaultAutoTagConfig(), ...newVal }
 }, { deep: true })
+
+watch(() => props.regulationConfig, (newVal) => {
+  if (newVal) localRegulation.value = { enabled: Boolean(newVal.enabled) }
+}, { deep: true })
+
+const handleRegulationToggle = (nextValue: boolean | string | number) => {
+  if (!props.canManage) return
+  localRegulation.value = { enabled: Boolean(nextValue) }
+  emit('update:regulationConfig', { ...localRegulation.value })
+}
 
 const emitAutoTag = () => {
   if (!localAutoTag.value.maxTags) localAutoTag.value.maxTags = 3

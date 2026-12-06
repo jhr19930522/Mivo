@@ -11,15 +11,22 @@ import (
 
 // PluginMerge handles merging of search result chunks
 type PluginMerge struct {
-	chunkRepo    interfaces.ChunkRepository
-	chunkService interfaces.ChunkService // for parent chunk resolution
+	chunkRepo      interfaces.ChunkRepository
+	chunkService   interfaces.ChunkService // for parent chunk resolution
+	regulationRepo interfaces.RegulationRepository
 }
 
 // NewPluginMerge creates and registers a new PluginMerge instance
-func NewPluginMerge(eventManager *EventManager, chunkRepo interfaces.ChunkRepository, chunkService interfaces.ChunkService) *PluginMerge {
+func NewPluginMerge(
+	eventManager *EventManager,
+	chunkRepo interfaces.ChunkRepository,
+	chunkService interfaces.ChunkService,
+	regulationRepo interfaces.RegulationRepository,
+) *PluginMerge {
 	res := &PluginMerge{
-		chunkRepo:    chunkRepo,
-		chunkService: chunkService,
+		chunkRepo:      chunkRepo,
+		chunkService:   chunkService,
+		regulationRepo: regulationRepo,
 	}
 	eventManager.Register(res)
 	return res

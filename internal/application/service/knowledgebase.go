@@ -70,6 +70,7 @@ type knowledgeBaseService struct {
 	wikiRepo            interfaces.WikiPageRepository
 	spaceMemberService  interfaces.SpaceMemberService
 	memberAPIKeyService interfaces.MemberAPIKeyService
+	regulationRepo      interfaces.RegulationRepository
 	indexScheduler      *indexscheduler.Scheduler
 }
 
@@ -84,6 +85,13 @@ func (s *knowledgeBaseService) SetIndexScheduler(sched *indexscheduler.Scheduler
 // all active workspaces identically to the MCP server (ADR-0005).
 func (s *knowledgeBaseService) SetMemberAPIKeyService(svc interfaces.MemberAPIKeyService) {
 	s.memberAPIKeyService = svc
+}
+
+// SetRegulationRepository wires the optional RegulationRepository used for
+// Effectiveness Status filtering, regulation metadata narrowing, and Clause
+// label hydration during search. Nil is handled safely in unit tests.
+func (s *knowledgeBaseService) SetRegulationRepository(repo interfaces.RegulationRepository) {
+	s.regulationRepo = repo
 }
 
 // NewKnowledgeBaseService creates a new knowledge base service
@@ -751,6 +759,7 @@ func (s *knowledgeBaseService) UpdateKnowledgeBase(ctx context.Context,
 	changedFields := make([]string, 0, 3)
 	profileWasEnabled := kb.ProfileConfig.IsEnabled()
 	autoTagWasEnabled := kb.AutoTagConfig != nil && kb.AutoTagConfig.Enabled
+	regulationWasEnabled := kb.IsRegulationModeEnabled()
 	wasCronScheduled := kb.IsCronIndexScheduled()
 	if kb.Name != name {
 		changedFields = append(changedFields, "name")
@@ -786,6 +795,13 @@ func (s *knowledgeBaseService) UpdateKnowledgeBase(ctx context.Context,
 		if config.AutoTagConfig != nil {
 			config.AutoTagConfig.Normalize()
 			kb.AutoTagConfig = config.AutoTagConfig
+		}
+		if config.RegulationConfig != nil {
+			regCfg := *config.RegulationConfig
+			if kb.RegulationConfig == nil || kb.RegulationConfig.Enabled != regCfg.Enabled {
+				changedFields = append(changedFields, "regulation_config")
+			}
+			kb.RegulationConfig = &regCfg
 		}
 		if config.ProfileConfig != nil {
 			profileWasEnabled = kb.ProfileConfig.IsEnabled()
@@ -930,6 +946,11 @@ func (s *knowledgeBaseService) UpdateKnowledgeBase(ctx context.Context,
 		kb.AutoTagConfig != nil && kb.AutoTagConfig.Enabled
 	if !autoTagWasEnabled && autoTagIsEnabled {
 		_ = enqueueSpaceAutoTagBackfill(ctx, s.asynqClient, kb)
+	}
+	// Wave 1.4: transitioning Space Regulation Mode OFF -> ON dispatches an async
+	// Space-wide backfill over existing completed Documents.
+	if !regulationWasEnabled && kb.IsRegulationModeEnabled() {
+		_ = enqueueRegulationBackfill(ctx, s.asynqClient, kb)
 	}
 	// Switching from cron batch mode back to realtime immediately dispatches any
 	// Documents waiting in pending_index so they are not stranded.

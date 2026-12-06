@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"slices"
 
+	"github.com/Tencent/WeKnora/internal/application/service/regulation"
 	"github.com/Tencent/WeKnora/internal/logger"
 	"github.com/Tencent/WeKnora/internal/searchutil"
 	"github.com/Tencent/WeKnora/internal/types"
@@ -146,6 +147,10 @@ func (s *knowledgeBaseService) processSearchResultsAtRevisions(
 	// chunks above were already permission checked, so look up their image
 	// children without the caller-tenant filter (#3342).
 	searchutil.EnrichSearchResultsImageInfoOnly(ctx, s.chunkRepo, searchResults)
+
+	// Hydrate human-readable ClauseLabel from regulation_clauses for chunks
+	// carrying a structural ClauseKey.
+	regulation.HydrateSearchResultClauseLabels(ctx, s.regulationRepo, searchResults)
 
 	logger.Infof(ctx, "Search results processed, total: %d", len(searchResults))
 	return searchResults, nil
@@ -419,6 +424,7 @@ func (s *knowledgeBaseService) buildSearchResult(chunk *types.Chunk,
 		KnowledgeBaseID:         knowledge.KnowledgeBaseID,
 		SourceLocators:          chunk.SourceLocators,
 		Anchor:                  types.BuildSearchHitAnchor(chunk.SourceLocators, matchedContent, chunk.Content),
+		ClauseKey:               chunk.ClauseKey,
 	}
 }
 

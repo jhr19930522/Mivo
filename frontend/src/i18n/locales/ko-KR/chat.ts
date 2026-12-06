@@ -359,7 +359,32 @@ export default {
     attachmentReady: '준비됨',
     attachmentUploadFailed: '첨부 파일 업로드 실패',
     attachmentParseFailed: '첨부 파일 분석 실패',
-    attachmentStillProcessing: '첨부 파일 {name}을(를) 아직 분석 중입니다'
+    attachmentStillProcessing: '첨부 파일 {name}을(를) 아직 분석 중입니다',
+    review: {
+      modeLabel: '검토 모드',
+      modeTooltip: '오른쪽 원문 대조 패널이 고정되는 2단 규정 검토 모드',
+      uncitedBadge: '출처 없음',
+      uncitedSummary: '출처 없음 {count}건',
+      uncitedBanner: '인용된 조항이 없는 결론이 {count}건 있습니다. 원문 규정을 직접 확인해 주세요.',
+      allCited: '모두 출처 확인됨',
+      filterBarTitle: '규정 검색 범위',
+      defaultEffectiveOnly: '기본값: 현행 유효 / 일부 개정만',
+      activeFilterCount: '{count}개 적용됨',
+      includeRepealed: '폐지됨 포함',
+      includeNotYetEffective: '미시행 포함',
+      resetFilters: '초기화',
+      docNumbersLabel: '문서 번호',
+      docNumbersPlaceholder: '예: 규정 제2023-1호 (쉼표로 구분)',
+      effectiveDateRange: '시행일',
+      effectiveFromPlaceholder: '시작일',
+      effectiveToPlaceholder: '종료일',
+      businessLinesLabel: '업무 영역',
+      businessLinesPlaceholder: '예: 리테일, 여신심사 (쉼표로 구분)',
+      sourcePaneTitle: '원문 대조',
+      sourcePanePlaceholderTitle: '조항 인용을 클릭하여 원문을 확인하세요',
+      sourcePanePlaceholderDesc: '왼쪽 답변의 규정 또는 조항 배지를 클릭하면 해당 PDF 페이지나 표 행으로 바로 이동해 강조 표시합니다.',
+      closeSplitPane: '검토 모드 종료'
+    }
   },
   createChat: {
     title: '안녕하세요, WeKnora입니다 — 당신의 지식을 손끝에',
