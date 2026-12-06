@@ -148,6 +148,10 @@ func (s *knowledgeBaseService) processSearchResultsAtRevisions(
 	// children without the caller-tenant filter (#3342).
 	searchutil.EnrichSearchResultsImageInfoOnly(ctx, s.chunkRepo, searchResults)
 
+	// Hydrate full raw Markdown tables from parent regulation_table chunks for
+	// table_summary hits so the Reasoning Model sees exact cells and thresholds.
+	regulation.HydrateRegulationTableParents(ctx, s.chunkRepo, searchResults)
+
 	// Hydrate human-readable ClauseLabel from regulation_clauses for chunks
 	// carrying a structural ClauseKey.
 	regulation.HydrateSearchResultClauseLabels(ctx, s.regulationRepo, searchResults)

@@ -3,7 +3,9 @@ package chatpipeline
 import (
 	"context"
 	"sort"
+	"strings"
 
+	"github.com/Tencent/WeKnora/internal/application/service/regulation"
 	"github.com/Tencent/WeKnora/internal/searchutil"
 	"github.com/Tencent/WeKnora/internal/types"
 	"github.com/Tencent/WeKnora/internal/types/interfaces"
@@ -14,6 +16,28 @@ type PluginMerge struct {
 	chunkRepo      interfaces.ChunkRepository
 	chunkService   interfaces.ChunkService // for parent chunk resolution
 	regulationRepo interfaces.RegulationRepository
+	clauseRelRepo  interfaces.ClauseRelationRepository
+	knowledgeRepo  interfaces.KnowledgeRepository
+}
+
+// SetClauseRelationRepository wires the optional ClauseRelationRepository used
+// for 1-2 hop ACL-filtered regulatory Clause Relation expansion during merge.
+// Nil-safe so existing callers and DI graphs work seamlessly when unwired.
+func (p *PluginMerge) SetClauseRelationRepository(repo interfaces.ClauseRelationRepository) {
+	if p == nil {
+		return
+	}
+	p.clauseRelRepo = repo
+}
+
+// SetKnowledgeRepository wires an optional KnowledgeRepository used to enrich
+// document metadata and enforce document-level filters during Clause Relation
+// expansion. Nil-safe.
+func (p *PluginMerge) SetKnowledgeRepository(repo interfaces.KnowledgeRepository) {
+	if p == nil {
+		return
+	}
+	p.knowledgeRepo = repo
 }
 
 // NewPluginMerge creates and registers a new PluginMerge instance
@@ -100,8 +124,95 @@ func (p *PluginMerge) OnEvent(ctx context.Context,
 	mergedChunks = removePartialOverlaps(ctx, mergedChunks)
 
 	p.attachCitationSources(ctx, mergedChunks)
+
+	// Step 9: 1-2 hop ACL-filtered regulatory Clause Relation expansion (bounded
+	// to at most 5 extra clauses; nil-safe no-op when clauseRelRepo is unwired).
+	mergedChunks = p.expandRelatedClauses(ctx, chatManage, mergedChunks)
+
 	chatManage.MergeResult = mergedChunks
 	return next()
+}
+
+func (p *PluginMerge) expandRelatedClauses(
+	ctx context.Context,
+	chatManage *types.ChatManage,
+	anchors []*types.SearchResult,
+) []*types.SearchResult {
+	if p == nil || p.clauseRelRepo == nil || p.chunkRepo == nil || chatManage == nil || len(anchors) == 0 {
+		return anchors
+	}
+
+	authorizedKBIDs := collectAuthorizedKBIDs(chatManage)
+	if len(authorizedKBIDs) == 0 {
+		return anchors
+	}
+
+	expanded, err := regulation.ExpandRelatedClauses(
+		ctx,
+		p.clauseRelRepo,
+		p.regulationRepo,
+		p.chunkRepo,
+		p.knowledgeRepo,
+		regulation.ClauseExpansionParams{
+			Anchors:          anchors,
+			AuthorizedKBIDs:  authorizedKBIDs,
+			RegulationFilter: chatManage.RegulationFilter,
+			TenantID:         chatManage.TenantID,
+			MaxExtra:         regulation.MaxExpandedRelatedClauses,
+		},
+	)
+	if err != nil {
+		pipelineWarn(ctx, "Merge", "clause_relation_expand_failed", map[string]interface{}{
+			"session_id": chatManage.SessionID,
+			"error":      err.Error(),
+		})
+		return anchors
+	}
+	if len(expanded) == 0 {
+		return anchors
+	}
+
+	regulation.HydrateSearchResultClauseLabels(ctx, p.regulationRepo, expanded)
+	pipelineInfo(ctx, "Merge", "clause_relation_expanded", map[string]interface{}{
+		"session_id":     chatManage.SessionID,
+		"expanded_count": len(expanded),
+	})
+	return append(anchors, expanded...)
+}
+
+func collectAuthorizedKBIDs(chatManage *types.ChatManage) []string {
+	if chatManage == nil || len(chatManage.SearchTargets) == 0 {
+		return nil
+	}
+	seen := make(map[string]struct{}, len(chatManage.SearchTargets))
+	var kbIDs []string
+	for _, t := range chatManage.SearchTargets {
+		if t == nil {
+			continue
+		}
+		kbID := strings.TrimSpace(t.KnowledgeBaseID)
+		if kbID == "" {
+			continue
+		}
+		// An empty document target is not a whole-KB target (fail-closed).
+		if t.Type == types.SearchTargetTypeKnowledge && !hasNonEmptyTargetID(t.KnowledgeIDs) {
+			continue
+		}
+		if _, ok := seen[kbID]; !ok {
+			seen[kbID] = struct{}{}
+			kbIDs = append(kbIDs, kbID)
+		}
+	}
+	return kbIDs
+}
+
+func hasNonEmptyTargetID(ids []string) bool {
+	for _, id := range ids {
+		if strings.TrimSpace(id) != "" {
+			return true
+		}
+	}
+	return false
 }
 
 // selectInputResults picks rerank results if available, falling back to search
@@ -422,6 +533,21 @@ func (p *PluginMerge) resolveParentChunks(
 			if !containsID(r.SubChunkID, r.ID) {
 				r.SubChunkID = append(r.SubChunkID, r.ID)
 			}
+
+		case string(types.ChunkTypeTableSummary):
+			// table_summary -> regulation_table: attach full raw Markdown table
+			// idempotently when not already hydrated during search result assembly.
+			parent, ok := parentMap[r.ParentChunkID]
+			if !ok || parent.ChunkType != types.ChunkTypeRegulationTable || !parent.IsEnabled {
+				continue
+			}
+			if r.KnowledgeID != "" && parent.KnowledgeID != "" && parent.KnowledgeID != r.KnowledgeID {
+				continue
+			}
+			if r.KnowledgeBaseID != "" && parent.KnowledgeBaseID != "" && parent.KnowledgeBaseID != r.KnowledgeBaseID {
+				continue
+			}
+			regulation.AttachParentRegulationTable(r, parent)
 		}
 	}
 
