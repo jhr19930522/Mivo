@@ -711,35 +711,43 @@ func ExpandRelatedClauses(
 	}
 	includeRepealed := params.RegulationFilter != nil && params.RegulationFilter.IncludeRepealed
 	includeNotYetEffective := params.RegulationFilter != nil && params.RegulationFilter.IncludeNotYetEffective
-	if regRepo != nil && (!includeRepealed || !includeNotYetEffective) {
-		if statusExcluded, err := regRepo.ListExcludedKnowledgeIDs(
+	needsStatusFilter := !includeRepealed || !includeNotYetEffective
+	needsExplicitMetaFilter := params.RegulationFilter != nil && params.RegulationFilter.HasExplicitFilters()
+
+	// Fail closed when effectiveness or explicit metadata filtering is active
+	// and neither regRepo nor knowledgeRepo is available to enforce it.
+	if regRepo == nil && knowledgeRepo == nil && (needsStatusFilter || needsExplicitMetaFilter) {
+		return nil, nil
+	}
+
+	if regRepo != nil && needsStatusFilter {
+		statusExcluded, err := regRepo.ListExcludedKnowledgeIDs(
 			ctx, authorizedKBList, includeRepealed, includeNotYetEffective,
-		); err != nil {
-			logger.Warnf(ctx, "[ClauseExpansion] Failed to list excluded regulation IDs: %v", err)
-		} else {
-			for _, id := range statusExcluded {
-				if trimmed := strings.TrimSpace(id); trimmed != "" {
-					excludedSet[trimmed] = struct{}{}
-				}
+		)
+		if err != nil {
+			return nil, fmt.Errorf("list excluded regulation knowledge IDs: %w", err)
+		}
+		for _, id := range statusExcluded {
+			if trimmed := strings.TrimSpace(id); trimmed != "" {
+				excludedSet[trimmed] = struct{}{}
 			}
 		}
 	}
 
 	var explicitAllowedSet map[string]struct{}
-	if regRepo != nil && params.RegulationFilter != nil && params.RegulationFilter.HasExplicitFilters() {
+	if regRepo != nil && needsExplicitMetaFilter {
 		matched, err := regRepo.FilterKnowledgeIDsByRegulationMeta(ctx, authorizedKBList, params.RegulationFilter)
 		if err != nil {
-			logger.Warnf(ctx, "[ClauseExpansion] Failed to apply explicit regulation metadata filter: %v", err)
-		} else {
-			explicitAllowedSet = make(map[string]struct{}, len(matched))
-			for _, id := range matched {
-				if trimmed := strings.TrimSpace(id); trimmed != "" {
-					explicitAllowedSet[trimmed] = struct{}{}
-				}
+			return nil, fmt.Errorf("filter knowledge IDs by regulation metadata: %w", err)
+		}
+		explicitAllowedSet = make(map[string]struct{}, len(matched))
+		for _, id := range matched {
+			if trimmed := strings.TrimSpace(id); trimmed != "" {
+				explicitAllowedSet[trimmed] = struct{}{}
 			}
-			if len(explicitAllowedSet) == 0 {
-				return nil, nil
-			}
+		}
+		if len(explicitAllowedSet) == 0 {
+			return nil, nil
 		}
 	}
 

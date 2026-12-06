@@ -2,6 +2,7 @@ package regulation
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"testing"
@@ -404,4 +405,67 @@ func TestExpandRelatedClauses_HardBudgetCapFive(t *testing.T) {
 	})
 	require.NoError(t, err)
 	assert.Len(t, expanded, MaxExpandedRelatedClauses, "expansion must enforce hard budget cap of 5 extra clauses")
+}
+
+func TestExpandRelatedClauses_FailClosedOnFilterErrorsAndUnwiredRepos(t *testing.T) {
+	ctx := context.Background()
+	db := mivosqlite.OpenInMemoryDB(t)
+	relRepo := repository.NewClauseRelationRepository(db)
+	chunkRepo := repository.NewChunkRepository(db)
+
+	require.NoError(t, chunkRepo.CreateChunks(ctx, []*types.Chunk{
+		{ID: "fc-1", TenantID: 1, KnowledgeID: "doc-fc", KnowledgeBaseID: "kb-1", ChunkType: types.ChunkTypeText, ClauseKey: "a1", ChunkIndex: 0, Content: "第一条", IsEnabled: true},
+		{ID: "fc-2", TenantID: 1, KnowledgeID: "doc-fc", KnowledgeBaseID: "kb-1", ChunkType: types.ChunkTypeText, ClauseKey: "a2", ChunkIndex: 1, Content: "第二条", IsEnabled: true},
+	}))
+	require.NoError(t, relRepo.ReplaceRelationsBySource(ctx, "doc-fc", types.ClauseRelationExtractorRegex, []*types.ClauseRelation{
+		{TenantID: 1, SrcClauseKey: "a1", DstKnowledgeID: strPtr("doc-fc"), DstClauseKey: strPtr("a2"), RelationType: types.ClauseRelationReferences},
+	}))
+
+	anchors := []*types.SearchResult{
+		{ID: "fc-1", KnowledgeID: "doc-fc", KnowledgeBaseID: "kb-1", ClauseKey: "a1", Content: "第一条"},
+	}
+
+	// 1. ListExcludedKnowledgeIDs error must fail closed (return error, never leak).
+	errExcludeRepo := &stubRegulationRepo{excludedErr: errors.New("postgres timeout")}
+	got, err := ExpandRelatedClauses(ctx, relRepo, errExcludeRepo, chunkRepo, nil, ClauseExpansionParams{
+		Anchors:         anchors,
+		AuthorizedKBIDs: []string{"kb-1"},
+		TenantID:        1,
+	})
+	require.Error(t, err)
+	assert.Empty(t, got)
+
+	// 2. FilterKnowledgeIDsByRegulationMeta error must fail closed (return error, never leak).
+	errMetaRepo := &stubRegulationRepo{filteredErr: errors.New("meta query failed")}
+	got, err = ExpandRelatedClauses(ctx, relRepo, errMetaRepo, chunkRepo, nil, ClauseExpansionParams{
+		Anchors:          anchors,
+		AuthorizedKBIDs:  []string{"kb-1"},
+		RegulationFilter: &types.RegulationFilter{BusinessLines: []string{"资本管理"}},
+		TenantID:         1,
+	})
+	require.Error(t, err)
+	assert.Empty(t, got)
+
+	// 3. Both regRepo == nil and knowledgeRepo == nil under default effectiveness filtering -> fail closed (nil, nil).
+	got, err = ExpandRelatedClauses(ctx, relRepo, nil, chunkRepo, nil, ClauseExpansionParams{
+		Anchors:         anchors,
+		AuthorizedKBIDs: []string{"kb-1"},
+		TenantID:        1,
+	})
+	require.NoError(t, err)
+	assert.Empty(t, got, "must fail closed when neither regRepo nor knowledgeRepo can enforce effectiveness filtering")
+
+	// 4. Both regRepo == nil and knowledgeRepo == nil under explicit metadata filtering (even with repealed+notYet opted in) -> fail closed.
+	got, err = ExpandRelatedClauses(ctx, relRepo, nil, chunkRepo, nil, ClauseExpansionParams{
+		Anchors:         anchors,
+		AuthorizedKBIDs: []string{"kb-1"},
+		RegulationFilter: &types.RegulationFilter{
+			IncludeRepealed:        true,
+			IncludeNotYetEffective: true,
+			DocNumbers:             []string{"金发〔2025〕20号"},
+		},
+		TenantID: 1,
+	})
+	require.NoError(t, err)
+	assert.Empty(t, got, "must fail closed when neither regRepo nor knowledgeRepo can enforce explicit metadata filters")
 }

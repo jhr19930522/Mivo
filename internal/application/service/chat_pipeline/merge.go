@@ -3,6 +3,7 @@ package chatpipeline
 import (
 	"context"
 	"sort"
+	"strings"
 
 	"github.com/Tencent/WeKnora/internal/application/service/regulation"
 	"github.com/Tencent/WeKnora/internal/searchutil"
@@ -180,32 +181,38 @@ func (p *PluginMerge) expandRelatedClauses(
 }
 
 func collectAuthorizedKBIDs(chatManage *types.ChatManage) []string {
-	if chatManage == nil {
+	if chatManage == nil || len(chatManage.SearchTargets) == 0 {
 		return nil
 	}
-	seen := make(map[string]struct{})
+	seen := make(map[string]struct{}, len(chatManage.SearchTargets))
 	var kbIDs []string
 	for _, t := range chatManage.SearchTargets {
-		if t == nil || t.KnowledgeBaseID == "" {
+		if t == nil {
 			continue
 		}
-		if _, ok := seen[t.KnowledgeBaseID]; !ok {
-			seen[t.KnowledgeBaseID] = struct{}{}
-			kbIDs = append(kbIDs, t.KnowledgeBaseID)
+		kbID := strings.TrimSpace(t.KnowledgeBaseID)
+		if kbID == "" {
+			continue
 		}
-	}
-	if len(kbIDs) == 0 {
-		for _, id := range chatManage.KnowledgeBaseIDs {
-			if id == "" {
-				continue
-			}
-			if _, ok := seen[id]; !ok {
-				seen[id] = struct{}{}
-				kbIDs = append(kbIDs, id)
-			}
+		// An empty document target is not a whole-KB target (fail-closed).
+		if t.Type == types.SearchTargetTypeKnowledge && !hasNonEmptyTargetID(t.KnowledgeIDs) {
+			continue
+		}
+		if _, ok := seen[kbID]; !ok {
+			seen[kbID] = struct{}{}
+			kbIDs = append(kbIDs, kbID)
 		}
 	}
 	return kbIDs
+}
+
+func hasNonEmptyTargetID(ids []string) bool {
+	for _, id := range ids {
+		if strings.TrimSpace(id) != "" {
+			return true
+		}
+	}
+	return false
 }
 
 // selectInputResults picks rerank results if available, falling back to search

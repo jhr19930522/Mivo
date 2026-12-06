@@ -2,6 +2,7 @@ package chatpipeline
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"testing"
 
@@ -9,6 +10,7 @@ import (
 	"github.com/Tencent/WeKnora/internal/application/service/regulation"
 	"github.com/Tencent/WeKnora/internal/testutil/mivosqlite"
 	"github.com/Tencent/WeKnora/internal/types"
+	"github.com/Tencent/WeKnora/internal/types/interfaces"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -168,4 +170,93 @@ func TestPluginMerge_ResolveParentChunksHydratesRegulationTableSummary(t *testin
 	assert.Contains(t, got[0].Content, "| 核心一级资本 | 5% |")
 	assert.False(t, got[0].ContentRewritten, "table_summary hydration should not mark ContentRewritten")
 	assert.Equal(t, "att1", got[0].ClauseKey)
+}
+
+type failingExcludedRegRepo struct {
+	interfaces.RegulationRepository
+	err error
+}
+
+func (f *failingExcludedRegRepo) ListExcludedKnowledgeIDs(context.Context, []string, bool, bool) ([]string, error) {
+	return nil, f.err
+}
+
+func TestPluginMerge_ClauseRelationExpansionFailClosedOnEmptyTargetsAndFilterError(t *testing.T) {
+	ctx := context.Background()
+	db := mivosqlite.OpenInMemoryDB(t)
+	regRepo := repository.NewRegulationRepository(db)
+	relRepo := repository.NewClauseRelationRepository(db)
+	chunkRepo := repository.NewChunkRepository(db)
+
+	require.NoError(t, regRepo.UpsertClauses(ctx, "doc-main", []*types.RegulationClause{
+		{TenantID: 1, KnowledgeBaseID: "kb-allowed", ClauseKey: "a1", Label: "第一条", Breadcrumb: "办法 > 第一条", Ordinal: 1, ContentHash: strings.Repeat("1", 64)},
+		{TenantID: 1, KnowledgeBaseID: "kb-allowed", ClauseKey: "a2", Label: "第二条", Breadcrumb: "办法 > 第二条", Ordinal: 2, ContentHash: strings.Repeat("2", 64)},
+	}))
+	require.NoError(t, chunkRepo.CreateChunks(ctx, []*types.Chunk{
+		{ID: "c-a1", TenantID: 1, KnowledgeID: "doc-main", KnowledgeBaseID: "kb-allowed", ChunkType: types.ChunkTypeText, ClauseKey: "a1", ChunkIndex: 0, Content: "第一条 详见第二条。", IsEnabled: true},
+		{ID: "c-a2", TenantID: 1, KnowledgeID: "doc-main", KnowledgeBaseID: "kb-allowed", ChunkType: types.ChunkTypeText, ClauseKey: "a2", ChunkIndex: 1, Content: "第二条 关联目标内容。", IsEnabled: true},
+	}))
+	require.NoError(t, relRepo.ReplaceRelationsBySource(ctx, "doc-main", types.ClauseRelationExtractorRegex, []*types.ClauseRelation{
+		{TenantID: 1, SrcClauseKey: "a1", DstKnowledgeID: strPtr("doc-main"), DstClauseKey: strPtr("a2"), RelationType: types.ClauseRelationReferences},
+	}))
+
+	anchor := func() []*types.SearchResult {
+		return []*types.SearchResult{{
+			ID: "c-a1", KnowledgeID: "doc-main", KnowledgeBaseID: "kb-allowed",
+			ChunkType: string(types.ChunkTypeText), ClauseKey: "a1", ClauseLabel: "第一条",
+			Content: "第一条 详见第二条。", Score: 0.9,
+		}}
+	}
+
+	// Case 1: Empty SearchTargets must NEVER fall back to raw KnowledgeBaseIDs.
+	em1 := NewEventManager()
+	p1 := NewPluginMerge(em1, chunkRepo, nil, regRepo)
+	p1.SetClauseRelationRepository(relRepo)
+	cm1 := &types.ChatManage{
+		PipelineRequest: types.PipelineRequest{
+			SessionID:        "sess-empty-targets",
+			TenantID:         1,
+			KnowledgeBaseIDs: []string{"kb-allowed"}, // raw request input only
+			SearchTargets:    nil,
+		},
+		PipelineState: types.PipelineState{RerankResult: anchor()},
+	}
+	require.Nil(t, p1.OnEvent(ctx, types.CHUNK_MERGE, cm1, func() *PluginError { return nil }))
+	assert.Len(t, cm1.MergeResult, 1, "empty SearchTargets must fail closed and not fall back to raw KnowledgeBaseIDs")
+
+	// Case 2: Empty SearchTargetTypeKnowledge target (no KnowledgeIDs) is NOT a whole-KB target.
+	cm2 := &types.ChatManage{
+		PipelineRequest: types.PipelineRequest{
+			SessionID:        "sess-empty-doc-target",
+			TenantID:         1,
+			KnowledgeBaseIDs: []string{"kb-allowed"},
+			SearchTargets: types.SearchTargets{
+				{Type: types.SearchTargetTypeKnowledge, KnowledgeBaseID: "kb-allowed", KnowledgeIDs: nil},
+				{Type: types.SearchTargetTypeKnowledge, KnowledgeBaseID: "kb-allowed", KnowledgeIDs: []string{"   "}},
+			},
+		},
+		PipelineState: types.PipelineState{RerankResult: anchor()},
+	}
+	require.Nil(t, p1.OnEvent(ctx, types.CHUNK_MERGE, cm2, func() *PluginError { return nil }))
+	assert.Len(t, cm2.MergeResult, 1, "empty document SearchTarget must not authorize whole-KB expansion")
+
+	// Case 3: Regulation filter lookup error fails closed (returns anchors only, zero leakage).
+	em3 := NewEventManager()
+	p3 := NewPluginMerge(em3, chunkRepo, nil, &failingExcludedRegRepo{
+		RegulationRepository: regRepo,
+		err:                  errors.New("db unavailable"),
+	})
+	p3.SetClauseRelationRepository(relRepo)
+	cm3 := &types.ChatManage{
+		PipelineRequest: types.PipelineRequest{
+			SessionID: "sess-reg-err",
+			TenantID:  1,
+			SearchTargets: types.SearchTargets{
+				{Type: types.SearchTargetTypeKnowledgeBase, KnowledgeBaseID: "kb-allowed"},
+			},
+		},
+		PipelineState: types.PipelineState{RerankResult: anchor()},
+	}
+	require.Nil(t, p3.OnEvent(ctx, types.CHUNK_MERGE, cm3, func() *PluginError { return nil }))
+	assert.Len(t, cm3.MergeResult, 1, "filter repository error must fail closed and return only anchors")
 }
