@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 
 import {
+  MAX_CLIENT_SHA256_BYTES,
   canActivateModel,
   canEvaluateModel,
   canRollbackModel,
@@ -11,6 +12,7 @@ import {
   isTrapZeroRegression,
   modelStateTheme,
   shortenSha256,
+  shouldAutoHashModelArchive,
   toClauseRefRows,
   validateGoldenItemForm,
   validateModelUploadForm,
@@ -131,6 +133,19 @@ test('gatekeeper helpers gate activation strictly on gate_passed and rollback on
     trap_regressions: 0,
     gate_passed: true,
     failure_reasons: [],
+    item_results: [
+      {
+        golden_item_id: 'gold-1',
+        query: '风险参与是否属于信贷资产转让？',
+        is_trap: true,
+        active_rank: 3,
+        candidate_rank: 1,
+        active_hit5: true,
+        candidate_hit5: true,
+        regressed: false,
+        notes: 'promoted expected clause',
+      },
+    ],
     evaluated_at: '2026-12-06T12:00:00Z',
   }
   const failedReport = { ...passedReport, trap_regressions: 1, gate_passed: false, failure_reasons: ['trap regression'] }
@@ -172,4 +187,11 @@ test('metric formatting, deltas, state themes, and helpers behave deterministica
   assert.equal(formatSampleNegativesCount({ negatives: [{ knowledge_id: 'd', clause_key: 'a', text: 't' }] }), 1)
   assert.equal(shortenSha256('0123456789abcdef0123456789abcdef'), '0123456789…abcdef')
   assert.equal(toClauseRefRows([], true).length, 1)
+
+  assert.equal(MAX_CLIENT_SHA256_BYTES, 128 * 1024 * 1024)
+  assert.equal(shouldAutoHashModelArchive(null), false)
+  assert.equal(shouldAutoHashModelArchive({ size: 0 }), true)
+  assert.equal(shouldAutoHashModelArchive({ size: MAX_CLIENT_SHA256_BYTES }), true)
+  assert.equal(shouldAutoHashModelArchive({ size: MAX_CLIENT_SHA256_BYTES + 1 }), false)
+  assert.equal(shouldAutoHashModelArchive({ size: 2 * 1024 * 1024 * 1024 }), false)
 })

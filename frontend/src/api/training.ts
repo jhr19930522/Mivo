@@ -141,12 +141,15 @@ export interface TrainingExport {
 }
 
 export interface ModelEvalItemResult {
-  golden_item_id?: string
-  query?: string
-  is_trap?: boolean
-  active_rr?: number
-  candidate_rr?: number
-  regressed?: boolean
+  golden_item_id: string
+  query: string
+  is_trap: boolean
+  active_rank: number
+  candidate_rank: number
+  active_hit5: boolean
+  candidate_hit5: boolean
+  regressed: boolean
+  notes?: string
 }
 
 export interface ModelEvalReport {
@@ -261,8 +264,15 @@ export async function listTrainingExports() {
   return get<TrainingApiResponse<TrainingExport[]>>('/api/v1/training/exports')
 }
 
+const TRAINING_EXPORT_TIMEOUT_MS = 300_000
+const MODEL_LIFECYCLE_TIMEOUT_MS = 600_000
+
 export async function createTrainingExport() {
-  return post<TrainingApiResponse<TrainingExport>>('/api/v1/training/exports', {})
+  return post<TrainingApiResponse<TrainingExport>>(
+    '/api/v1/training/exports',
+    {},
+    { timeout: TRAINING_EXPORT_TIMEOUT_MS },
+  )
 }
 
 export function getTrainingExportDownloadUrl(exportId: string, baseUrl = ''): string {
@@ -300,6 +310,7 @@ export async function evaluateModelVersion(id: string) {
   return post<TrainingApiResponse<ModelVersion>>(
     `/api/v1/training/models/${encodeURIComponent(id)}/evaluate`,
     {},
+    { timeout: MODEL_LIFECYCLE_TIMEOUT_MS },
   )
 }
 
@@ -307,6 +318,7 @@ export async function activateModelVersion(id: string) {
   return post<TrainingApiResponse<ModelVersion>>(
     `/api/v1/training/models/${encodeURIComponent(id)}/activate`,
     {},
+    { timeout: MODEL_LIFECYCLE_TIMEOUT_MS },
   )
 }
 
@@ -314,5 +326,6 @@ export async function rollbackModelVersion(id: string) {
   return post<TrainingApiResponse<ModelVersion>>(
     `/api/v1/training/models/${encodeURIComponent(id)}/rollback`,
     {},
+    { timeout: MODEL_LIFECYCLE_TIMEOUT_MS },
   )
 }

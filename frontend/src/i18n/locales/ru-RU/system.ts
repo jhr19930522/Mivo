@@ -803,6 +803,7 @@ export default {
       versionPlaceholder: 'Напр.: reranker-v20261206-180000',
       sha256Label: 'Контрольная сумма SHA-256',
       sha256Placeholder: '64-символьная hex-строка SHA-256',
+      sha256AutoSkippedHint: 'Файл превышает 128 МиБ; авторасчёт SHA-256 в браузере пропущен. Вставьте хеш из weights.tar.gz.sha256.',
       exportIdLabel: 'ID экспорта (необязательно)',
       exportIdPlaceholder: 'Привязать к пакету экспорта',
       uploadSuccess: 'Версия реранкера загружена.',

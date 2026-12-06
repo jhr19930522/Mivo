@@ -12,7 +12,7 @@ class FakeFormData {
 }
 
 function loadTrainingApi() {
-  const calls: Array<{ method: string; url: string; data?: unknown; hasProgress?: boolean }> = []
+  const calls: Array<{ method: string; url: string; data?: unknown; config?: unknown; hasProgress?: boolean }> = []
   const source = readFileSync(new URL('./training.ts', import.meta.url), 'utf8')
   const compiled = ts.transpileModule(source, {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
@@ -34,8 +34,8 @@ function loadTrainingApi() {
             calls.push({ method: 'GET_DOWN', url })
             return new Blob(['zip'])
           },
-          post: async (url: string, data: unknown) => {
-            calls.push({ method: 'POST', url, data })
+          post: async (url: string, data: unknown, config?: unknown) => {
+            calls.push(config === undefined ? { method: 'POST', url, data } : { method: 'POST', url, data, config })
             return { success: true, data: {} }
           },
           postUpload: async (url: string, data: unknown, onProgress?: unknown) => {
@@ -143,7 +143,7 @@ test('exports list, create, download URL helper, and binary download work cleanl
 
   assert.deepEqual(JSON.parse(JSON.stringify(calls)), [
     { method: 'GET', url: '/api/v1/training/exports' },
-    { method: 'POST', url: '/api/v1/training/exports', data: {} },
+    { method: 'POST', url: '/api/v1/training/exports', data: {}, config: { timeout: 300_000 } },
     { method: 'GET_DOWN', url: '/api/v1/training/exports/exp%2F42/download' },
   ])
 })
@@ -180,8 +180,36 @@ test('model versions list, multipart upload, evaluate, activate, and rollback hi
   ])
 
   assert.deepEqual(JSON.parse(JSON.stringify(calls.slice(2))), [
-    { method: 'POST', url: '/api/v1/training/models/mv%2F1/evaluate', data: {} },
-    { method: 'POST', url: '/api/v1/training/models/mv%2F1/activate', data: {} },
-    { method: 'POST', url: '/api/v1/training/models/mv%2F0/rollback', data: {} },
+    { method: 'POST', url: '/api/v1/training/models/mv%2F1/evaluate', data: {}, config: { timeout: 600_000 } },
+    { method: 'POST', url: '/api/v1/training/models/mv%2F1/activate', data: {}, config: { timeout: 600_000 } },
+    { method: 'POST', url: '/api/v1/training/models/mv%2F0/rollback', data: {}, config: { timeout: 600_000 } },
   ])
+})
+
+test('nginx.conf and docker-entrypoint.sh configure MAX_MODEL_ARCHIVE_SIZE and long timeouts for training model routes', () => {
+  const nginxConf = readFileSync(new URL('../../nginx.conf', import.meta.url), 'utf8')
+  const apiProxyConf = readFileSync(new URL('../../nginx-api-proxy.conf', import.meta.url), 'utf8')
+  const entrypoint = readFileSync(new URL('../../docker-entrypoint.sh', import.meta.url), 'utf8')
+
+  const modelUploadBlock = nginxConf.match(
+    /location\s+~\s+\^\/api\/v1\/training\/models\/\?\$\s*\{([\s\S]*?)\r?\n\s*\}/,
+  )
+  assert.ok(modelUploadBlock, 'nginx.conf must define dedicated regex location for /api/v1/training/models')
+  assert.match(modelUploadBlock[1], /client_max_body_size\s+\$\{MAX_MODEL_ARCHIVE_SIZE\};/)
+  assert.match(modelUploadBlock[1], /proxy_request_buffering\s+off;/)
+  assert.match(modelUploadBlock[1], /proxy_pass\s+\$\{APP_SCHEME\}:\/\/\$\{APP_HOST\}:\$\{APP_PORT\};/)
+  assert.match(modelUploadBlock[1], /include\s+\/etc\/nginx\/api-proxy\.conf;/)
+  assert.doesNotMatch(
+    modelUploadBlock[1],
+    /proxy_(read|send)_timeout/,
+    'avoid duplicating timeout directives already provided by api-proxy.conf',
+  )
+
+  const readTimeout = apiProxyConf.match(/proxy_read_timeout\s+(\d+)s;/)
+  const sendTimeout = apiProxyConf.match(/proxy_send_timeout\s+(\d+)s;/)
+  assert.ok(readTimeout && Number(readTimeout[1]) >= 600, 'api-proxy.conf proxy_read_timeout must be >= 600s')
+  assert.ok(sendTimeout && Number(sendTimeout[1]) >= 600, 'api-proxy.conf proxy_send_timeout must be >= 600s')
+
+  assert.match(entrypoint, /export\s+MAX_MODEL_ARCHIVE_SIZE=\$\{MAX_MODEL_ARCHIVE_SIZE:-4096M\}/)
+  assert.match(entrypoint, /envsubst\s+'[^']*\$\{MAX_MODEL_ARCHIVE_SIZE\}[^']*'/)
 })

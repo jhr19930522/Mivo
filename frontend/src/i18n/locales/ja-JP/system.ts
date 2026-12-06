@@ -803,6 +803,7 @@ export default {
       versionPlaceholder: '例: reranker-v20261206-180000',
       sha256Label: 'SHA-256 チェックサム',
       sha256Placeholder: '64 文字の 16 進 SHA-256 ダイジェスト',
+      sha256AutoSkippedHint: 'ファイルが 128 MiB を超えるためブラウザでの SHA-256 自動計算をスキップしました。weights.tar.gz.sha256 からダイジェストを貼り付けてください。',
       exportIdLabel: '元エクスポート ID（任意）',
       exportIdPlaceholder: '学習エクスポート ID を紐づけ',
       uploadSuccess: 'リランカーモデルバージョンをアップロードしました。',

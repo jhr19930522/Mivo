@@ -803,6 +803,7 @@ export default {
       versionPlaceholder: 'e.g. reranker-v20261206-180000',
       sha256Label: 'SHA-256 Checksum',
       sha256Placeholder: '64-character lowercase hex SHA-256 digest',
+      sha256AutoSkippedHint: 'File exceeds 128 MiB; skipped browser SHA-256 auto-calculation. Paste the digest from weights.tar.gz.sha256.',
       exportIdLabel: 'Source Export ID (Optional)',
       exportIdPlaceholder: 'Link to a training export ID',
       uploadSuccess: 'Reranker model version uploaded.',

@@ -13,6 +13,12 @@ export type TrainingConsoleTab = 'overview' | 'samples' | 'golden' | 'models'
 
 export const SHA256_HEX_RE = /^[a-f0-9]{64}$/i
 export const MODEL_VERSION_RE = /^[a-zA-Z0-9._-]{1,64}$/
+export const MAX_CLIENT_SHA256_BYTES = 128 * 1024 * 1024
+
+export function shouldAutoHashModelArchive(file: Pick<Blob, 'size'> | null | undefined): boolean {
+  if (!file) return false
+  return Number.isFinite(file.size) && file.size >= 0 && file.size <= MAX_CLIENT_SHA256_BYTES
+}
 
 export interface SynthesisFormValues {
   knowledgeBaseId: string

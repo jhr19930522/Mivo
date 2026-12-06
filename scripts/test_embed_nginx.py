@@ -31,6 +31,7 @@ def check():
         for key, value in {
             "APP_SCHEME": "http", "APP_HOST": "127.0.0.1", "APP_PORT": "18081",
             "MAX_FILE_SIZE": "50m", "MAX_SKILL_BUNDLE_SIZE": "100m",
+            "MAX_MODEL_ARCHIVE_SIZE": "4096m",
         }.items():
             config = config.replace("${" + key + "}", value)
         config = config.replace("/usr/share/nginx/html", "/check/web")
