@@ -30,6 +30,8 @@ import DocumentPreview from '@/components/document-preview.vue';
 import DocDrawerShell from '@/components/DocDrawerShell.vue';
 import DocumentFileIcon from '@/views/knowledge/components/DocumentFileIcon.vue';
 import KnowledgeProcessingTimeline from '@/components/knowledge-processing-timeline.vue';
+import RegulationMetadataPanel from '@/components/RegulationMetadataPanel.vue';
+import { shouldShowRegulationPanel, type RegulationMetadataSnapshot } from '@/components/regulationMetadataState';
 import { resolveKnowledgeDownloadFileName } from '@/views/knowledge/knowledgeDownloadFileName';
 import { isKnownPreviewableExt, resolveFilePreviewExt } from '@/utils/filePreview';
 import { isWorkbenchOnlyMode } from '@/config/mivoMode';
@@ -49,6 +51,42 @@ const canDeleteGeneratedQuestion = computed(() => {
   return authStore.hasRole('admin');
 });
 const canEditContent = canDeleteGeneratedQuestion;
+const canEditRegulationMetadata = computed(() => {
+  if (typeof props.canEditKB === 'boolean') return props.canEditKB;
+  return authStore.hasRole('admin');
+});
+
+const regulationMetadataSnapshot = computed<RegulationMetadataSnapshot>(() => ({
+  doc_number: props.details?.doc_number || '',
+  issuing_authority: props.details?.issuing_authority || '',
+  effective_date: props.details?.effective_date ?? null,
+  effectiveness_status: props.details?.effectiveness_status ?? null,
+  effectiveness_source: props.details?.effectiveness_source ?? null,
+  business_lines: Array.isArray(props.details?.business_lines) ? props.details.business_lines : [],
+  regulation_meta_source: props.details?.regulation_meta_source || {},
+}));
+
+const showRegulationMetadataSection = computed(() =>
+  Boolean(props.details?.id)
+  && shouldShowRegulationPanel(Boolean(props.regulationMode), regulationMetadataSnapshot.value),
+);
+
+const handleRegulationMetadataUpdated = (updated: RegulationMetadataSnapshot) => {
+  if (!props.details) return;
+  props.details.doc_number = updated.doc_number || '';
+  props.details.issuing_authority = updated.issuing_authority || '';
+  props.details.effective_date = updated.effective_date ?? null;
+  props.details.effectiveness_status = updated.effectiveness_status ?? null;
+  props.details.effectiveness_source = updated.effectiveness_source ?? null;
+  props.details.business_lines = Array.isArray(updated.business_lines) ? [...updated.business_lines] : [];
+  props.details.regulation_meta_source = updated.regulation_meta_source ? { ...updated.regulation_meta_source } : {};
+  if (props.details.id) {
+    emit('regulationMetadataChange', {
+      id: props.details.id,
+      ...updated,
+    });
+  }
+};
 
 type MetadataValueType = 'text' | 'number' | 'boolean' | 'null';
 interface MetadataDraftRow {
@@ -247,9 +285,9 @@ mermaid.initialize({
     topPadding: 50
   }
 });
-const props = defineProps(["visible", "details", "knowledgeType", "sourceInfo", "canEditKB", "canDownloadKB", "parse_status", "kbId", "docked", "locate"]);
+const props = defineProps(["visible", "details", "knowledgeType", "sourceInfo", "canEditKB", "canDownloadKB", "parse_status", "kbId", "docked", "locate", "regulationMode"]);
 const sourceUrl = computed(() => documentSourceUrl(props.details));
-const emit = defineEmits(["closeDoc", "getDoc", "questionDeleted", "summaryStateChange"]);
+const emit = defineEmits(["closeDoc", "getDoc", "questionDeleted", "summaryStateChange", "regulationMetadataChange"]);
 const assistant = useAssistantStore();
 const readingAssistantActions = computed(() => {
   const source = JSON.stringify({ knowledge_base_id: props.kbId, knowledge_id: props.details?.id });
@@ -1712,6 +1750,14 @@ const handleChunkPageChange = (pageInfo: { current: number }) => {
             </div>
           </div>
         </section>
+
+        <RegulationMetadataPanel
+          v-if="showRegulationMetadataSection"
+          :knowledge-id="details.id"
+          :metadata="regulationMetadataSnapshot"
+          :can-edit="canEditRegulationMetadata"
+          @updated="handleRegulationMetadataUpdated"
+        />
 
         <section v-if="details.id" class="setting-drawer__section metadata-section">
           <div class="section-title-actions">

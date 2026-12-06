@@ -79,6 +79,7 @@ async function setupInSpaceSearch(t: TestContext, bodyHits: any[]) {
     '@/utils/knowledgeTrace': {},
     '@/utils/knowledgeProcessingStall': stall,
     '@/api/wiki': {},
+    '@/api/regulation': {},
     '@/api/knowledge-base': {},
     '@/api/knowledge-base/index': {
       listKnowledgeFolders: async () => ({ data: { root_document_count: 2, total_document_count: 2, folders: [] } }),

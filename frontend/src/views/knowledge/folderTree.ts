@@ -226,6 +226,8 @@ export function isFilteringDocuments(filters: {
   parseStatus?: string
   source?: string
   timeRange?: string[]
+  effectivenessStatus?: string
+  businessLines?: string[]
 }): boolean {
   return !!(
     filters.keyword?.trim() ||
@@ -233,7 +235,9 @@ export function isFilteringDocuments(filters: {
     filters.fileType ||
     filters.parseStatus ||
     filters.source ||
-    filters.timeRange?.filter(Boolean).length
+    filters.timeRange?.filter(Boolean).length ||
+    filters.effectivenessStatus?.trim() ||
+    filters.businessLines?.filter(Boolean).length
   )
 }
 

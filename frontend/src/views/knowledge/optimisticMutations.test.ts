@@ -206,6 +206,7 @@ async function setupWorkbench(t: TestContext) {
     '@/utils/knowledgeTrace': {},
     '@/utils/knowledgeProcessingStall': stall,
     '@/api/wiki': {},
+    '@/api/regulation': {},
     '@/api/knowledge-base': {},
     '@/api/knowledge-base/index': {
       listKnowledgeFolders,
