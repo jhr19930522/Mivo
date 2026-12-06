@@ -102,6 +102,12 @@ type ParsedChunk struct {
 
 	// SourceLocators point back into the original file.
 	SourceLocators SourceLocators
+
+	// ClauseKey and ClauseLabel carry structural regulation Clause coordinates
+	// produced by chunker.StrategyRegulation so processChunks persists
+	// Chunk.ClauseKey and syncs regulation_clauses without re-parsing.
+	ClauseKey   string
+	ClauseLabel string
 }
 
 // EmbeddingContent returns the text that should be sent to the embedding
@@ -126,6 +132,7 @@ type ParsedParentChunk struct {
 	Start          int
 	End            int
 	SourceLocators SourceLocators
+	ClauseKey      string
 }
 
 type ParsedImage struct {

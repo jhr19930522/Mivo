@@ -21,6 +21,7 @@ import (
 	chatpipeline "github.com/Tencent/WeKnora/internal/application/service/chat_pipeline"
 	"github.com/Tencent/WeKnora/internal/application/service/indexscheduler"
 	"github.com/Tencent/WeKnora/internal/application/service/previewpdf"
+	"github.com/Tencent/WeKnora/internal/application/service/regulation"
 	"github.com/Tencent/WeKnora/internal/application/service/retriever"
 	"github.com/Tencent/WeKnora/internal/common"
 	werrors "github.com/Tencent/WeKnora/internal/errors"
@@ -745,6 +746,7 @@ func (s *knowledgeService) processChunks(ctx context.Context,
 				EndAt:           pc.End,
 				ChunkType:       types.ChunkTypeParentText,
 				SourceLocators:  pc.SourceLocators,
+				ClauseKey:       pc.ClauseKey,
 			}
 		}
 		// Set prev/next links for parent chunks
@@ -786,6 +788,7 @@ func (s *knowledgeService) processChunks(ctx context.Context,
 			EndAt:           int(chunkData.End),
 			ChunkType:       types.ChunkTypeText,
 			SourceLocators:  chunkData.SourceLocators,
+			ClauseKey:       chunkData.ClauseKey,
 		}
 
 		// Wire up ParentChunkID for child chunks
@@ -854,6 +857,19 @@ func (s *knowledgeService) processChunks(ctx context.Context,
 		"chunks_written":   len(insertChunks),
 		"total_text_chars": totalChunkChars,
 	})
+
+	// Wave 1.3: Persist structural regulation Clauses after chunks land in DB.
+	// Purely deterministic (no LLM required) and gracefully no-ops when
+	// Regulation Mode is off, regulationRepo is nil, or no clauses matched.
+	if kb != nil && kb.RegulationConfig.IsEnabled() && s.regulationRepo != nil {
+		if clauseCount, syncErr := regulation.SyncDocumentClauses(
+			ctx, s.regulationRepo, knowledge, regulation.ParsedChunksToChunkerChunks(chunks),
+		); syncErr != nil {
+			logger.Warnf(ctx, "Failed to sync regulation clauses for knowledge %s: %v", knowledge.ID, syncErr)
+		} else if clauseCount > 0 {
+			logger.Infof(ctx, "Synced %d regulation clause(s) for knowledge %s", clauseCount, knowledge.ID)
+		}
+	}
 
 	// Create index information and perform vector indexing — only when vector/keyword is enabled.
 	// Chunks are ALWAYS saved to DB (above) because wiki and graph need them even without vector indexing.
@@ -4518,6 +4534,10 @@ func (s *knowledgeService) ProcessDocument(ctx context.Context, t *asynq.Task) e
 	// Step 3: Split into chunks using Go chunker. Line endings and inline
 	// HTML tables were normalized before image resolution above.
 	chunkCfg := buildSplitterConfigFromChunking(eff.ChunkingConfig)
+	if kb != nil && kb.RegulationConfig.IsEnabled() {
+		chunkCfg.Strategy = chunker.StrategyRegulation
+		chunkCfg.DocumentTitle = regulation.BuildDocumentTitle(knowledge.Title, knowledge.FileName)
+	}
 	chunkStarted := time.Now()
 
 	multimodalImages := imagesForMultimodal(storedImages)
@@ -4545,6 +4565,8 @@ func (s *knowledgeService) ProcessDocument(ctx context.Context, t *asynq.Task) e
 				End:            c.End,
 				ParentIndex:    c.ParentIndex,
 				SourceLocators: sourceIndex.Locators(c.Start, c.End),
+				ClauseKey:      c.ClauseKey,
+				ClauseLabel:    c.ClauseLabel,
 			}
 		}
 		parentChunks := make([]types.ParsedParentChunk, len(pcResult.Parents))
@@ -4552,6 +4574,7 @@ func (s *knowledgeService) ProcessDocument(ctx context.Context, t *asynq.Task) e
 			parentChunks[i] = types.ParsedParentChunk{
 				Content: p.Content, Seq: p.Seq, Start: p.Start, End: p.End,
 				SourceLocators: sourceIndex.Locators(p.Start, p.End),
+				ClauseKey:      p.ClauseKey,
 			}
 		}
 		processOpts.ParentChunks = parentChunks
@@ -4568,6 +4591,8 @@ func (s *knowledgeService) ProcessDocument(ctx context.Context, t *asynq.Task) e
 				Start:          c.Start,
 				End:            c.End,
 				SourceLocators: sourceIndex.Locators(c.Start, c.End),
+				ClauseKey:      c.ClauseKey,
+				ClauseLabel:    c.ClauseLabel,
 			}
 		}
 		logger.Infof(ctx, "Split document into %d chunks for knowledge %s", len(chunks), knowledge.ID)

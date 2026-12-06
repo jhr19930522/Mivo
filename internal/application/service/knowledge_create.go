@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Tencent/WeKnora/internal/application/service/regulation"
 	werrors "github.com/Tencent/WeKnora/internal/errors"
 	"github.com/Tencent/WeKnora/internal/infrastructure/chunker"
 	"github.com/Tencent/WeKnora/internal/infrastructure/docparser"
@@ -1467,6 +1468,10 @@ func (s *knowledgeService) triggerManualProcessing(ctx context.Context,
 
 	// Manual content is markdown - chunk directly with Go chunker
 	chunkCfg := buildSplitterConfigFromChunking(eff.ChunkingConfig)
+	if kb != nil && kb.RegulationConfig.IsEnabled() {
+		chunkCfg.Strategy = chunker.StrategyRegulation
+		chunkCfg.DocumentTitle = regulation.BuildDocumentTitle(knowledge.Title, knowledge.FileName)
+	}
 
 	var parsed []types.ParsedChunk
 	multimodalImages := imagesForMultimodal(resolvedImages)
@@ -1494,11 +1499,19 @@ func (s *knowledgeService) triggerManualProcessing(ctx context.Context,
 				Start:         c.Start,
 				End:           c.End,
 				ParentIndex:   c.ParentIndex,
+				ClauseKey:     c.ClauseKey,
+				ClauseLabel:   c.ClauseLabel,
 			}
 		}
 		parentChunks := make([]types.ParsedParentChunk, len(pcResult.Parents))
 		for i, p := range pcResult.Parents {
-			parentChunks[i] = types.ParsedParentChunk{Content: p.Content, Seq: p.Seq, Start: p.Start, End: p.End}
+			parentChunks[i] = types.ParsedParentChunk{
+				Content:   p.Content,
+				Seq:       p.Seq,
+				Start:     p.Start,
+				End:       p.End,
+				ClauseKey: p.ClauseKey,
+			}
 		}
 		opts.ParentChunks = parentChunks
 	} else {
@@ -1511,6 +1524,8 @@ func (s *knowledgeService) triggerManualProcessing(ctx context.Context,
 				Seq:           c.Seq,
 				Start:         c.Start,
 				End:           c.End,
+				ClauseKey:     c.ClauseKey,
+				ClauseLabel:   c.ClauseLabel,
 			}
 		}
 	}

@@ -425,3 +425,24 @@ func (c *SupersedeCandidate) BeforeCreate(_ *gorm.DB) error {
 	}
 	return nil
 }
+
+// RegulationClauseChunk is a Chunk projection returned inside RegulationClauseDetail.
+type RegulationClauseChunk struct {
+	ID             string         `json:"id"`
+	Content        string         `json:"content"`
+	ContextHeader  string         `json:"context_header,omitempty"`
+	SourceLocators SourceLocators `json:"source_locators,omitempty"`
+}
+
+// RegulationClauseDetail is the API payload returned by
+// GET /api/v1/knowledge/:id/clauses/:clause_key.
+type RegulationClauseDetail struct {
+	ID              string                  `json:"id"`
+	KnowledgeID     string                  `json:"knowledge_id"`
+	KnowledgeBaseID string                  `json:"knowledge_base_id"`
+	ClauseKey       string                  `json:"clause_key"`
+	Label           string                  `json:"label"`
+	Breadcrumb      string                  `json:"breadcrumb"`
+	Ordinal         int                     `json:"ordinal"`
+	Chunks          []RegulationClauseChunk `json:"chunks"`
+}

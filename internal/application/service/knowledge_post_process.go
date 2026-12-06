@@ -220,6 +220,10 @@ func (s *KnowledgePostProcessService) Handle(ctx context.Context, task *asynq.Ta
 	willSpawnAutoTag := kb.Type == types.KnowledgeBaseTypeDocument &&
 		kb.AutoTagConfig != nil && kb.AutoTagConfig.Enabled && len(textChunks) > 0
 	enqueuedAutoTag := false
+	willSpawnRegulation := kb.Type == types.KnowledgeBaseTypeDocument &&
+		kb.RegulationConfig.IsEnabled() && len(textChunks) > 0
+	enqueuedRegulationMetadata := false
+	enqueuedRegulationSupersede := false
 
 	// Question generation now fans out one subtask per plain text chunk
 	// (mirroring the graph-extract per-chunk pattern) so each chunk's LLM
@@ -383,6 +387,17 @@ func (s *KnowledgePostProcessService) Handle(ctx context.Context, task *asynq.Ta
 	if willSpawnAutoTag {
 		enqueuedAutoTag = s.enqueueAutoTagTask(ctx, payload, attempt)
 	}
+	// Wave 1.4: Queue non-blocking regulatory metadata extraction & same-Space
+	// supersede detection sidecars when Regulation Mode is enabled. Neither owns
+	// a pending-subtask slot so primary completion never stalls on LLM/enrichment.
+	if willSpawnRegulation {
+		enqueuedRegulationMetadata = enqueueRegulationMetadataTask(
+			ctx, s.taskEnqueuer, payload.TenantID, payload.KnowledgeBaseID, payload.KnowledgeID, payload.Language, attempt,
+		)
+		enqueuedRegulationSupersede = enqueueRegulationSupersedeTask(
+			ctx, s.taskEnqueuer, payload.TenantID, payload.KnowledgeBaseID, payload.KnowledgeID, attempt,
+		)
+	}
 
 	// 4. Spawn Summary and Question Tasks
 	enqueuedSummary := false
@@ -501,15 +516,17 @@ func (s *KnowledgePostProcessService) Handle(ctx context.Context, task *asynq.Ta
 	}
 
 	postOutput := types.JSONMap{
-		"chunks_total":            len(textChunks),
-		"enqueued_summary":        enqueuedSummary,
-		"enqueued_question":       enqueuedQuestionCount > 0,
-		"enqueued_question_count": enqueuedQuestionCount,
-		"enqueued_wiki":           wikiSlotOwned && wikiEnqueueErr == nil,
-		"wiki_slot_owned":         wikiSlotOwned,
-		"enqueued_graph":          enqueuedGraphCount > 0,
-		"enqueued_graph_count":    enqueuedGraphCount,
-		"enqueued_auto_tag":       enqueuedAutoTag,
+		"chunks_total":                  len(textChunks),
+		"enqueued_summary":              enqueuedSummary,
+		"enqueued_question":             enqueuedQuestionCount > 0,
+		"enqueued_question_count":       enqueuedQuestionCount,
+		"enqueued_wiki":                 wikiSlotOwned && wikiEnqueueErr == nil,
+		"wiki_slot_owned":               wikiSlotOwned,
+		"enqueued_graph":                enqueuedGraphCount > 0,
+		"enqueued_graph_count":          enqueuedGraphCount,
+		"enqueued_auto_tag":             enqueuedAutoTag,
+		"enqueued_regulation_metadata":  enqueuedRegulationMetadata,
+		"enqueued_regulation_supersede": enqueuedRegulationSupersede,
 	}
 	s.tracker().EndSpan(ctx, postSpan, postOutput)
 	if wikiSlotOwned && wikiEnqueueErr != nil {
