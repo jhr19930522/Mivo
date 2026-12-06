@@ -845,6 +845,12 @@ func (s *TrainingService) ImportModelVersion(
 		return nil, apperrors.NewBadRequestError(err.Error())
 	}
 
+	// os.MkdirTemp creates stagingDir with mode 0700; relax to 0755 before rename so
+	// non-root mivo-reranker (USER mivo, separate UID in Docker) can read the version dir.
+	if err := os.Chmod(stagingDir, 0o755); err != nil {
+		return nil, fmt.Errorf("chmod extracted model directory: %w", err)
+	}
+
 	if err := os.Rename(stagingDir, destDir); err != nil {
 		return nil, fmt.Errorf("publish extracted model directory: %w", err)
 	}
@@ -1059,6 +1065,9 @@ func (s *TrainingService) EvaluateModelVersion(ctx context.Context, id string) (
 		}
 		return nil, err
 	}
+	if mv.State == types.ModelVersionStateActive {
+		return nil, apperrors.NewBadRequestError("cannot evaluate model version: version is already active")
+	}
 
 	goldenItems, err := s.trainingRepo.ListGoldenItems(ctx, false)
 	if err != nil {
@@ -1161,18 +1170,12 @@ func (s *TrainingService) EvaluateModelVersion(ctx context.Context, id string) (
 		return nil, apperrors.NewBadRequestError("cannot evaluate model version: no Golden Dataset items had resolvable expected clause texts")
 	}
 
+	denom := float64(evaluatedItems)
+	activeMRR10 := sumActiveMRR10 / denom
+	candidateMRR10 := sumCandidateMRR10 / denom
+	activeRecall5 := sumActiveRecall5 / denom
+	candidateRecall5 := sumCandidateRecall5 / denom
 	totalItems := len(itemResults)
-	activeMRR10 := 0.0
-	candidateMRR10 := 0.0
-	activeRecall5 := 0.0
-	candidateRecall5 := 0.0
-	if totalItems > 0 {
-		denom := float64(totalItems)
-		activeMRR10 = sumActiveMRR10 / denom
-		candidateMRR10 = sumCandidateMRR10 / denom
-		activeRecall5 = sumActiveRecall5 / denom
-		candidateRecall5 = sumCandidateRecall5 / denom
-	}
 
 	failureReasons := make([]string, 0, 3)
 	if trapRegressions > 0 {
@@ -1203,7 +1206,7 @@ func (s *TrainingService) EvaluateModelVersion(ctx context.Context, id string) (
 	}
 
 	nextState := types.ModelVersionStateUploaded
-	if prevState == types.ModelVersionStateRetired || prevState == types.ModelVersionStateActive {
+	if prevState == types.ModelVersionStateRetired {
 		nextState = prevState
 	}
 	if !gatePassed {
@@ -1331,6 +1334,9 @@ func (s *TrainingService) ActivateModelVersion(ctx context.Context, id string) (
 		}
 		return nil, err
 	}
+	if mv.State == types.ModelVersionStateActive {
+		return nil, apperrors.NewBadRequestError("cannot evaluate model version: version is already active")
+	}
 	if mv.State == types.ModelVersionStateRejected || mv.EvalReport == nil || !mv.EvalReport.GatePassed {
 		return nil, apperrors.NewBadRequestError("model version must pass Golden Dataset gatekeeper evaluation before activation")
 	}
@@ -1374,6 +1380,9 @@ func (s *TrainingService) RollbackModelVersion(ctx context.Context, id string) (
 			return nil, apperrors.NewNotFoundError("Model version not found")
 		}
 		return nil, err
+	}
+	if mv.State == types.ModelVersionStateActive {
+		return nil, apperrors.NewBadRequestError("cannot evaluate model version: version is already active")
 	}
 
 	eligible := mv.State == types.ModelVersionStateRetired ||

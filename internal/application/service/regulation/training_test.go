@@ -425,3 +425,91 @@ func TestGoldenGatekeeper_PassFailActivateAndRollback(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, types.ModelVersionStateRetired, reloaded3.State)
 }
+
+func TestEvaluateModelVersion_RejectsActiveAndExcludesUnresolvedFromDenominator(t *testing.T) {
+	db := mivosqlite.OpenInMemoryDB(t)
+	trainingRepo := repository.NewTrainingRepository(db)
+	regRepo := repository.NewRegulationRepository(db)
+	kgRepo := repository.NewKnowledgeRepository(db)
+	chunkRepo := repository.NewChunkRepository(db)
+
+	require.NoError(t, db.Create(&types.Knowledge{ID: "doc-live", TenantID: 1, KnowledgeBaseID: "kb-1", Title: "资本管理办法"}).Error)
+	require.NoError(t, chunkRepo.CreateChunks(context.Background(), []*types.Chunk{
+		{ID: "c-pos", TenantID: 1, KnowledgeBaseID: "kb-1", KnowledgeID: "doc-live", ClauseKey: "a1", Content: "[POS] 第一条 核心一级资本充足率不得低于5%。", ChunkIndex: 0, ChunkType: types.ChunkTypeText, IsEnabled: true},
+		{ID: "c-neg", TenantID: 1, KnowledgeBaseID: "kb-1", KnowledgeID: "doc-live", ClauseKey: "a2", Content: "[NEG] 第二条 流动性比例不得低于25%。", ChunkIndex: 1, ChunkType: types.ChunkTypeText, IsEnabled: true},
+	}))
+
+	// Seed 1 resolvable Golden item + 1 unresolvable Golden item (missing doc/clause and no title fallback).
+	require.NoError(t, trainingRepo.CreateGoldenItem(context.Background(), &types.GoldenItem{
+		TenantID:    1,
+		Query:       "核心一级资本最低标准？",
+		Expected:    types.ClauseRefList{{KnowledgeID: "doc-live", ClauseKey: "a1"}},
+		Distractors: types.ClauseRefList{{KnowledgeID: "doc-live", ClauseKey: "a2"}},
+		IsTrap:      false,
+		CreatedBy:   "sysadmin-1",
+	}))
+	require.NoError(t, trainingRepo.CreateGoldenItem(context.Background(), &types.GoldenItem{
+		TenantID:  1,
+		Query:     "已删除文档的孤立黄金集条目？",
+		Expected:  types.ClauseRefList{{KnowledgeID: "doc-missing", ClauseKey: "a999"}},
+		IsTrap:    false,
+		CreatedBy: "sysadmin-1",
+	}))
+
+	mvActive := &types.ModelVersion{
+		ModelRole: types.ModelRoleReranker,
+		Version:   "reranker-active",
+		SHA256:    strings.Repeat("a", 64),
+		State:     types.ModelVersionStateActive,
+		CreatedBy: "sysadmin-1",
+	}
+	mvCand := &types.ModelVersion{
+		ModelRole: types.ModelRoleReranker,
+		Version:   "reranker-cand",
+		SHA256:    strings.Repeat("b", 64),
+		State:     types.ModelVersionStateUploaded,
+		CreatedBy: "sysadmin-1",
+	}
+	require.NoError(t, trainingRepo.CreateModelVersion(context.Background(), mvActive))
+	require.NoError(t, trainingRepo.CreateModelVersion(context.Background(), mvCand))
+
+	reranker := &stubRerankerClient{
+		activeVer: "reranker-active",
+		scoreBySlot: map[string]map[string]float64{
+			"active":    {"[POS]": 0.40, "[NEG]": 0.80}, // rank 2 -> MRR@10 = 0.5, Recall@5 = 1.0
+			"candidate": {"[POS]": 0.95, "[NEG]": 0.20}, // rank 1 -> MRR@10 = 1.0, Recall@5 = 1.0
+		},
+	}
+
+	svc := NewTrainingServiceWithOptions(
+		trainingRepo, regRepo, kgRepo, chunkRepo, nil, nil, nil, nil, nil, nil, nil, nil,
+		WithRerankerClient(reranker),
+		WithCandidateRetriever(nil),
+	)
+	ctx := callerCtx(1, "sysadmin-1", types.TenantRoleOwner)
+
+	// 1. Re-evaluating an active model version MUST be rejected fail-closed with 400
+	//    without mutating DB state or loading candidate into reranker.
+	_, err := svc.EvaluateModelVersion(ctx, mvActive.ID)
+	require.Error(t, err)
+	appErr, ok := apperrors.IsAppError(err)
+	require.True(t, ok)
+	assert.Equal(t, http.StatusBadRequest, appErr.HTTPCode)
+	assert.Empty(t, reranker.loaded, "must not load candidate when rejecting active version re-evaluation")
+
+	reloadedActive, err := trainingRepo.GetModelVersion(ctx, mvActive.ID)
+	require.NoError(t, err)
+	assert.Equal(t, types.ModelVersionStateActive, reloadedActive.State)
+
+	// 2. Evaluating candidate with 1 resolvable + 1 unresolvable Golden item must divide
+	//    MRR@10 and Recall@5 by evaluatedItems (1), NOT len(itemResults) (2).
+	evaluated, err := svc.EvaluateModelVersion(ctx, mvCand.ID)
+	require.NoError(t, err)
+	require.NotNil(t, evaluated.EvalReport)
+	assert.True(t, evaluated.EvalReport.GatePassed)
+	assert.Equal(t, 2, evaluated.EvalReport.TotalItems)
+	assert.InDelta(t, 0.5, evaluated.EvalReport.ActiveMRR10, 1e-6, "active MRR@10 must not be deflated by unresolved item")
+	assert.InDelta(t, 1.0, evaluated.EvalReport.CandidateMRR10, 1e-6, "candidate MRR@10 must not be deflated by unresolved item")
+	assert.InDelta(t, 1.0, evaluated.EvalReport.ActiveRecall5, 1e-6, "active Recall@5 must not be deflated by unresolved item")
+	assert.InDelta(t, 1.0, evaluated.EvalReport.CandidateRecall5, 1e-6, "candidate Recall@5 must not be deflated by unresolved item")
+}
