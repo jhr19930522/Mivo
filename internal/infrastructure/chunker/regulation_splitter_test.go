@@ -792,6 +792,181 @@ func TestLCAClauseKey(t *testing.T) {
 	}
 }
 
+func TestRegulationSplitter_Pass2TinyStatutePreservesRangeClauseKeysAndPreamble(t *testing.T) {
+	t.Run("short-article statute triggers Pass-2 without wiping keys or swallowing preamble", func(t *testing.T) {
+		doc := `银行业金融机构内部控制简明规定（试行），现予公布并自公布之日起施行。
+第一章 总则
+第一条 为规范内部控制管理，制定本规定。
+第二条 本规定适用于境内银行业金融机构。
+第三条 监管机构依法实施监督检查工作。
+第二章 附则
+第四条 金融机构应当建立合规问责机制。
+第五条 本规定由金融监管部门负责解释。
+第六条 本规定自印发之日起正式施行。`
+
+		chunks, diag := SplitWithDiagnostics(doc, SplitterConfig{
+			ChunkSize:     512,
+			ChunkOverlap:  0,
+			Strategy:      StrategyRegulation,
+			DocumentTitle: "内部控制简明规定",
+		})
+		if diag.SelectedTier != TierRegulation {
+			t.Fatalf("SelectedTier = %s, want regulation (rejected=%+v)", diag.SelectedTier, diag.Rejected)
+		}
+		assertRegulationOffsets(t, chunks, doc, false)
+
+		if len(chunks) < 2 {
+			t.Fatalf("expected preamble + merged body chunks, got %d: %s", len(chunks), chunkSummary(chunks))
+		}
+		if chunks[0].ClauseKey != "preamble" {
+			t.Fatalf("expected chunks[0] to keep preamble separate, got %q (%q)", chunks[0].ClauseKey, chunks[0].Content)
+		}
+		if strings.Contains(chunks[0].Content, "第一条") {
+			t.Errorf("preamble must not be coalesced with 第一条: %q", chunks[0].Content)
+		}
+
+		sawRangeKey := false
+		for i, c := range chunks {
+			if c.ClauseKey == "" || c.ClauseLabel == "" {
+				t.Errorf("chunk[%d] has empty ClauseKey=%q or ClauseLabel=%q", i, c.ClauseKey, c.ClauseLabel)
+			}
+			if utf8.RuneCountInString(c.ClauseLabel) > 64 {
+				t.Errorf("chunk[%d] ClauseLabel exceeds 64 runes: %q", i, c.ClauseLabel)
+			}
+			if strings.Count(c.ClauseKey, "-") > 1 {
+				t.Errorf("chunk[%d] chained range key %q; expected single start-end range", i, c.ClauseKey)
+			}
+			if strings.Contains(c.ClauseKey, "-") {
+				sawRangeKey = true
+				if !strings.Contains(c.ClauseLabel, "—") {
+					t.Errorf("chunk[%d] range key %q missing range dash in ClauseLabel %q", i, c.ClauseKey, c.ClauseLabel)
+				}
+			}
+		}
+		if !sawRangeKey {
+			t.Errorf("expected Pass-2 coalescing to produce range ClauseKey (e.g. a1-a3); got %s", chunkSummary(chunks))
+		}
+
+		specs := ExtractRegulationClauses(chunks)
+		if len(specs) != len(chunks) {
+			t.Errorf("ExtractRegulationClauses dropped chunks: got %d specs for %d chunks (%s)",
+				len(specs), len(chunks), chunkSummary(chunks))
+		}
+		// Verify every article from 第一条 through 第六条 is represented across chunks.
+		allBody := ""
+		for _, c := range chunks[1:] {
+			allBody += c.Content + "\n"
+		}
+		for _, art := range []string{"第一条", "第二条", "第三条", "第四条", "第五条", "第六条"} {
+			if !strings.Contains(allBody, art) {
+				t.Errorf("merged chunks missing %s", art)
+			}
+		}
+	})
+
+	t.Run("short official notice triggers Pass-2 with range keys and separate preamble", func(t *testing.T) {
+		doc := `关于加强数据报送质量管理的通知（银发〔2024〕10号），各机构请遵照执行。
+一、明确数据报送牵头管理部门。
+二、完善报送前校验核对机制。
+三、严格落实按期报送时限要求。
+四、强化异常数据问责整改力度。
+五、本通知自发布之日起施行。`
+
+		chunks, diag := SplitWithDiagnostics(doc, SplitterConfig{
+			ChunkSize:     512,
+			ChunkOverlap:  0,
+			Strategy:      StrategyRegulation,
+			DocumentTitle: "数据报送质量管理通知",
+		})
+		if diag.SelectedTier != TierRegulation {
+			t.Fatalf("SelectedTier = %s, want regulation (rejected=%+v)", diag.SelectedTier, diag.Rejected)
+		}
+		assertRegulationOffsets(t, chunks, doc, false)
+
+		if chunks[0].ClauseKey != "preamble" {
+			t.Fatalf("expected chunks[0] == preamble, got %q", chunks[0].ClauseKey)
+		}
+		if strings.Contains(chunks[0].Content, "一、") {
+			t.Errorf("preamble must not merge with s1: %q", chunks[0].Content)
+		}
+		for i, c := range chunks {
+			if c.ClauseKey == "" || c.ClauseLabel == "" {
+				t.Errorf("chunk[%d] has empty ClauseKey=%q or ClauseLabel=%q", i, c.ClauseKey, c.ClauseLabel)
+			}
+			if strings.Count(c.ClauseKey, "-") > 1 {
+				t.Errorf("chunk[%d] chained range key %q", i, c.ClauseKey)
+			}
+		}
+		specs := ExtractRegulationClauses(chunks)
+		if len(specs) == 0 {
+			t.Fatalf("ExtractRegulationClauses returned empty for Pass-2 coalesced notice")
+		}
+	})
+}
+
+func TestRegulationSplitter_SplitParentChildLargeParentPreservesAllClauseKeys(t *testing.T) {
+	// Multi-chapter statute with large parentSize=4096 (forces Pass-2 "all chunks
+	// far below target size" on parents, including across chapters) and childSize=256.
+	doc := waizi2019Excerpt + `
+第三章  监督与处罚
+第六条  银保监会及其派出机构依法对外资银行实施持续非现场监管和现场检查，外资银行应当积极配合并如实提供相关资料。
+第七条  外资银行违反本细则有关规定的，银保监会及其派出机构依照《中华人民共和国银行业监督管理法》有关规定采取审慎监管措施。`
+
+	base := SplitterConfig{
+		ChunkSize:     512,
+		ChunkOverlap:  40,
+		Strategy:      StrategyRegulation,
+		DocumentTitle: "外资银行管理条例实施细则",
+	}
+	parentCfg, childCfg := DeriveParentChildConfigs(base, 4096, 256)
+
+	res, diag := SplitParentChildWithDiagnostics(doc, parentCfg, childCfg)
+	if diag == nil || diag.SelectedTier != TierRegulation {
+		t.Fatalf("parent SelectedTier = %+v, want TierRegulation", diag)
+	}
+	if len(res.Parents) == 0 || len(res.Children) == 0 {
+		t.Fatalf("expected non-empty parents (%d) and children (%d)", len(res.Parents), len(res.Children))
+	}
+
+	totalRunes := utf8.RuneCountInString(doc)
+	for i, p := range res.Parents {
+		if p.ClauseKey == "" || p.ClauseLabel == "" {
+			t.Errorf("parent[%d] has empty ClauseKey=%q or ClauseLabel=%q", i, p.ClauseKey, p.ClauseLabel)
+		}
+		if strings.Count(p.ClauseKey, "-") > 1 {
+			t.Errorf("parent[%d] chained range key %q", i, p.ClauseKey)
+		}
+	}
+
+	childChunks := make([]Chunk, len(res.Children))
+	for i, ch := range res.Children {
+		childChunks[i] = ch.Chunk
+		if ch.Start < 0 || ch.End <= ch.Start || ch.End > totalRunes {
+			t.Errorf("child[%d]: invalid source offsets [%d,%d) for total %d", i, ch.Start, ch.End, totalRunes)
+		}
+		if ch.ClauseKey == "" || ch.ClauseLabel == "" {
+			t.Errorf("child[%d] has empty ClauseKey=%q or ClauseLabel=%q (content=%q)", i, ch.ClauseKey, ch.ClauseLabel, ch.Content)
+		}
+		if strings.Count(ch.ClauseKey, "-") > 1 {
+			t.Errorf("child[%d] chained range key %q", i, ch.ClauseKey)
+		}
+	}
+
+	specs := ExtractRegulationClauses(childChunks)
+	if len(specs) == 0 {
+		t.Fatal("ExtractRegulationClauses returned empty on SplitParentChild children")
+	}
+	specKeys := make(map[string]bool, len(specs))
+	for _, sp := range specs {
+		specKeys[sp.ClauseKey] = true
+	}
+	for i, ch := range childChunks {
+		if !specKeys[ch.ClauseKey] {
+			t.Errorf("child[%d] key %q missing from ExtractRegulationClauses", i, ch.ClauseKey)
+		}
+	}
+}
+
 func chunkSummary(chunks []Chunk) string {
 	var sb strings.Builder
 	for i, c := range chunks {

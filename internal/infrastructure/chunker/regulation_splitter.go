@@ -2295,10 +2295,14 @@ func buildOutlineLabel(prefix, body string) string {
 // --- Chunk emitter & LCA coalescing ------------------------------------------
 
 type emittedChunk struct {
-	chunk        Chunk
-	containerKey string // logical container for safe sibling coalescing (e.g. chapter/part/report)
-	scopeKey     string // hard top-level scope that coalescing must never cross (e.g. report or attachment)
-	breadcrumb   []string
+	chunk           Chunk
+	containerKey    string // logical container for safe sibling coalescing (e.g. chapter/part/report)
+	scopeKey        string // hard top-level scope that coalescing must never cross (e.g. report or attachment)
+	breadcrumb      []string
+	rangeStartKey   string // first merged clause key when Pass-2 forms a sibling range (e.g. "a1")
+	rangeStartLabel string // first merged clause label when Pass-2 forms a sibling range (e.g. "第一条")
+	rangeEndKey     string // last merged clause key when Pass-2 forms a sibling range (e.g. "a3")
+	rangeEndLabel   string // last merged clause label when Pass-2 forms a sibling range (e.g. "第三条")
 }
 
 func splitByRegulationImpl(text string, cfg SplitterConfig, _ *DocProfile) []Chunk {
@@ -3024,7 +3028,13 @@ func coalesceTinyFilingChunks(in []emittedChunk, origRunes []rune, lines []regLi
 // coalesceForValidator packs adjacent chunks within the same structural
 // container (or across sibling chapters/parts within the same report/attachment
 // scope when allowCrossContainer is true) so ValidateChunks accepts valid
-// regulations cleanly without ever merging across distinct reports or attachments.
+// regulations cleanly without ever merging across distinct reports, attachments,
+// or preamble/body boundaries.
+//
+// When merged sibling top-level clauses share no dotted clause-key ancestor
+// (e.g. Statute articles a1+a2+a3 or Outline sections s1+s2+s3), a deterministic
+// chapter-independent range key ("a1-a3" / "s1-s3") and concise label
+// ("第一条—第三条") are synthesized so ClauseKey and ClauseLabel are never wiped.
 func coalesceForValidator(in []emittedChunk, origRunes []rune, lines []regLine, budget, tokenBudget, target int, allowCrossContainer bool) []emittedChunk {
 	if len(in) <= 1 {
 		return in
@@ -3036,8 +3046,9 @@ func coalesceForValidator(in []emittedChunk, origRunes []rune, lines []regLine, 
 		curLen := runeLen(cur.chunk.Content)
 		sameScope := cur.scopeKey == next.scopeKey
 		sameContainer := cur.containerKey == next.containerKey
+		crossesPreamble := (cur.chunk.ClauseKey == "preamble") != (next.chunk.ClauseKey == "preamble")
 		contiguous := cur.chunk.End <= next.chunk.Start && !hasTOCBetween(lines, cur.chunk.End, next.chunk.Start)
-		if sameScope && contiguous && curLen < target && (sameContainer || allowCrossContainer) {
+		if !crossesPreamble && sameScope && contiguous && curLen < target && (sameContainer || allowCrossContainer) {
 			mergedContent := stripWebScrapeNoise(string(origRunes[cur.chunk.Start:next.chunk.End]))
 			sharedBC := commonBreadcrumb(cur.breadcrumb, next.breadcrumb)
 			hdr := formatBreadcrumb(sharedBC, "")
@@ -3046,23 +3057,57 @@ func coalesceForValidator(in []emittedChunk, origRunes []rune, lines []regLine, 
 				if sameContainer && isValidClauseKeyPrefix(cur.containerKey) {
 					fallbackParent = cur.containerKey
 				}
-				lcaKey := lcaClauseKey(cur.chunk.ClauseKey, next.chunk.ClauseKey, fallbackParent)
-				label := ""
-				if lcaKey != "" {
-					label = labelForMergedKey(lcaKey, sharedBC, cur.chunk.ClauseLabel)
+
+				startKey := cur.rangeStartKey
+				if startKey == "" {
+					startKey = cur.chunk.ClauseKey
 				}
+				startLabel := cur.rangeStartLabel
+				if startLabel == "" {
+					startLabel = cur.chunk.ClauseLabel
+				}
+				endKey := next.rangeEndKey
+				if endKey == "" {
+					endKey = next.chunk.ClauseKey
+				}
+				endLabel := next.rangeEndLabel
+				if endLabel == "" {
+					endLabel = next.chunk.ClauseLabel
+				}
+
+				var mergedKey, mergedLabel string
+				var nextRangeStartKey, nextRangeStartLabel string
+				var nextRangeEndKey, nextRangeEndLabel string
+				if cur.rangeStartKey == "" && next.rangeStartKey == "" {
+					mergedKey = lcaClauseKey(cur.chunk.ClauseKey, next.chunk.ClauseKey, fallbackParent)
+				}
+				if mergedKey != "" {
+					mergedLabel = labelForMergedKey(mergedKey, sharedBC, cur.chunk.ClauseLabel)
+				} else {
+					mergedKey = formatRangeClauseKey(startKey, endKey)
+					mergedLabel = formatRangeClauseLabel(startLabel, endLabel, mergedKey)
+					nextRangeStartKey = startKey
+					nextRangeStartLabel = startLabel
+					nextRangeEndKey = endKey
+					nextRangeEndLabel = endLabel
+				}
+
 				cur = emittedChunk{
 					chunk: Chunk{
 						Content:       mergedContent,
 						ContextHeader: hdr,
-						ClauseKey:     lcaKey,
-						ClauseLabel:   truncateRunes(label, 64),
+						ClauseKey:     mergedKey,
+						ClauseLabel:   truncateRunes(mergedLabel, 64),
 						Start:         cur.chunk.Start,
 						End:           next.chunk.End,
 					},
-					containerKey: cur.containerKey,
-					scopeKey:     cur.scopeKey,
-					breadcrumb:   sharedBC,
+					containerKey:    cur.containerKey,
+					scopeKey:        cur.scopeKey,
+					breadcrumb:      sharedBC,
+					rangeStartKey:   nextRangeStartKey,
+					rangeStartLabel: nextRangeStartLabel,
+					rangeEndKey:     nextRangeEndKey,
+					rangeEndLabel:   nextRangeEndLabel,
 				}
 				continue
 			}
@@ -3072,6 +3117,42 @@ func coalesceForValidator(in []emittedChunk, origRunes []rune, lines []regLine, 
 	}
 	out = append(out, cur)
 	return out
+}
+
+func formatRangeClauseKey(startKey, endKey string) string {
+	startKey = strings.TrimSpace(startKey)
+	endKey = strings.TrimSpace(endKey)
+	if startKey == "" {
+		return endKey
+	}
+	if endKey == "" || startKey == endKey {
+		return startKey
+	}
+	res := startKey + "-" + endKey
+	if len(res) > 128 {
+		return res[:128]
+	}
+	return res
+}
+
+func formatRangeClauseLabel(startLabel, endLabel, fallbackKey string) string {
+	startLabel = strings.TrimSpace(startLabel)
+	endLabel = strings.TrimSpace(endLabel)
+	if startLabel == "" && endLabel == "" {
+		return truncateRunes(fallbackKey, 64)
+	}
+	if endLabel == "" || startLabel == endLabel {
+		return truncateRunes(startLabel, 64)
+	}
+	if startLabel == "" {
+		return truncateRunes(endLabel, 64)
+	}
+	combined := startLabel + "—" + endLabel
+	if utf8.RuneCountInString(combined) <= 64 {
+		return combined
+	}
+	// Keep both range endpoints visible within VARCHAR(64).
+	return truncateRunes(startLabel, 31) + "—" + truncateRunes(endLabel, 31)
 }
 
 func isValidClauseKeyPrefix(s string) bool {
