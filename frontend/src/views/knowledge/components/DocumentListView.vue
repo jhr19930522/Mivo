@@ -118,7 +118,16 @@ const emit = defineEmits<{
 const { t } = useI18n();
 const tagEditorId = ref<string | null>(null);
 const subFolderRows = computed(() => props.subFolders || []);
-const virtualRowHeight = computed(() => (props.showFolderPath ? 92 : 70));
+const hasRegulationMeta = computed(() =>
+  props.items.some((item) => Boolean(item.doc_number || item.effectiveness_status)),
+);
+const virtualRowHeight = computed(() => {
+  const base = props.showFolderPath ? 92 : 70;
+  if (props.activeDocumentId) {
+    return base + (hasRegulationMeta.value ? 34 : 26);
+  }
+  return hasRegulationMeta.value ? base + 8 : base;
+});
 const openFolder = (folder: FolderEntry) => emit('open-folder', folder.path);
 const canMutateRow = (item: KnowledgeItem): boolean =>
   props.canMutateDocument ? props.canMutateDocument(item) : props.canMutateKnowledge;
@@ -986,7 +995,7 @@ const handleAction = (action: 'download' | 'edit' | 'reparse' | 'reindex-now' | 
   &.status-primary { color: var(--td-brand-color); }
   &.status-default { color: var(--td-text-color-placeholder); }
 }
-.row-title-line { display: flex; align-items: center; min-width: 0; }
+.row-title-line { display: flex; align-items: center; gap: 6px; min-width: 0; }
 .row-tag-trigger { display: inline-flex; min-width: 0; max-width: 100%; }
 .row-tags { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; min-width: 0; max-width: 100%; }
 .row-tag {
@@ -1101,6 +1110,8 @@ const handleAction = (action: 'download' | 'edit' | 'reparse' | 'reindex-now' | 
   gap: 4px;
 }
 .row-doc-number {
+  flex: 0 1 auto;
+  min-width: 0;
   max-width: 220px;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -1129,7 +1140,8 @@ const handleAction = (action: 'download' | 'edit' | 'reparse' | 'reindex-now' | 
   .row-tag-add { margin-top: 6px; }
   .cell-status { grid-column: 3; grid-row: 1; }
   .cell-actions { grid-column: 4; grid-row: 1; }
-  .row-file-meta { flex-wrap: wrap; gap: 2px 6px; }
+  .row-file-meta { flex-wrap: nowrap; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; gap: 4px; }
+  .row-doc-number { max-width: 140px; }
 }
 @media (hover: none) {
   .row-more-btn { opacity: 1; }

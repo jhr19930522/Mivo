@@ -607,6 +607,44 @@ export default {
       sourcePanePlaceholderTitle: 'Click a Clause citation to verify the original text',
       sourcePanePlaceholderDesc: 'Select any regulation or Clause badge on the left to jump directly to the highlighted PDF page or spreadsheet row.',
       closeSplitPane: 'Exit Review Mode'
+    },
+    citationCorrection: {
+      actionLabel: 'Citation Correction',
+      actionShort: 'Correct citation',
+      dialogTitle: 'Citation Correction',
+      dialogDesc: 'Mark this cited Clause as mis-retrieved and optionally bind the correct Clause to improve shared retrieval models.',
+      misRetrievedBadge: 'Mis-retrieved',
+      unknownDocument: 'Cited Document',
+      wrongDocumentIdLabel: 'Document ID:',
+      wrongClauseLabel: 'Cited Clause:',
+      wrongChunkFallbackLabel: 'Cited Chunk:',
+      queryLabel: 'Retrieval Query',
+      queryPlaceholder: 'Enter or refine the query that triggered this citation…',
+      bindCorrectTitle: 'Bind Correct Clause (Optional)',
+      bindCorrectHint: 'Leave empty to only record mis-retrieval, or bind the correct Document and Clause to generate a training sample.',
+      useSameDocument: 'Use current Document',
+      correctDocumentLabel: 'Correct Document ID',
+      correctDocumentPlaceholder: 'Enter the correct Document ID',
+      correctClauseLabel: 'Correct Clause Key',
+      correctClausePlaceholder: 'e.g. art_20_p2',
+      previewClause: 'Preview Clause',
+      clausePreviewNotFound: 'No matching Clause found for this Document.',
+      clausePreviewFailed: 'Failed to preview Clause.',
+      trapCandidateLabel: 'Recommend as Golden Dataset trap query',
+      trapCandidateHint: 'Flags this confusable query for System Admins to review for the local Golden Dataset.',
+      submit: 'Submit Citation Correction',
+      submitSuccess: 'Citation Correction recorded.',
+      submitSuccessWithSample: 'Citation Correction recorded and added to training samples.',
+      submitFailed: 'Failed to submit Citation Correction.',
+      errors: {
+        queryRequired: 'Please enter the retrieval query.',
+        wrongDocumentRequired: 'Missing cited Document ID.',
+        wrongClauseRequired: 'Missing cited Clause key.',
+        correctPairRequired: 'Please provide both the correct Document ID and Clause key, or leave both empty.',
+        sameAsWrong: 'The correct Clause cannot be identical to the mis-retrieved Clause.',
+        forbiddenTitle: 'Editor permission required',
+        forbiddenEditorRequired: 'Submitting a Citation Correction requires the Editor or Space Admin Role on this Space.'
+      }
     }
   }
 }

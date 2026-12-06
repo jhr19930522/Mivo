@@ -741,7 +741,7 @@
 
   </div>
   <!-- 引用 hover 浮层（与历史消息共用同一组件） -->
-  <ChatCitationFloat :float="citationFloat" :on-enter="cancelCitationClose" :on-leave="scheduleCitationClose" />
+  <ChatCitationFloat :float="citationFloat" :on-enter="cancelCitationClose" :on-leave="scheduleCitationClose" :allow-correction="!embeddedMode" />
 
   <!-- Image Preview -->
   <picturePreview v-if="imagePreviewVisible" :reviewImg="imagePreviewVisible" :reviewUrl="imagePreviewUrl" @closePreImg="closeImagePreview" />
@@ -1402,6 +1402,8 @@ const {
   scheduleClose: scheduleCitationClose,
 } = useChatCitationPopover(rootElement, {
   getKnowledgeReferences: () => props.session?.knowledge_references,
+  getQuery: () => props.userQuery,
+  getMessageId: () => persistedAssistantId(props.session) || String(props.session?.id || ''),
   embedChannelId: () => (props.embeddedMode ? props.embedChannelId : undefined),
   embedToken: () => (props.embeddedMode ? props.embedToken : undefined),
   sessionId: () => props.sessionId,
@@ -1439,7 +1441,9 @@ const openReferencesDrawer = (
   referencesDrawer.open({
     references: refs,
     highlight: highlight || null,
-    messageId: props.session?.id,
+    messageId: String(props.session?.assistant_message_id || props.session?.id || ''),
+    sessionId: props.sessionId || '',
+    query: props.userQuery || '',
   })
   return true
 }

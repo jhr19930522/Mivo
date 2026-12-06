@@ -14,6 +14,17 @@
       </div>
       <div ref="toolbarSlot" class="reference-source__toolbar" />
       <t-button
+        v-if="canCorrectCitation"
+        theme="default" variant="text" size="small"
+        class="reference-source__correct-btn"
+        :title="t('chat.citationCorrection.actionLabel')"
+        :aria-label="t('chat.citationCorrection.actionLabel')"
+        @click="openCorrectionModal"
+      >
+        <template #icon><t-icon name="error-circle" /></template>
+        <span class="reference-source__correct-label">{{ t('chat.citationCorrection.actionShort') }}</span>
+      </t-button>
+      <t-button
         v-if="mode === 'file' && locate"
         theme="default" variant="text" size="small" shape="square"
         :title="t('chat.referenceSourceRelocate')" :aria-label="t('chat.referenceSourceRelocate')"
@@ -63,6 +74,12 @@
       </t-button>
       <p class="reference-source__url">{{ meta.knowledgeSource }}</p>
     </div>
+
+    <CitationCorrectionModal
+      v-if="correctionModalVisible"
+      v-model:visible="correctionModalVisible"
+      :target="correctionTarget"
+    />
   </div>
 </template>
 
@@ -73,6 +90,8 @@ import { computed, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
 import DocumentPreview from '@/components/document-preview.vue'
+import CitationCorrectionModal from '@/components/CitationCorrectionModal.vue'
+import type { CitationCorrectionTarget } from '@/components/citationCorrectionState'
 import ArtifactFileIcon from '@/views/chat/components/ArtifactFileIcon.vue'
 import { downKnowledgeDetails, getChunkByIdOnly, getKnowledgeDetails } from '@/api/knowledge-base/index'
 import { getRegulationClause } from '@/api/regulation'
@@ -93,10 +112,19 @@ import {
   type SourceLocator,
 } from '@/utils/sourceLocator'
 
-const props = defineProps<{
+const props = withDefaults(defineProps<{
   target: ReferenceSourceTarget
   active: boolean
-}>()
+  query?: string
+  messageId?: string
+  sessionId?: string
+  allowCorrection?: boolean
+}>(), {
+  query: '',
+  messageId: '',
+  sessionId: '',
+  allowCorrection: true,
+})
 
 const emit = defineEmits<{
   /** The cited document has no original file this view can show. */
@@ -137,6 +165,31 @@ const displayTitle = computed(() => props.target.title || meta.title || displayN
 const clauseDisplayLabel = computed(() =>
   clauseBreadcrumb.value || props.target.clauseLabel || props.target.clauseKey || '',
 )
+const correctionModalVisible = ref(false)
+const canCorrectCitation = computed(() =>
+  props.allowCorrection !== false &&
+  mode.value !== 'web' &&
+  Boolean(props.target.knowledgeId && (props.target.clauseKey || props.target.chunkId)),
+)
+const correctionTarget = computed<CitationCorrectionTarget | null>(() => {
+  if (!props.target.knowledgeId) return null
+  return {
+    sessionId: props.sessionId || undefined,
+    messageId: props.messageId || undefined,
+    query: props.query || undefined,
+    wrongKnowledgeId: props.target.knowledgeId,
+    wrongDocumentTitle: displayTitle.value || undefined,
+    wrongClauseKey: props.target.clauseKey || undefined,
+    wrongClauseLabel: clauseDisplayLabel.value || undefined,
+    chunkId: props.target.chunkId || undefined,
+    knowledgeBaseId: props.target.knowledgeBaseId || undefined,
+  }
+})
+
+function openCorrectionModal() {
+  if (!canCorrectCitation.value) return
+  correctionModalVisible.value = true
+}
 // The preview endpoint streams manual metadata.content as Markdown, even
 // though these entries have file_type="manual" and no physical file path.
 const isManual = computed(() => meta.knowledgeSource === 'manual' ||
@@ -514,6 +567,19 @@ watch(
 .reference-source__toolbar {
   display: flex;
   align-items: center;
+}
+
+.reference-source__correct-btn {
+  flex-shrink: 0;
+  color: var(--td-text-color-secondary);
+
+  &:hover {
+    color: var(--td-brand-color);
+  }
+}
+
+.reference-source__correct-label {
+  font-size: var(--app-text-xs);
 }
 
 .reference-source__open {

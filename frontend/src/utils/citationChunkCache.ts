@@ -1,4 +1,11 @@
-export type CitationChunkCacheValue = { content: string; error?: string; retryable?: boolean; retryAfter?: number }
+export type CitationChunkCacheValue = {
+  content: string
+  error?: string
+  retryable?: boolean
+  retryAfter?: number
+  knowledgeId?: string
+  knowledgeBaseId?: string
+}
 
 const chunkCache = new Map<string, CitationChunkCacheValue>()
 
