@@ -98,3 +98,24 @@ test('keeps <kb/> tag with clause_key when chunk_id is omitted and resolves ref 
   assert.ok(standaloneHtml.includes('data-clause-key="art_12"'))
   assert.ok(standaloneHtml.includes('data-knowledge-id="doc-9"'))
 })
+
+test('hydrates both data-clause-key and data-clause-label symmetrically from matched reference metadata', () => {
+  const metadataRefs = [
+    {
+      id: first,
+      knowledge_id: 'doc-11',
+      knowledge_title: '风控制度',
+      knowledge_base_id: 'kb-reg',
+      metadata: {
+        clause_key: 'ch3_art15',
+        clause_label: '第十五条',
+      },
+    },
+  ]
+  const html = preprocessCitationTags('<kb doc="风控制度" chunk_id="DOC-1" kb_id="kb-reg"/>', metadataRefs)
+  assert.ok(html.includes(`data-chunk-id="${first}"`))
+  assert.ok(html.includes('data-knowledge-id="doc-11"'))
+  assert.ok(html.includes('data-clause-key="ch3_art15"'))
+  assert.ok(html.includes('data-clause-label="第十五条"'))
+  assert.ok(html.includes('<span class="citation-clause">第十五条</span>'))
+})

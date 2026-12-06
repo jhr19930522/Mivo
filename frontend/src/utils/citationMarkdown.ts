@@ -206,12 +206,13 @@ export function preprocessCitationTags(
       if (!doc || (!chunkId && !clauseKey)) return ''
 
       const knowledgeId = explicitKnowledgeId || (matchedRef?.knowledge_id || '').trim()
+      const effectiveClauseKey = clauseKey || (matchedRef?.clause_key || matchedRef?.metadata?.clause_key || '').trim()
       const effectiveClauseLabel = clauseLabel || (matchedRef?.clause_label || matchedRef?.metadata?.clause_label || '').trim()
       const safeDoc = escapeHtml(doc)
       const safeKbId = escapeHtml(kbId)
       const safeChunkId = escapeHtml(chunkId)
       const displayDoc = escapeHtml(truncateMiddle(doc))
-      const clauseKeyAttr = clauseKey ? ` data-clause-key="${escapeHtml(clauseKey)}"` : ''
+      const clauseKeyAttr = effectiveClauseKey ? ` data-clause-key="${escapeHtml(effectiveClauseKey)}"` : ''
       const clauseLabelAttr = effectiveClauseLabel ? ` data-clause-label="${escapeHtml(effectiveClauseLabel)}"` : ''
       const knowledgeIdAttr = knowledgeId ? ` data-knowledge-id="${escapeHtml(knowledgeId)}"` : ''
       const titleAttr = effectiveClauseLabel ? ` title="${escapeHtml(`${doc} · ${effectiveClauseLabel}`)}"` : ''

@@ -1432,7 +1432,10 @@ const openReferencesDrawer = (
   refsOverride?: KnowledgeReferenceLike[] | null,
 ) => {
   const refs = getReferencesForDrawer(refsOverride)
-  if (!referencesDrawer || !refs?.length) return false
+  const canResolveClauseDirectly = Boolean(
+    highlight?.openSource && highlight?.clauseKey && highlight?.knowledgeId,
+  )
+  if (!referencesDrawer || (!refs?.length && !canResolveClauseDirectly)) return false
   referencesDrawer.open({
     references: refs,
     highlight: highlight || null,
@@ -2722,12 +2725,15 @@ const onRootClick = (e: Event) => {
 
   // Handle KB citation clicks -> open references drawer when available
   const kbEl = target.closest?.('.citation-kb') as HTMLElement | null;
-  if (kbEl && kbEl.getAttribute('data-chunk-id')) {
+  if (kbEl && (kbEl.getAttribute('data-chunk-id') || kbEl.getAttribute('data-clause-key'))) {
     e.preventDefault();
     e.stopPropagation();
-    const rawChunkId = kbEl.getAttribute('data-chunk-id') || '';
+    const rawChunkId = (kbEl.getAttribute('data-chunk-id') || '').trim();
     const title = kbEl.getAttribute('data-doc') || '';
     const kbId = kbEl.getAttribute('data-kb-id') || '';
+    const knowledgeId = (kbEl.getAttribute('data-knowledge-id') || '').trim();
+    const clauseKey = (kbEl.getAttribute('data-clause-key') || '').trim();
+    const clauseLabel = (kbEl.getAttribute('data-clause-label') || '').trim();
     const chunkId =
       resolveCitationChunkId(
         rawChunkId,
@@ -2738,6 +2744,9 @@ const onRootClick = (e: Event) => {
       chunkId,
       documentTitle: title,
       knowledgeBaseId: kbId,
+      ...(knowledgeId ? { knowledgeId } : {}),
+      ...(clauseKey ? { clauseKey } : {}),
+      ...(clauseLabel ? { clauseLabel } : {}),
       anchorText: citationAnchorText(kbEl),
       openSource: !props.embeddedMode,
     })) {
@@ -2815,14 +2824,17 @@ const onRootKeydown = (e: KeyboardEvent) => {
     return;
   }
 
-  // Handle KB citation keyboard -> navigate to KB detail
+  // Handle KB citation keyboard -> open references drawer or navigate to KB detail
   const kbEl = target.closest?.('.citation-kb') as HTMLElement | null;
-  if (kbEl) {
+  if (kbEl && (kbEl.getAttribute('data-chunk-id') || kbEl.getAttribute('data-clause-key'))) {
     if (e.key === 'Enter' || e.key === ' ') {
       e.preventDefault();
-      const rawChunkId = kbEl.getAttribute('data-chunk-id') || '';
+      const rawChunkId = (kbEl.getAttribute('data-chunk-id') || '').trim();
       const title = kbEl.getAttribute('data-doc') || '';
       const kbId = kbEl.getAttribute('data-kb-id') || '';
+      const knowledgeId = (kbEl.getAttribute('data-knowledge-id') || '').trim();
+      const clauseKey = (kbEl.getAttribute('data-clause-key') || '').trim();
+      const clauseLabel = (kbEl.getAttribute('data-clause-label') || '').trim();
       const chunkId =
         resolveCitationChunkId(
           rawChunkId,
@@ -2833,6 +2845,9 @@ const onRootKeydown = (e: KeyboardEvent) => {
         chunkId,
         documentTitle: title,
         knowledgeBaseId: kbId,
+        ...(knowledgeId ? { knowledgeId } : {}),
+        ...(clauseKey ? { clauseKey } : {}),
+        ...(clauseLabel ? { clauseLabel } : {}),
         anchorText: citationAnchorText(kbEl),
         openSource: !props.embeddedMode,
       })) {
