@@ -56,6 +56,12 @@ export type SupersedeCandidate = {
   old_knowledge_id: string
   new_title?: string
   old_title?: string
+  new_doc_number?: string
+  old_doc_number?: string
+  new_effective_date?: string
+  old_effective_date?: string
+  recommended_new_knowledge_id?: string
+  recommendation_reason?: 'effective_date' | string
   kind: 'duplicate' | 'new_version'
   title_similarity?: number
   clause_overlap?: number
@@ -64,6 +70,10 @@ export type SupersedeCandidate = {
 }
 
 export type SupersedeResolveAction = 'mark_repealed' | 'mark_partial' | 'dismiss'
+
+export type ResolveSupersedeOptions = {
+  oldKnowledgeId?: string
+}
 
 export interface RegulationApiResponse<T> {
   success: boolean
@@ -94,10 +104,16 @@ export async function listSupersedeCandidates(kbId: string, state = 'pending') {
 export async function resolveSupersedeCandidate(
   candidateId: string,
   action: SupersedeResolveAction,
+  options?: ResolveSupersedeOptions,
 ) {
+  const payload: { action: SupersedeResolveAction; old_knowledge_id?: string } = { action }
+  const oldKnowledgeId = options?.oldKnowledgeId?.trim()
+  if (oldKnowledgeId) {
+    payload.old_knowledge_id = oldKnowledgeId
+  }
   return post<RegulationApiResponse<SupersedeCandidate>>(
     `/api/v1/supersede-candidates/${encodeURIComponent(candidateId)}/resolve`,
-    { action },
+    payload,
   )
 }
 

@@ -12,6 +12,7 @@ import {
   hasActiveRegulationFilter,
   isDuplicateCandidate,
   isSpaceRegulationModeEnabled,
+  resolveSupersedeCandidatePair,
 } from './regulationDisplay.ts'
 
 test('getEffectivenessBadgeSpec maps all 4 canonical statuses and rejects unknown values', () => {
@@ -108,4 +109,61 @@ test('formatSimilarityPercent, isDuplicateCandidate, and canResolveSupersedeCand
   assert.equal(canResolveSupersedeCandidates('viewer', true), false)
   assert.equal(canResolveSupersedeCandidates('', true), true)
   assert.equal(canResolveSupersedeCandidates('', false), false)
+})
+
+test('resolveSupersedeCandidatePair recommends later effective_date, auto-swaps reversed pending pairs, and respects user override', () => {
+  const reversed = {
+    id: 'cand-rev',
+    knowledge_base_id: 'kb-1',
+    new_knowledge_id: 'doc-2015',
+    old_knowledge_id: 'doc-2024',
+    new_title: '外资银行细则（2015）',
+    old_title: '外资银行细则（2024）',
+    new_effective_date: '2015-09-01',
+    old_effective_date: '2024-01-01',
+    kind: 'new_version' as const,
+    state: 'pending' as const,
+    created_at: '2026-01-01T00:00:00Z',
+  }
+
+  // Default flips reversed pending candidate so later effective_date is placed in the "new" slot.
+  const autoPair = resolveSupersedeCandidatePair(reversed)
+  assert.equal(autoPair.newKnowledgeId, 'doc-2024')
+  assert.equal(autoPair.oldKnowledgeId, 'doc-2015')
+  assert.equal(autoPair.newEffectiveDate, '2024-01-01')
+  assert.equal(autoPair.oldEffectiveDate, '2015-09-01')
+  assert.equal(autoPair.recommendedNewKnowledgeId, 'doc-2024')
+  assert.equal(autoPair.isSwappedFromStored, true)
+  assert.equal(autoPair.autoRecommendedSwapped, true)
+  assert.equal(autoPair.matchesRecommendation, true)
+
+  // Explicit user override back to stored order marks matchesRecommendation=false.
+  const manualOverride = resolveSupersedeCandidatePair(reversed, false)
+  assert.equal(manualOverride.newKnowledgeId, 'doc-2015')
+  assert.equal(manualOverride.oldKnowledgeId, 'doc-2024')
+  assert.equal(manualOverride.recommendedNewKnowledgeId, 'doc-2024')
+  assert.equal(manualOverride.isSwappedFromStored, false)
+  assert.equal(manualOverride.autoRecommendedSwapped, false)
+  assert.equal(manualOverride.matchesRecommendation, false)
+
+  // Missing one effective date omits recommendation.
+  const missingDate = resolveSupersedeCandidatePair({
+    ...reversed,
+    old_effective_date: '',
+  })
+  assert.equal(missingDate.recommendedNewKnowledgeId, null)
+  assert.equal(missingDate.isSwappedFromStored, false)
+  assert.equal(missingDate.matchesRecommendation, null)
+
+  // Duplicates never recommend or swap.
+  const dup = resolveSupersedeCandidatePair(
+    {
+      ...reversed,
+      kind: 'duplicate',
+    },
+    true,
+  )
+  assert.equal(dup.recommendedNewKnowledgeId, null)
+  assert.equal(dup.isSwappedFromStored, false)
+  assert.equal(dup.newKnowledgeId, 'doc-2015')
 })

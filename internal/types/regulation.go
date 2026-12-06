@@ -409,23 +409,33 @@ func (a SupersedeAction) TargetEffectivenessStatus() (EffectivenessStatus, bool)
 	}
 }
 
+// SupersedeRecommendationReasonEffectiveDate marks a candidate whose
+// recommended newer Document was chosen by strictly later calendar effective_date.
+const SupersedeRecommendationReasonEffectiveDate = "effective_date"
+
 // SupersedeCandidate records a suspected pairing in which a newly added regulation
 // Document may supersede or duplicate an older Document in the same Space (GLOSSARY.md).
 type SupersedeCandidate struct {
-	ID              string         `json:"id"                         gorm:"column:id;type:varchar(36);primaryKey"`
-	TenantID        uint64         `json:"tenant_id"                  gorm:"column:tenant_id;not null"`
-	KnowledgeBaseID string         `json:"knowledge_base_id"          gorm:"column:knowledge_base_id;type:varchar(36);not null"`
-	NewKnowledgeID  string         `json:"new_knowledge_id"           gorm:"column:new_knowledge_id;type:varchar(36);not null"`
-	OldKnowledgeID  string         `json:"old_knowledge_id"           gorm:"column:old_knowledge_id;type:varchar(36);not null"`
-	NewTitle        string         `json:"new_title,omitempty"        gorm:"-"`
-	OldTitle        string         `json:"old_title,omitempty"        gorm:"-"`
-	Kind            SupersedeKind  `json:"kind"                       gorm:"column:kind;type:varchar(16);not null"`
-	TitleSimilarity *float32       `json:"title_similarity,omitempty" gorm:"column:title_similarity;type:real"`
-	ClauseOverlap   *float32       `json:"clause_overlap,omitempty"   gorm:"column:clause_overlap;type:real"`
-	State           SupersedeState `json:"state"                      gorm:"column:state;type:varchar(24);not null;default:'pending'"`
-	ResolvedBy      *string        `json:"resolved_by,omitempty"      gorm:"column:resolved_by;type:varchar(36)"`
-	ResolvedAt      *time.Time     `json:"resolved_at,omitempty"      gorm:"column:resolved_at"`
-	CreatedAt       time.Time      `json:"created_at"                 gorm:"column:created_at;not null"`
+	ID                        string         `json:"id"                                     gorm:"column:id;type:varchar(36);primaryKey"`
+	TenantID                  uint64         `json:"tenant_id"                              gorm:"column:tenant_id;not null"`
+	KnowledgeBaseID           string         `json:"knowledge_base_id"                      gorm:"column:knowledge_base_id;type:varchar(36);not null"`
+	NewKnowledgeID            string         `json:"new_knowledge_id"                       gorm:"column:new_knowledge_id;type:varchar(36);not null"`
+	OldKnowledgeID            string         `json:"old_knowledge_id"                       gorm:"column:old_knowledge_id;type:varchar(36);not null"`
+	NewTitle                  string         `json:"new_title,omitempty"                    gorm:"-"`
+	OldTitle                  string         `json:"old_title,omitempty"                    gorm:"-"`
+	NewDocNumber              string         `json:"new_doc_number,omitempty"               gorm:"-"`
+	OldDocNumber              string         `json:"old_doc_number,omitempty"               gorm:"-"`
+	NewEffectiveDate          string         `json:"new_effective_date,omitempty"           gorm:"-"`
+	OldEffectiveDate          string         `json:"old_effective_date,omitempty"           gorm:"-"`
+	RecommendedNewKnowledgeID string         `json:"recommended_new_knowledge_id,omitempty" gorm:"-"`
+	RecommendationReason      string         `json:"recommendation_reason,omitempty"        gorm:"-"`
+	Kind                      SupersedeKind  `json:"kind"                                   gorm:"column:kind;type:varchar(16);not null"`
+	TitleSimilarity           *float32       `json:"title_similarity,omitempty"             gorm:"column:title_similarity;type:real"`
+	ClauseOverlap             *float32       `json:"clause_overlap,omitempty"               gorm:"column:clause_overlap;type:real"`
+	State                     SupersedeState `json:"state"                                  gorm:"column:state;type:varchar(24);not null;default:'pending'"`
+	ResolvedBy                *string        `json:"resolved_by,omitempty"                  gorm:"column:resolved_by;type:varchar(36)"`
+	ResolvedAt                *time.Time     `json:"resolved_at,omitempty"                  gorm:"column:resolved_at"`
+	CreatedAt                 time.Time      `json:"created_at"                             gorm:"column:created_at;not null"`
 }
 
 // TableName returns the canonical database table name for SupersedeCandidate.

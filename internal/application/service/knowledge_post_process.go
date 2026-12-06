@@ -397,9 +397,9 @@ func (s *KnowledgePostProcessService) Handle(ctx context.Context, task *asynq.Ta
 		enqueuedRegulationMetadata = enqueueRegulationMetadataTask(
 			ctx, s.taskEnqueuer, payload.TenantID, payload.KnowledgeBaseID, payload.KnowledgeID, payload.Language, attempt,
 		)
-		enqueuedRegulationSupersede = enqueueRegulationSupersedeTask(
-			ctx, s.taskEnqueuer, payload.TenantID, payload.KnowledgeBaseID, payload.KnowledgeID, attempt,
-		)
+		// Defer regulation:supersede until handleMetadata persists effective_date / doc_number
+		// so new/old ordering does not race metadata extraction and fall back to upload time.
+		enqueuedRegulationSupersede = false
 		enqueuedRegulationTables = enqueueRegulationTablesTask(
 			ctx, s.taskEnqueuer, payload.TenantID, payload.KnowledgeBaseID, payload.KnowledgeID, payload.Language, attempt,
 		)

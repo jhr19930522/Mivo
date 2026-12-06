@@ -502,6 +502,12 @@ func TestRegulationRepositorySupersedeCandidates(t *testing.T) {
 	assert.Equal(t, types.SupersedeStatePending, got.State)
 	assert.Equal(t, newDoc.Title, got.NewTitle)
 	assert.Equal(t, oldDoc.Title, got.OldTitle)
+	assert.Equal(t, "银保监会令2019年第6号", got.NewDocNumber)
+	assert.Equal(t, "银监会令2015年第7号", got.OldDocNumber)
+	assert.Equal(t, "2019-12-25", got.NewEffectiveDate)
+	assert.Equal(t, "2015-09-01", got.OldEffectiveDate)
+	assert.Equal(t, newDoc.ID, got.RecommendedNewKnowledgeID)
+	assert.Equal(t, types.SupersedeRecommendationReasonEffectiveDate, got.RecommendationReason)
 	require.NotNil(t, got.TitleSimilarity)
 	assert.InDelta(t, 0.88, float64(*got.TitleSimilarity), 1e-5)
 
@@ -579,4 +585,91 @@ func TestRegulationRepositorySupersedeCandidates(t *testing.T) {
 	allKB1, err := repo.ListSupersedeCandidatesByKB(ctx, kb1, "")
 	require.NoError(t, err)
 	assert.Len(t, allKB1, 2)
+
+	// 6. Reverse upsert against an already-resolved pair must NOT overwrite or insert a mirrored row.
+	revResolved := &types.SupersedeCandidate{
+		TenantID:        1,
+		KnowledgeBaseID: kb1,
+		NewKnowledgeID:  oldDoc.ID,
+		OldKnowledgeID:  newDoc.ID,
+		Kind:            types.SupersedeKindNewVersion,
+		TitleSimilarity: float32Ptr(0.91),
+	}
+	require.NoError(t, repo.UpsertSupersedeCandidate(ctx, revResolved))
+	assert.Equal(t, c1.ID, revResolved.ID)
+	assert.Equal(t, newDoc.ID, revResolved.NewKnowledgeID)
+	assert.Equal(t, oldDoc.ID, revResolved.OldKnowledgeID)
+	assert.Equal(t, types.SupersedeStateMarkedRepealed, revResolved.State)
+	allKB1, err = repo.ListSupersedeCandidatesByKB(ctx, kb1, "")
+	require.NoError(t, err)
+	assert.Len(t, allKB1, 2)
+
+	// 7. Reverse upsert against a PENDING pair flips it in-place preserving ID.
+	earlyDoc := seedRegulationDoc(t, db, kb1, "早期办法（2016）", "银监发〔2016〕1号", utcDatePtr(2016, 3, 1), effStatusPtr(types.EffectivenessEffective), effSourcePtr(types.EffectivenessSourceDefault), nil)
+	lateDoc := seedRegulationDoc(t, db, kb1, "新版办法（2024）", "金发〔2024〕2号", utcDatePtr(2024, 6, 1), effStatusPtr(types.EffectivenessEffective), effSourcePtr(types.EffectivenessSourceDefault), nil)
+	reversedPending := &types.SupersedeCandidate{
+		TenantID:        1,
+		KnowledgeBaseID: kb1,
+		NewKnowledgeID:  earlyDoc.ID, // initially stored backwards
+		OldKnowledgeID:  lateDoc.ID,
+		Kind:            types.SupersedeKindNewVersion,
+		TitleSimilarity: float32Ptr(0.90),
+	}
+	require.NoError(t, repo.UpsertSupersedeCandidate(ctx, reversedPending))
+	flippedID := reversedPending.ID
+
+	// Hydrated recommendation points to lateDoc even while DB stores earlyDoc as new.
+	fetchedRev, err := repo.GetSupersedeCandidate(ctx, flippedID)
+	require.NoError(t, err)
+	assert.Equal(t, "2016-03-01", fetchedRev.NewEffectiveDate)
+	assert.Equal(t, "2024-06-01", fetchedRev.OldEffectiveDate)
+	assert.Equal(t, lateDoc.ID, fetchedRev.RecommendedNewKnowledgeID)
+	assert.Equal(t, types.SupersedeRecommendationReasonEffectiveDate, fetchedRev.RecommendationReason)
+
+	corrected := &types.SupersedeCandidate{
+		TenantID:        1,
+		KnowledgeBaseID: kb1,
+		NewKnowledgeID:  lateDoc.ID,
+		OldKnowledgeID:  earlyDoc.ID,
+		Kind:            types.SupersedeKindNewVersion,
+		TitleSimilarity: float32Ptr(0.94),
+	}
+	require.NoError(t, repo.UpsertSupersedeCandidate(ctx, corrected))
+	assert.Equal(t, flippedID, corrected.ID)
+	fetchedFixed, err := repo.GetSupersedeCandidate(ctx, flippedID)
+	require.NoError(t, err)
+	assert.Equal(t, lateDoc.ID, fetchedFixed.NewKnowledgeID)
+	assert.Equal(t, earlyDoc.ID, fetchedFixed.OldKnowledgeID)
+	assert.Equal(t, lateDoc.ID, fetchedFixed.RecommendedNewKnowledgeID)
+
+	// 8. OrientSupersedeCandidate: rejects outsider IDs, rejects resolved rows, flips pending and prunes duplicate reverse rows.
+	_, err = repo.OrientSupersedeCandidate(ctx, flippedID, lateDoc.ID, otherKBOld.ID)
+	assert.ErrorIs(t, err, ErrSupersedeCandidateMemberMismatch)
+	_, err = repo.OrientSupersedeCandidate(ctx, c1.ID, oldDoc.ID, newDoc.ID)
+	assert.ErrorIs(t, err, ErrSupersedeCandidateAlreadyResolved)
+
+	// Seed a legacy duplicate reversed pending row directly to ensure Orient prunes it without UNIQUE violation.
+	legacyDup := &types.SupersedeCandidate{
+		ID:              uuid.NewString(),
+		TenantID:        1,
+		KnowledgeBaseID: kb1,
+		NewKnowledgeID:  earlyDoc.ID,
+		OldKnowledgeID:  lateDoc.ID,
+		Kind:            types.SupersedeKindNewVersion,
+		State:           types.SupersedeStatePending,
+		CreatedAt:       time.Now().UTC(),
+	}
+	require.NoError(t, db.Create(legacyDup).Error)
+	oriented, err := repo.OrientSupersedeCandidate(ctx, flippedID, earlyDoc.ID, lateDoc.ID)
+	require.NoError(t, err)
+	assert.Equal(t, earlyDoc.ID, oriented.NewKnowledgeID)
+	assert.Equal(t, lateDoc.ID, oriented.OldKnowledgeID)
+	assert.Equal(t, lateDoc.ID, oriented.RecommendedNewKnowledgeID)
+	_, err = repo.GetSupersedeCandidate(ctx, legacyDup.ID)
+	assert.ErrorIs(t, err, ErrSupersedeCandidateNotFound)
+	// Duplicate candidates leave recommendation empty.
+	dupGot, err := repo.GetSupersedeCandidate(ctx, c2.ID)
+	require.NoError(t, err)
+	assert.Empty(t, dupGot.RecommendedNewKnowledgeID)
+	assert.Empty(t, dupGot.RecommendationReason)
 }

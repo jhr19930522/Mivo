@@ -433,9 +433,8 @@ func (s *KnowledgeRegulationService) handleBackfill(ctx context.Context, task *a
 				reparsedCount++
 			}
 
-			// 3. Fan out non-blocking regulatory sidecar tasks (metadata, supersede, tables, relations, enrich).
+			// 3. Fan out non-blocking regulatory sidecar tasks (metadata chains supersede after extraction).
 			enqueueRegulationMetadataTask(ctx, s.taskEnqueuer, payload.TenantID, payload.KnowledgeBaseID, doc.ID, payload.Language, 0)
-			enqueueRegulationSupersedeTask(ctx, s.taskEnqueuer, payload.TenantID, payload.KnowledgeBaseID, doc.ID, 0)
 			enqueueRegulationTablesTask(ctx, s.taskEnqueuer, payload.TenantID, payload.KnowledgeBaseID, doc.ID, payload.Language, 0)
 			enqueueRegulationRelationsTask(ctx, s.taskEnqueuer, payload.TenantID, payload.KnowledgeBaseID, doc.ID, payload.Language, 0, true)
 			enqueueRegulationEnrichTask(ctx, s.taskEnqueuer, payload.TenantID, payload.KnowledgeBaseID, doc.ID, payload.Language, 0)
@@ -599,9 +598,17 @@ func (s *KnowledgeRegulationService) handleMetadata(ctx context.Context, task *a
 		return fmt.Errorf("extract regulation metadata for %s: %w", doc.ID, err)
 	}
 
+	// Chain supersede detection strictly after metadata extraction persists
+	// effective_date and doc_number so new/old orientation uses legal dates
+	// rather than racing against upload timestamps.
+	enqueuedSupersede := enqueueRegulationSupersedeTask(
+		ctx, s.taskEnqueuer, payload.TenantID, payload.KnowledgeBaseID, doc.ID, payload.Attempt,
+	)
+
 	s.tracker().EndSpan(ctx, span, types.JSONMap{
-		"used_llm":       res.UsedLLM,
-		"updated_fields": res.UpdatedFields,
+		"used_llm":           res.UsedLLM,
+		"updated_fields":     res.UpdatedFields,
+		"enqueued_supersede": enqueuedSupersede,
 	})
 	return nil
 }

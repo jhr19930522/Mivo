@@ -334,16 +334,19 @@ func TestSpaceRegulationModeToggleAndBackfillEndToEnd(t *testing.T) {
 	require.NoError(t, err)
 	assert.NotEmpty(t, clausesV2)
 
-	// Backfill enqueued regulation:metadata and regulation:supersede for both documents.
+	// Backfill enqueues regulation:metadata FIRST and defers regulation:supersede
+	// until metadata extraction completes so effective_date is populated before ordering.
 	metaTasks := env.queue.TasksByType(types.TypeRegulationMetadata)
-	supersedeTasks := env.queue.TasksByType(types.TypeRegulationSupersede)
 	require.Len(t, metaTasks, 2)
-	require.Len(t, supersedeTasks, 2)
+	require.Empty(t, env.queue.TasksByType(types.TypeRegulationSupersede),
+		"regulation:supersede must wait for regulation:metadata completion")
 
 	// Run metadata extraction (no LLM configured — deterministic extractor must succeed!).
 	for _, mt := range metaTasks {
 		require.NoError(t, env.regTaskHandler.Handle(context.Background(), mt))
 	}
+	supersedeTasks := env.queue.TasksByType(types.TypeRegulationSupersede)
+	require.Len(t, supersedeTasks, 2, "handleMetadata must chain regulation:supersede after persisting metadata")
 	require.NoError(t, env.db.First(&reloadedOld, "id = ?", docOld.ID).Error)
 	require.NoError(t, env.db.First(&reloadedNew, "id = ?", docNew.ID).Error)
 	assert.Equal(t, "银监发〔2006〕9号", reloadedOld.DocNumber)
@@ -402,7 +405,12 @@ func TestKnowledgePostProcessEnqueuesNonBlockingRegulationSidecars(t *testing.T)
 	require.NoError(t, env.db.First(&reloaded, "id = ?", doc.ID).Error)
 	assert.Equal(t, types.ParseStatusCompleted, reloaded.ParseStatus)
 
-	assert.Len(t, env.queue.TasksByType(types.TypeRegulationMetadata), 1)
+	metaTasks := env.queue.TasksByType(types.TypeRegulationMetadata)
+	require.Len(t, metaTasks, 1)
+	assert.Empty(t, env.queue.TasksByType(types.TypeRegulationSupersede),
+		"post-process must defer regulation:supersede until regulation:metadata completes")
+
+	require.NoError(t, env.regTaskHandler.Handle(context.Background(), metaTasks[0]))
 	assert.Len(t, env.queue.TasksByType(types.TypeRegulationSupersede), 1)
 }
 
@@ -432,8 +440,19 @@ func TestWave1RegulationRESTEndpoints_RBACAndContractShapes(t *testing.T) {
 		EffectivenessStatus: &eff,
 		EffectivenessSource: &defSrc,
 	}
+	docDup := &types.Knowledge{
+		ID:                  "doc-dup",
+		TenantID:            1,
+		KnowledgeBaseID:     space.ID,
+		CreatorID:           "editor-1",
+		Title:               "反洗钱操作规程（2025修订）副本",
+		ParseStatus:         types.ParseStatusCompleted,
+		EffectivenessStatus: &eff,
+		EffectivenessSource: &defSrc,
+	}
 	require.NoError(t, env.db.Create(docContrib).Error)
 	require.NoError(t, env.db.Create(docEditor).Error)
+	require.NoError(t, env.db.Create(docDup).Error)
 
 	require.NoError(t, env.regRepo.UpsertClauses(context.Background(), docEditor.ID, []*types.RegulationClause{
 		{
@@ -473,7 +492,7 @@ func TestWave1RegulationRESTEndpoints_RBACAndContractShapes(t *testing.T) {
 	candDup := &types.SupersedeCandidate{
 		TenantID:        1,
 		KnowledgeBaseID: space.ID,
-		NewKnowledgeID:  docContrib.ID,
+		NewKnowledgeID:  docDup.ID,
 		OldKnowledgeID:  docEditor.ID,
 		Kind:            types.SupersedeKindDuplicate,
 		State:           types.SupersedeStatePending,

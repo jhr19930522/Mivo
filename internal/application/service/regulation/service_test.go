@@ -279,21 +279,38 @@ func TestRegulationService_SupersedeResolveAndClauseDetail(t *testing.T) {
 	assert.Equal(t, 403, appErr.HTTPCode)
 
 	// Contributor CANNOT resolve supersede candidate -> 403 Forbidden!
-	_, err = svc.ResolveSupersedeCandidate(callerCtx(1, "contrib-1", types.TenantRoleContributor), cand.ID, types.SupersedeActionMarkRepealed)
+	_, err = svc.ResolveSupersedeCandidate(callerCtx(1, "contrib-1", types.TenantRoleContributor), cand.ID, types.SupersedeActionMarkRepealed, "")
 	require.Error(t, err)
 	appErr, ok = apperrors.IsAppError(err)
 	require.True(t, ok)
 	assert.Equal(t, 403, appErr.HTTPCode)
 
 	// Viewer CANNOT resolve supersede candidate -> 403 Forbidden!
-	_, err = svc.ResolveSupersedeCandidate(callerCtx(1, "viewer-1", types.TenantRoleViewer), cand.ID, types.SupersedeActionDismiss)
+	_, err = svc.ResolveSupersedeCandidate(callerCtx(1, "viewer-1", types.TenantRoleViewer), cand.ID, types.SupersedeActionDismiss, "")
 	require.Error(t, err)
 	appErr, ok = apperrors.IsAppError(err)
 	require.True(t, ok)
 	assert.Equal(t, 403, appErr.HTTPCode)
 
-	// Editor CAN resolve supersede candidate!
-	resolved, err := svc.ResolveSupersedeCandidate(callerCtx(1, "editor-1", types.TenantRoleContributor), cand.ID, types.SupersedeActionMarkRepealed)
+	// Updating effective_date via PATCH re-orients pending reversed candidate automatically!
+	var patchOldDate, patchNewDate types.RegulationMetadataUpdate
+	require.NoError(t, json.Unmarshal([]byte(`{"effective_date":"2026-01-01"}`), &patchOldDate))
+	require.NoError(t, json.Unmarshal([]byte(`{"effective_date":"2020-01-01"}`), &patchNewDate))
+	_, err = svc.UpdateKnowledgeRegulationMetadata(callerCtx(1, "editor-1", types.TenantRoleContributor), oldDoc.ID, &patchOldDate)
+	require.NoError(t, err)
+	_, err = svc.UpdateKnowledgeRegulationMetadata(callerCtx(1, "editor-1", types.TenantRoleContributor), newDoc.ID, &patchNewDate)
+	require.NoError(t, err)
+	reoriented, err := svc.ListSupersedeCandidates(callerCtx(1, "viewer-1", types.TenantRoleViewer), kb.ID, types.SupersedeStatePending)
+	require.NoError(t, err)
+	require.Len(t, reoriented, 1)
+	assert.Equal(t, oldDoc.ID, reoriented[0].NewKnowledgeID, "later effective_date (2026) should be moved to new_knowledge_id")
+	assert.Equal(t, newDoc.ID, reoriented[0].OldKnowledgeID)
+	assert.Equal(t, oldDoc.ID, reoriented[0].RecommendedNewKnowledgeID)
+
+	// Editor CAN resolve supersede candidate with explicit old_knowledge_id swap!
+	resolved, err := svc.ResolveSupersedeCandidate(callerCtx(1, "editor-1", types.TenantRoleContributor), cand.ID, types.SupersedeActionMarkRepealed, oldDoc.ID)
 	require.NoError(t, err)
 	assert.Equal(t, types.SupersedeStateMarkedRepealed, resolved.State)
+	assert.Equal(t, oldDoc.ID, resolved.OldKnowledgeID)
+	assert.Equal(t, newDoc.ID, resolved.NewKnowledgeID)
 }

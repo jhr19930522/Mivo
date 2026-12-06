@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"time"
 	"unicode"
 
 	"github.com/Tencent/WeKnora/internal/application/repository"
@@ -243,17 +244,77 @@ func ClauseKeyOverlap(a, b []*types.RegulationClause) (float64, bool) {
 	return float64(inter) / float64(union), true
 }
 
-// isNewerDocument checks whether newDoc is strictly newer than oldDoc using
-// calendar EffectiveDate when both documents have one, falling back to
-// CreatedAt when dates are absent.
-func isNewerDocument(newDoc, oldDoc *types.Knowledge) bool {
-	if newDoc == nil || oldDoc == nil {
-		return false
+func formatEffectiveDateISO(t *time.Time) string {
+	if t == nil || t.IsZero() {
+		return ""
 	}
-	if newDoc.EffectiveDate != nil && oldDoc.EffectiveDate != nil {
-		return isCalendarDateAfter(*newDoc.EffectiveDate, *oldDoc.EffectiveDate)
+	return t.Format("2006-01-02")
+}
+
+// orderSupersedePair orders two matched regulation Documents as (newer, older).
+// When both Documents carry a calendar EffectiveDate and they differ, the
+// strictly later EffectiveDate is always ordered as newer regardless of upload
+// order. Otherwise it falls back to CreatedAt (later first), then ID for a
+// deterministic tie-break so symmetric detection never emits reversed pairs.
+func orderSupersedePair(a, b *types.Knowledge) (newer, older *types.Knowledge) {
+	if a == nil {
+		return b, nil
 	}
-	return newDoc.CreatedAt.After(oldDoc.CreatedAt)
+	if b == nil {
+		return a, nil
+	}
+	if a.EffectiveDate != nil && b.EffectiveDate != nil {
+		if isCalendarDateAfter(*a.EffectiveDate, *b.EffectiveDate) {
+			return a, b
+		}
+		if isCalendarDateAfter(*b.EffectiveDate, *a.EffectiveDate) {
+			return b, a
+		}
+	}
+	if a.CreatedAt.After(b.CreatedAt) {
+		return a, b
+	}
+	if b.CreatedAt.After(a.CreatedAt) {
+		return b, a
+	}
+	if a.ID >= b.ID {
+		return a, b
+	}
+	return b, a
+}
+
+// recommendSupersedeNewDoc returns the Document ID recommended as the newer
+// regulation when both Documents have distinct calendar EffectiveDates.
+func recommendSupersedeNewDoc(kind types.SupersedeKind, newID, newEffDate, oldID, oldEffDate string) (string, string) {
+	if kind != types.SupersedeKindNewVersion || newEffDate == "" || oldEffDate == "" {
+		return "", ""
+	}
+	if newEffDate > oldEffDate {
+		return newID, types.SupersedeRecommendationReasonEffectiveDate
+	}
+	if oldEffDate > newEffDate {
+		return oldID, types.SupersedeRecommendationReasonEffectiveDate
+	}
+	return "", ""
+}
+
+func populateCandidateDocMeta(cand *types.SupersedeCandidate, newer, older *types.Knowledge) {
+	if cand == nil {
+		return
+	}
+	newRef, oldRef := newer, older
+	if cand.NewKnowledgeID == older.ID && cand.OldKnowledgeID == newer.ID {
+		newRef, oldRef = older, newer
+	}
+	cand.NewTitle = BuildDocumentTitle(newRef.Title, newRef.FileName)
+	cand.OldTitle = BuildDocumentTitle(oldRef.Title, oldRef.FileName)
+	cand.NewDocNumber = strings.TrimSpace(newRef.DocNumber)
+	cand.OldDocNumber = strings.TrimSpace(oldRef.DocNumber)
+	cand.NewEffectiveDate = formatEffectiveDateISO(newRef.EffectiveDate)
+	cand.OldEffectiveDate = formatEffectiveDateISO(oldRef.EffectiveDate)
+	cand.RecommendedNewKnowledgeID, cand.RecommendationReason = recommendSupersedeNewDoc(
+		cand.Kind, cand.NewKnowledgeID, cand.NewEffectiveDate, cand.OldKnowledgeID, cand.OldEffectiveDate,
+	)
 }
 
 func isActiveSupersedePeer(doc *types.Knowledge) bool {
@@ -336,30 +397,27 @@ func DetectSupersedeCandidates(
 		var kind types.SupersedeKind
 		switch {
 		case sameHash || (hasClauses && clauseOverlap >= supersedeDuplicateOverlapFloor):
-			// Avoid reversed duplicate pairs when backfilling older documents first.
-			if peer.CreatedAt.After(newDoc.CreatedAt) {
-				continue
-			}
 			kind = types.SupersedeKindDuplicate
 
-		case ((hasClauses && clauseOverlap >= supersedeNewVersionOverlapFloor && clauseOverlap < supersedeDuplicateOverlapFloor) ||
+		case (hasClauses && clauseOverlap >= supersedeNewVersionOverlapFloor && clauseOverlap < supersedeDuplicateOverlapFloor) ||
 			(titleSim >= supersedeTitleSimKeyOverlapGate && hasClauseKeys && clauseKeyOverlap >= supersedeNewVersionOverlapFloor) ||
-			(!hasClauses && titleSim >= supersedeTitleSimNoClauseFallback)) &&
-			isNewerDocument(newDoc, peer):
+			(!hasClauses && titleSim >= supersedeTitleSimNoClauseFallback):
 			kind = types.SupersedeKindNewVersion
 
 		default:
 			continue
 		}
 
+		// Order symmetrically by strictly later EffectiveDate (falling back to
+		// CreatedAt when either date is absent or equal) so an older document
+		// finishing metadata extraction second still heals any reversed pending row.
+		newerDoc, olderDoc := orderSupersedePair(newDoc, peer)
 		titleSim32 := float32(titleSim)
 		cand := &types.SupersedeCandidate{
 			TenantID:        newDoc.TenantID,
 			KnowledgeBaseID: newDoc.KnowledgeBaseID,
-			NewKnowledgeID:  newDoc.ID,
-			OldKnowledgeID:  peer.ID,
-			NewTitle:        newTitle,
-			OldTitle:        peerTitle,
+			NewKnowledgeID:  newerDoc.ID,
+			OldKnowledgeID:  olderDoc.ID,
 			Kind:            kind,
 			TitleSimilarity: &titleSim32,
 			State:           types.SupersedeStatePending,
@@ -371,9 +429,47 @@ func DetectSupersedeCandidates(
 		if err := regRepo.UpsertSupersedeCandidate(ctx, cand); err != nil {
 			return nil, err
 		}
+		populateCandidateDocMeta(cand, newerDoc, olderDoc)
 		recorded = append(recorded, cand)
 	}
 	return recorded, nil
+}
+
+// ReorientPendingSupersedeCandidatesForDoc inspects pending new_version
+// Supersede Candidates in kbID involving knowledgeID and flips any row whose
+// hydrated effective_date values are now reversed (old_effective_date >
+// new_effective_date). Already-resolved candidates are never touched.
+func ReorientPendingSupersedeCandidatesForDoc(
+	ctx context.Context,
+	regRepo interfaces.RegulationRepository,
+	kbID, knowledgeID string,
+) error {
+	if regRepo == nil || strings.TrimSpace(kbID) == "" || strings.TrimSpace(knowledgeID) == "" {
+		return nil
+	}
+	pending, err := regRepo.ListSupersedeCandidatesByKB(ctx, kbID, types.SupersedeStatePending)
+	if err != nil {
+		return err
+	}
+	for _, cand := range pending {
+		if cand == nil || cand.Kind != types.SupersedeKindNewVersion {
+			continue
+		}
+		if cand.NewKnowledgeID != knowledgeID && cand.OldKnowledgeID != knowledgeID {
+			continue
+		}
+		if cand.RecommendedNewKnowledgeID == cand.OldKnowledgeID {
+			if _, orientErr := regRepo.OrientSupersedeCandidate(
+				ctx, cand.ID, cand.OldKnowledgeID, cand.NewKnowledgeID,
+			); orientErr != nil &&
+				!errors.Is(orientErr, repository.ErrSupersedeCandidateAlreadyResolved) &&
+				!errors.Is(orientErr, repository.ErrSupersedeCandidateConflict) &&
+				!errors.Is(orientErr, repository.ErrSupersedeCandidateNotFound) {
+				return orientErr
+			}
+		}
+	}
+	return nil
 }
 
 // ApplySupersedeResolution executes a Member's resolution decision on a
@@ -382,6 +478,9 @@ func DetectSupersedeCandidates(
 //   - mark_partial:  old Document -> partially_amended (manual), candidate -> marked_partial
 //   - dismiss:       candidate -> dismissed (old Document untouched)
 //
+// When oldKnowledgeID is non-empty it must match either document in the pair;
+// if it matches cand.NewKnowledgeID the pending candidate is atomically flipped
+// before applying the action (race-proof against concurrent metadata re-ordering).
 // Rejects mark_repealed / mark_partial on duplicate candidates with 400 Bad Request.
 func ApplySupersedeResolution(
 	ctx context.Context,
@@ -389,8 +488,10 @@ func ApplySupersedeResolution(
 	candidateID string,
 	action types.SupersedeAction,
 	resolvedBy string,
+	oldKnowledgeID string,
 ) (*types.SupersedeCandidate, error) {
 	candidateID = strings.TrimSpace(candidateID)
+	oldKnowledgeID = strings.TrimSpace(oldKnowledgeID)
 	if candidateID == "" {
 		return nil, apperrors.NewBadRequestError("candidate id is required")
 	}
@@ -408,6 +509,33 @@ func ApplySupersedeResolution(
 
 	if cand.Kind == types.SupersedeKindDuplicate && action != types.SupersedeActionDismiss {
 		return nil, apperrors.NewBadRequestError("duplicate candidates cannot mark the older document repealed or partially amended; only dismiss is allowed")
+	}
+
+	if oldKnowledgeID != "" {
+		var desiredNew, desiredOld string
+		switch oldKnowledgeID {
+		case cand.OldKnowledgeID:
+			desiredNew, desiredOld = cand.NewKnowledgeID, cand.OldKnowledgeID
+		case cand.NewKnowledgeID:
+			desiredNew, desiredOld = cand.OldKnowledgeID, cand.NewKnowledgeID
+		default:
+			return nil, apperrors.NewBadRequestError("old_knowledge_id must match one of the documents in the supersede candidate")
+		}
+		oriented, orientErr := regRepo.OrientSupersedeCandidate(ctx, cand.ID, desiredNew, desiredOld)
+		if orientErr != nil {
+			switch {
+			case errors.Is(orientErr, repository.ErrSupersedeCandidateNotFound) || errors.Is(orientErr, gorm.ErrRecordNotFound):
+				return nil, apperrors.NewNotFoundError("Supersede candidate not found")
+			case errors.Is(orientErr, repository.ErrSupersedeCandidateMemberMismatch):
+				return nil, apperrors.NewBadRequestError("old_knowledge_id must match one of the documents in the supersede candidate")
+			case errors.Is(orientErr, repository.ErrSupersedeCandidateAlreadyResolved),
+				errors.Is(orientErr, repository.ErrSupersedeCandidateConflict):
+				return nil, apperrors.NewConflictError(orientErr.Error())
+			default:
+				return nil, orientErr
+			}
+		}
+		cand = oriented
 	}
 
 	if targetStatus, ok := action.TargetEffectivenessStatus(); ok {

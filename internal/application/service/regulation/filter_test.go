@@ -94,6 +94,10 @@ func (s *stubRegulationRepo) UpsertSupersedeCandidate(context.Context, *types.Su
 	return nil
 }
 
+func (s *stubRegulationRepo) OrientSupersedeCandidate(context.Context, string, string, string) (*types.SupersedeCandidate, error) {
+	return nil, nil
+}
+
 func (s *stubRegulationRepo) ListSupersedeCandidatesByKB(context.Context, string, types.SupersedeState) ([]*types.SupersedeCandidate, error) {
 	return nil, nil
 }

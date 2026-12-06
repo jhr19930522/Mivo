@@ -81,11 +81,11 @@ test('listSupersedeCandidates defaults to state=pending and encodes custom state
   ])
 })
 
-test('resolveSupersedeCandidate issues POST with the chosen action', async () => {
+test('resolveSupersedeCandidate issues POST with the chosen action and optional old_knowledge_id', async () => {
   const { api, calls } = loadRegulationApi()
 
   await api.resolveSupersedeCandidate('cand-9', 'mark_repealed')
-  await api.resolveSupersedeCandidate('cand-10', 'mark_partial')
+  await api.resolveSupersedeCandidate('cand-10', 'mark_partial', { oldKnowledgeId: 'doc-older' })
   await api.resolveSupersedeCandidate('cand-11', 'dismiss')
 
   assert.deepEqual(JSON.parse(JSON.stringify(calls)), [
@@ -97,7 +97,7 @@ test('resolveSupersedeCandidate issues POST with the chosen action', async () =>
     {
       method: 'POST',
       url: '/api/v1/supersede-candidates/cand-10/resolve',
-      data: { action: 'mark_partial' },
+      data: { action: 'mark_partial', old_knowledge_id: 'doc-older' },
     },
     {
       method: 'POST',
