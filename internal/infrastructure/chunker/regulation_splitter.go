@@ -117,7 +117,7 @@ func ExtractRegulationClauses(chunks []Chunk) []RegulationClauseSpec {
 	specs := make([]RegulationClauseSpec, 0, len(order))
 	for ordinal, key := range order {
 		entry := byKey[key]
-		joined := strings.Join(entry.parts, "\n")
+		joined := normalizeClauseTextForHash(strings.Join(entry.parts, "\n"))
 		sum := sha256.Sum256([]byte(joined))
 		specs = append(specs, RegulationClauseSpec{
 			ClauseKey:   entry.key,
@@ -128,6 +128,20 @@ func ExtractRegulationClauses(chunks []Chunk) []RegulationClauseSpec {
 		})
 	}
 	return specs
+}
+
+// normalizeClauseTextForHash removes purely presentational Markdown formatting
+// (strikethrough, bold/italic markers, heading hashes) and normalizes whitespace
+// so identical clauses extracted from differently formatted files (e.g., a
+// struck-through archived Word file vs. a clean revised Word/PDF file) produce
+// identical ContentHash values.
+func normalizeClauseTextForHash(s string) string {
+	s = stripWebScrapeNoise(s)
+	s = strings.ReplaceAll(s, "~~", "")
+	s = strings.ReplaceAll(s, "**", "")
+	s = strings.ReplaceAll(s, "__", "")
+	s = reMultiSpace.ReplaceAllString(s, "")
+	return s
 }
 
 // --- Numeral & noise helpers -------------------------------------------------

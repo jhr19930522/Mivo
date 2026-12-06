@@ -211,3 +211,47 @@ func TestApplySupersedeResolution_RulesAndDuplicateGuard(t *testing.T) {
 	assert.Equal(t, types.EffectivenessEffective, *d3.EffectivenessStatus)
 	assert.Equal(t, types.EffectivenessSourceDefault, *d3.EffectivenessSource)
 }
+
+func TestDetectSupersedeCandidates_AgencyRenameSameTitleClauseKeyOverlap(t *testing.T) {
+	ctx := context.Background()
+	db := newTestRegulationDB(t)
+	regRepo := repository.NewRegulationRepository(db)
+	kRepo := repository.NewKnowledgeRepository(db)
+
+	d2015 := time.Date(2015, 9, 1, 0, 0, 0, 0, time.UTC)
+	d2019 := time.Date(2019, 12, 18, 0, 0, 0, 0, time.UTC)
+	oldDoc := &types.Knowledge{
+		ID: "doc-2015", TenantID: 1, KnowledgeBaseID: "kb-1",
+		Title: "中华人民共和国外资银行管理条例实施细则（2015修订）（中国银监会令2015年第7号）.docx",
+		Type:  "file", ParseStatus: "completed", EnableStatus: "enabled",
+		EffectiveDate: &d2015, CreatedAt: d2015, UpdatedAt: d2015,
+	}
+	newDoc := &types.Knowledge{
+		ID: "doc-2019", TenantID: 1, KnowledgeBaseID: "kb-1",
+		Title: "中华人民共和国外资银行管理条例实施细则（2019修订）（中国银行保险监督管理委员会令2019年第6号）.docx",
+		Type:  "file", ParseStatus: "completed", EnableStatus: "enabled",
+		EffectiveDate: &d2019, CreatedAt: d2019, UpdatedAt: d2019,
+	}
+	require.NoError(t, db.Create(oldDoc).Error)
+	require.NoError(t, db.Create(newDoc).Error)
+
+	// Simulate an institutional-reform revision where every clause changed
+	// agency wording (all content hashes differ) while article keys match.
+	require.NoError(t, regRepo.UpsertClauses(ctx, oldDoc.ID, []*types.RegulationClause{
+		{TenantID: 1, KnowledgeBaseID: "kb-1", KnowledgeID: oldDoc.ID, ClauseKey: "a1", Label: "第一条", Breadcrumb: "b1", Ordinal: 0, ContentHash: "old-h1"},
+		{TenantID: 1, KnowledgeBaseID: "kb-1", KnowledgeID: oldDoc.ID, ClauseKey: "a2", Label: "第二条", Breadcrumb: "b2", Ordinal: 1, ContentHash: "old-h2"},
+		{TenantID: 1, KnowledgeBaseID: "kb-1", KnowledgeID: oldDoc.ID, ClauseKey: "a3", Label: "第三条", Breadcrumb: "b3", Ordinal: 2, ContentHash: "old-h3"},
+	}))
+	require.NoError(t, regRepo.UpsertClauses(ctx, newDoc.ID, []*types.RegulationClause{
+		{TenantID: 1, KnowledgeBaseID: "kb-1", KnowledgeID: newDoc.ID, ClauseKey: "a1", Label: "第一条", Breadcrumb: "b1", Ordinal: 0, ContentHash: "new-h1"},
+		{TenantID: 1, KnowledgeBaseID: "kb-1", KnowledgeID: newDoc.ID, ClauseKey: "a2", Label: "第二条", Breadcrumb: "b2", Ordinal: 1, ContentHash: "new-h2"},
+		{TenantID: 1, KnowledgeBaseID: "kb-1", KnowledgeID: newDoc.ID, ClauseKey: "a3", Label: "第三条", Breadcrumb: "b3", Ordinal: 2, ContentHash: "new-h3"},
+	}))
+
+	cands, err := DetectSupersedeCandidates(ctx, regRepo, kRepo, newDoc)
+	require.NoError(t, err)
+	require.Len(t, cands, 1)
+	assert.Equal(t, types.SupersedeKindNewVersion, cands[0].Kind)
+	assert.Equal(t, oldDoc.ID, cands[0].OldKnowledgeID)
+	assert.Equal(t, newDoc.ID, cands[0].NewKnowledgeID)
+}

@@ -18,6 +18,7 @@ import (
 const (
 	supersedeTitleSimGate             = 0.60
 	supersedeTitleSimNoClauseFallback = 0.75
+	supersedeTitleSimKeyOverlapGate   = 0.85
 	supersedeDuplicateOverlapFloor    = 0.98
 	supersedeNewVersionOverlapFloor   = 0.30
 )
@@ -210,6 +211,38 @@ func ClauseContentOverlap(a, b []*types.RegulationClause) (float64, bool) {
 	return float64(inter) / float64(union), true
 }
 
+// ClauseKeyOverlap computes Jaccard overlap over non-empty ClauseKey sets.
+// This catches institutional-reform revisions where the same regulation title
+// and article structure remain intact while agency names change across clauses.
+func ClauseKeyOverlap(a, b []*types.RegulationClause) (float64, bool) {
+	setA := make(map[string]struct{}, len(a))
+	for _, c := range a {
+		if c != nil && strings.TrimSpace(c.ClauseKey) != "" {
+			setA[c.ClauseKey] = struct{}{}
+		}
+	}
+	setB := make(map[string]struct{}, len(b))
+	for _, c := range b {
+		if c != nil && strings.TrimSpace(c.ClauseKey) != "" {
+			setB[c.ClauseKey] = struct{}{}
+		}
+	}
+	if len(setA) == 0 || len(setB) == 0 {
+		return 0, false
+	}
+	inter := 0
+	for k := range setA {
+		if _, ok := setB[k]; ok {
+			inter++
+		}
+	}
+	union := len(setA) + len(setB) - inter
+	if union == 0 {
+		return 0, false
+	}
+	return float64(inter) / float64(union), true
+}
+
 // isNewerDocument checks whether newDoc is strictly newer than oldDoc using
 // calendar EffectiveDate when both documents have one, falling back to
 // CreatedAt when dates are absent.
@@ -298,6 +331,7 @@ func DetectSupersedeCandidates(
 			return nil, err
 		}
 		clauseOverlap, hasClauses := ClauseContentOverlap(newClauses, peerClauses)
+		clauseKeyOverlap, hasClauseKeys := ClauseKeyOverlap(newClauses, peerClauses)
 
 		var kind types.SupersedeKind
 		switch {
@@ -309,6 +343,7 @@ func DetectSupersedeCandidates(
 			kind = types.SupersedeKindDuplicate
 
 		case ((hasClauses && clauseOverlap >= supersedeNewVersionOverlapFloor && clauseOverlap < supersedeDuplicateOverlapFloor) ||
+			(titleSim >= supersedeTitleSimKeyOverlapGate && hasClauseKeys && clauseKeyOverlap >= supersedeNewVersionOverlapFloor) ||
 			(!hasClauses && titleSim >= supersedeTitleSimNoClauseFallback)) &&
 			isNewerDocument(newDoc, peer):
 			kind = types.SupersedeKindNewVersion
