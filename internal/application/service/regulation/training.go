@@ -1334,9 +1334,6 @@ func (s *TrainingService) ActivateModelVersion(ctx context.Context, id string) (
 		}
 		return nil, err
 	}
-	if mv.State == types.ModelVersionStateActive {
-		return nil, apperrors.NewBadRequestError("cannot evaluate model version: version is already active")
-	}
 	if mv.State == types.ModelVersionStateRejected || mv.EvalReport == nil || !mv.EvalReport.GatePassed {
 		return nil, apperrors.NewBadRequestError("model version must pass Golden Dataset gatekeeper evaluation before activation")
 	}
@@ -1381,10 +1378,6 @@ func (s *TrainingService) RollbackModelVersion(ctx context.Context, id string) (
 		}
 		return nil, err
 	}
-	if mv.State == types.ModelVersionStateActive {
-		return nil, apperrors.NewBadRequestError("cannot evaluate model version: version is already active")
-	}
-
 	eligible := mv.State == types.ModelVersionStateRetired ||
 		mv.State == types.ModelVersionStateActive ||
 		(mv.State != types.ModelVersionStateRejected && mv.EvalReport != nil && mv.EvalReport.GatePassed)
