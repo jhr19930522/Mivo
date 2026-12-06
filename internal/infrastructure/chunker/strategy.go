@@ -16,11 +16,12 @@ import (
 
 // Strategy values for SplitterConfig.Strategy.
 const (
-	StrategyAuto      = "auto"
-	StrategyHeading   = "heading"
-	StrategyHeuristic = "heuristic"
-	StrategyRecursive = "recursive"
-	StrategyLegacy    = "legacy"
+	StrategyAuto       = "auto"
+	StrategyHeading    = "heading"
+	StrategyHeuristic  = "heuristic"
+	StrategyRecursive  = "recursive"
+	StrategyLegacy     = "legacy"
+	StrategyRegulation = "regulation"
 )
 
 // Split chunks text using the strategy configured in cfg. When cfg.Strategy
@@ -178,6 +179,10 @@ func splitParentChild(text string, parentCfg, childCfg SplitterConfig, withDiagn
 		subs := mapChildrenToSource(parent, Split(parent.Content, childCfg))
 		for i := range subs {
 			subs[i].ContextHeader = mergeBreadcrumbs(parent.ContextHeader, subs[i].ContextHeader)
+			if subs[i].ClauseKey == "" && parent.ClauseKey != "" {
+				subs[i].ClauseKey = parent.ClauseKey
+				subs[i].ClauseLabel = parent.ClauseLabel
+			}
 		}
 		if budget > 0 {
 			subs = enforceChunkBudget(subs, budget)
@@ -249,19 +254,21 @@ func DeriveParentChildConfigs(base SplitterConfig, parentSize, childSize int) (p
 		childSize = 384
 	}
 	parent = SplitterConfig{
-		ChunkSize:    parentSize,
-		ChunkOverlap: base.ChunkOverlap,
-		Separators:   base.Separators,
-		Strategy:     base.Strategy,
-		Languages:    base.Languages,
+		ChunkSize:     parentSize,
+		ChunkOverlap:  base.ChunkOverlap,
+		Separators:    base.Separators,
+		Strategy:      base.Strategy,
+		Languages:     base.Languages,
+		DocumentTitle: base.DocumentTitle,
 	}
 	child = SplitterConfig{
-		ChunkSize:    childSize,
-		ChunkOverlap: childSize / 5,
-		Separators:   base.Separators,
-		Strategy:     base.Strategy,
-		TokenLimit:   base.TokenLimit,
-		Languages:    base.Languages,
+		ChunkSize:     childSize,
+		ChunkOverlap:  childSize / 5,
+		Separators:    base.Separators,
+		Strategy:      base.Strategy,
+		TokenLimit:    base.TokenLimit,
+		Languages:     base.Languages,
+		DocumentTitle: base.DocumentTitle,
 	}
 	return
 }
@@ -280,9 +287,32 @@ func mergeBreadcrumbs(parent, child string) string {
 	}
 	parentLines := strings.Split(parent, "\n")
 	childLines := strings.Split(child, "\n")
-	if len(parentLines) > 0 && len(childLines) > 0 &&
-		strings.TrimSpace(parentLines[len(parentLines)-1]) == strings.TrimSpace(childLines[0]) {
-		childLines = childLines[1:]
+	if len(parentLines) > 0 && len(childLines) > 0 {
+		pFirst := strings.TrimSpace(parentLines[0])
+		cFirst := strings.TrimSpace(childLines[0])
+		if strings.HasPrefix(pFirst, "[") && strings.HasSuffix(pFirst, "]") &&
+			strings.HasPrefix(cFirst, "[") && strings.HasSuffix(cFirst, "]") {
+			pInner := strings.TrimSuffix(strings.TrimPrefix(pFirst, "["), "]")
+			cInner := strings.TrimSuffix(strings.TrimPrefix(cFirst, "["), "]")
+			if cInner == pInner {
+				if len(childLines) >= len(parentLines) {
+					return child
+				}
+				return parent
+			}
+			if strings.HasPrefix(cInner, pInner+" > ") {
+				return child
+			}
+			if strings.HasPrefix(pInner, cInner+" > ") {
+				if len(childLines) > 1 {
+					return pFirst + "\n" + strings.Join(childLines[1:], "\n")
+				}
+				return parent
+			}
+		}
+		if strings.TrimSpace(parentLines[len(parentLines)-1]) == cFirst {
+			childLines = childLines[1:]
+		}
 	}
 	if len(childLines) == 0 {
 		return parent
@@ -296,6 +326,13 @@ func mergeBreadcrumbs(parent, child string) string {
 // so callers don't pay for an unused profiling pass.
 func resolveChainWithProfile(text string, cfg SplitterConfig) ([]StrategyTier, *DocProfile) {
 	switch cfg.Strategy {
+	case StrategyRegulation:
+		profile := ProfileDocument(text)
+		fallback := SelectStrategy(profile)
+		chain := make([]StrategyTier, 0, 1+len(fallback))
+		chain = append(chain, TierRegulation)
+		chain = append(chain, fallback...)
+		return chain, profile
 	case StrategyHeading:
 		return []StrategyTier{TierHeading, TierLegacy}, nil
 	case StrategyHeuristic:
@@ -327,6 +364,8 @@ func resolveChainWithProfile(text string, cfg SplitterConfig) ([]StrategyTier, *
 // profile compute one on demand.
 func runTier(tier StrategyTier, text string, cfg SplitterConfig, profile *DocProfile) []Chunk {
 	switch tier {
+	case TierRegulation:
+		return splitByRegulation(text, cfg, profile)
 	case TierHeading:
 		return splitByHeadings(text, cfg, profile)
 	case TierHeuristic:
@@ -374,4 +413,11 @@ var splitByHeadings = func(text string, cfg SplitterConfig, _ *DocProfile) []Chu
 // splitByHeuristics is overridden by heuristic_splitter.go. profile may be nil.
 var splitByHeuristics = func(text string, cfg SplitterConfig, _ *DocProfile) []Chunk {
 	return SplitText(text, cfg)
+}
+
+// splitByRegulation is overridden by regulation_splitter.go. Returning nil
+// signals that the document did not match a regulatory archetype so the
+// strategy chain falls back to the standard tiers.
+var splitByRegulation = func(text string, cfg SplitterConfig, _ *DocProfile) []Chunk {
+	return nil
 }
