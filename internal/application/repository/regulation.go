@@ -232,6 +232,60 @@ func (r *regulationRepository) GetClauseByKey(
 	return &clause, nil
 }
 
+func (r *regulationRepository) UpdateClauseEnrichment(
+	ctx context.Context,
+	knowledgeID, clauseKey string,
+	scenarioTags []string,
+	plainInterpretation, enrichStatus string,
+) error {
+	knowledgeID = strings.TrimSpace(knowledgeID)
+	clauseKey = strings.TrimSpace(clauseKey)
+	if knowledgeID == "" || clauseKey == "" {
+		return errors.New("knowledge_id and clause_key are required")
+	}
+	enrichStatus = strings.TrimSpace(enrichStatus)
+	if !types.IsValidRegulationClauseEnrichStatus(enrichStatus) {
+		return fmt.Errorf("invalid clause enrich_status %q", enrichStatus)
+	}
+
+	cleanedTags := types.StringSliceJSON(cleanNonEmptyStrings(scenarioTags))
+	res := r.db.WithContext(ctx).
+		Model(&types.RegulationClause{}).
+		Where("knowledge_id = ? AND clause_key = ?", knowledgeID, clauseKey).
+		Updates(map[string]any{
+			"scenario_tags":        cleanedTags,
+			"plain_interpretation": strings.TrimSpace(plainInterpretation),
+			"enrich_status":        enrichStatus,
+			"updated_at":           time.Now().UTC(),
+		})
+	if res.Error != nil {
+		return res.Error
+	}
+	if res.RowsAffected == 0 {
+		return ErrRegulationClauseNotFound
+	}
+	return nil
+}
+
+func (r *regulationRepository) ListUnenrichedClauses(
+	ctx context.Context,
+	knowledgeID string,
+) ([]*types.RegulationClause, error) {
+	knowledgeID = strings.TrimSpace(knowledgeID)
+	if knowledgeID == "" {
+		return nil, errors.New("knowledge_id is required")
+	}
+	var clauses []*types.RegulationClause
+	err := r.db.WithContext(ctx).
+		Where("knowledge_id = ? AND enrich_status <> ?", knowledgeID, types.RegulationClauseEnrichCompleted).
+		Order("ordinal ASC, clause_key ASC").
+		Find(&clauses).Error
+	if err != nil {
+		return nil, err
+	}
+	return clauses, nil
+}
+
 func (r *regulationRepository) ListExcludedKnowledgeIDs(
 	ctx context.Context,
 	kbIDs []string,
