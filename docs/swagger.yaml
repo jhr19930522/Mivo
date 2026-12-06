@@ -1110,11 +1110,13 @@ definitions:
     type: object
   github_com_Tencent_WeKnora_internal_infrastructure_chunker.StrategyTier:
     enum:
+    - regulation
     - heading
     - heuristic
     - legacy
     type: string
     x-enum-varnames:
+    - TierRegulation
     - TierHeading
     - TierHeuristic
     - TierLegacy
@@ -2372,6 +2374,11 @@ definitions:
           the query-understanding (rewrite + intent classification) stage only.
           Empty means fall back to ChatModelID.
         type: string
+      regulation_filter:
+        allOf:
+        - $ref: '#/definitions/github_com_Tencent_WeKnora_internal_types.RegulationFilter'
+        description: Regulatory Compliance Mode retrieval filter and Review Mode prompt
+          toggle
       rerank_model_id:
         description: Rerank parameters
         type: string
@@ -2379,6 +2386,8 @@ definitions:
         type: number
       rerank_top_k:
         type: integer
+      review_mode:
+        type: boolean
       rewrite_prompt_system:
         type: string
       rewrite_prompt_user:
@@ -2407,6 +2416,11 @@ definitions:
         - $ref: '#/definitions/github_com_Tencent_WeKnora_internal_types.ChunkType'
         description: Chunk 类型，用于区分不同类型的 Chunk
         x-agent: true
+      clause_key:
+        description: |-
+          ClauseKey links this Chunk to its structural RegulationClause key
+          (e.g. "a20", "a20.k2", "G4F.i1.1.1") when parsed under Regulation Mode.
+        type: string
       content:
         description: Actual text content of the chunk
         type: string
@@ -3530,6 +3544,28 @@ definitions:
       template_id:
         type: string
     type: object
+  github_com_Tencent_WeKnora_internal_types.EffectivenessSource:
+    enum:
+    - default
+    - date_rule
+    - manual
+    type: string
+    x-enum-varnames:
+    - EffectivenessSourceDefault
+    - EffectivenessSourceDateRule
+    - EffectivenessSourceManual
+  github_com_Tencent_WeKnora_internal_types.EffectivenessStatus:
+    enum:
+    - effective
+    - partially_amended
+    - repealed
+    - not_yet_effective
+    type: string
+    x-enum-varnames:
+    - EffectivenessEffective
+    - EffectivenessPartiallyAmended
+    - EffectivenessRepealed
+    - EffectivenessNotYetEffective
   github_com_Tencent_WeKnora_internal_types.EmbeddingParameters:
     properties:
       dimension:
@@ -4769,6 +4805,13 @@ definitions:
     type: object
   github_com_Tencent_WeKnora_internal_types.Knowledge:
     properties:
+      business_lines:
+        description: BusinessLines lists the applicable banking business lines for
+          regulatory filtering.
+        items:
+          type: string
+        type: array
+        x-agent: true
       channel:
         description: Channel indicates through which channel the knowledge was ingested
           (web, api, browser_extension, wechat, etc.)
@@ -4795,6 +4838,28 @@ definitions:
       description:
         description: Description of the knowledge
         type: string
+      doc_number:
+        description: DocNumber stores the regulatory document issuance number (e.g.
+          "银发〔2021〕1号").
+        type: string
+        x-agent: true
+      effective_date:
+        description: EffectiveDate stores the calendar date when the regulation takes
+          legal effect.
+        type: string
+        x-agent: true
+      effectiveness_source:
+        allOf:
+        - $ref: '#/definitions/github_com_Tencent_WeKnora_internal_types.EffectivenessSource'
+        description: EffectivenessSource records how EffectivenessStatus was determined
+          (default, date_rule, manual).
+      effectiveness_status:
+        allOf:
+        - $ref: '#/definitions/github_com_Tencent_WeKnora_internal_types.EffectivenessStatus'
+        description: |-
+          EffectivenessStatus tracks the legal validity of a regulation Document.
+          Nil means unset (non-regulation or unclassified Documents are always retrievable).
+        x-agent: true
       embedding_model_id:
         description: ID of the embedding model
         type: string
@@ -4837,6 +4902,11 @@ definitions:
         description: Unique identifier of the knowledge
         type: string
         x-agent: knowledge_id
+      issuing_authority:
+        description: IssuingAuthority stores the issuing regulatory authority (e.g.
+          "中国人民银行").
+        type: string
+        x-agent: true
       knowledge_base_id:
         description: ID of the knowledge base
         type: string
@@ -4899,6 +4969,12 @@ definitions:
           topic keywords, a document type and one typical question. It is produced
           by the same model call as the summary and feeds the knowledge-base
           level description aggregation. nil when no summary has been generated.
+      regulation_meta_source:
+        allOf:
+        - $ref: '#/definitions/github_com_Tencent_WeKnora_internal_types.StringMapJSON'
+        description: |-
+          RegulationMetaSource records per-field provenance ("ai" or "manual") so
+          automated re-extraction preserves Member-edited regulatory metadata.
       source:
         description: Source of the knowledge (e.g. URL address for url type, "manual"
           for manual type)
@@ -5127,6 +5203,14 @@ definitions:
           for document knowledge bases
         x-agent: true
         x-agent-detail: true
+      regulation_config:
+        allOf:
+        - $ref: '#/definitions/github_com_Tencent_WeKnora_internal_types.RegulationConfig'
+        description: |-
+          RegulationConfig controls opt-in Regulation Mode for this Space (GLOSSARY.md).
+          Disabled by default; toggled by a Space Admin.
+        x-agent: true
+        x-agent-detail: true
       share_count:
         description: ShareCount indicates the number of organizations this knowledge
           base is shared with (not stored in database)
@@ -5280,6 +5364,11 @@ definitions:
         - $ref: '#/definitions/github_com_Tencent_WeKnora_internal_types.QuestionGenerationConfig'
         description: QuestionGenerationConfig replaces generated-question settings
           when set. nil means no change.
+      regulation_config:
+        allOf:
+        - $ref: '#/definitions/github_com_Tencent_WeKnora_internal_types.RegulationConfig'
+        description: RegulationConfig controls opt-in Regulation Mode for this Space.
+          nil means no change.
       storage_backend_id:
         description: StorageBackendID rebinds file storage. nil means no change.
         type: string
@@ -7604,6 +7693,32 @@ definitions:
       user:
         $ref: '#/definitions/github_com_Tencent_WeKnora_internal_types.User'
     type: object
+  github_com_Tencent_WeKnora_internal_types.RegulationConfig:
+    properties:
+      enabled:
+        description: Enabled turns Regulation Mode on for this Space.
+        type: boolean
+        x-agent: regulation_enabled
+    type: object
+  github_com_Tencent_WeKnora_internal_types.RegulationFilter:
+    properties:
+      business_lines:
+        items:
+          type: string
+        type: array
+      doc_numbers:
+        items:
+          type: string
+        type: array
+      effective_from:
+        type: string
+      effective_to:
+        type: string
+      include_not_yet_effective:
+        type: boolean
+      include_repealed:
+        type: boolean
+    type: object
   github_com_Tencent_WeKnora_internal_types.RequestRoleUpgradeRequest:
     properties:
       message:
@@ -8119,6 +8234,13 @@ definitions:
         description: Turns vector matching off, leaving keyword matching only.
         type: boolean
         x-agent: true
+      exclude_knowledge_ids:
+        description: |-
+          ExcludeKnowledgeIDs omits chunks belonging to these Document IDs during
+          retrieval (e.g. Repealed and Not Yet Effective regulations excluded by default).
+        items:
+          type: string
+        type: array
       keyword_threshold:
         description: Minimum keyword score a hit needs; 0 keeps every keyword hit.
         type: number
@@ -8156,6 +8278,12 @@ definitions:
         type: string
         x-agent: true
         x-agent-required: true
+      regulation_filter:
+        allOf:
+        - $ref: '#/definitions/github_com_Tencent_WeKnora_internal_types.RegulationFilter'
+        description: |-
+          RegulationFilter narrows retrieval by regulatory Effectiveness Status and
+          regulation metadata (doc_number, effective_date range, business_lines).
       rerank:
         allOf:
         - $ref: '#/definitions/github_com_Tencent_WeKnora_internal_types.RerankOptions'
@@ -8203,6 +8331,16 @@ definitions:
         description: Chunk 类型
         type: string
         x-agent: true
+      clause_key:
+        description: |-
+          ClauseKey identifies the structural regulatory Clause for this chunk
+          (e.g. "a20", "a20.k2", "G4F.i1.1.1") when parsed under Regulation Mode.
+        type: string
+      clause_label:
+        description: |-
+          ClauseLabel is the human-readable structural label of the Clause
+          (e.g. "第二十条第二款"), hydrated from regulation_clauses.
+        type: string
       content:
         description: Content
         type: string
@@ -8923,6 +9061,10 @@ definitions:
       provider:
         description: '"local", "minio", "cos", "tos", "s3", "oss", "ks3", "obs"'
         type: string
+    type: object
+  github_com_Tencent_WeKnora_internal_types.StringMapJSON:
+    additionalProperties:
+      type: string
     type: object
   github_com_Tencent_WeKnora_internal_types.SubmitJoinRequestRequest:
     properties:
@@ -11056,6 +11198,11 @@ definitions:
         - $ref: '#/definitions/github_com_Tencent_WeKnora_internal_types.ChunkType'
         description: Chunk 类型，用于区分不同类型的 Chunk
         x-agent: true
+      clause_key:
+        description: |-
+          ClauseKey links this Chunk to its structural RegulationClause key
+          (e.g. "a20", "a20.k2", "G4F.i1.1.1") when parsed under Regulation Mode.
+        type: string
       content:
         type: string
         x-agent: true
@@ -12296,6 +12443,14 @@ definitions:
           for document knowledge bases
         x-agent: true
         x-agent-detail: true
+      regulation_config:
+        allOf:
+        - $ref: '#/definitions/github_com_Tencent_WeKnora_internal_types.RegulationConfig'
+        description: |-
+          RegulationConfig controls opt-in Regulation Mode for this Space (GLOSSARY.md).
+          Disabled by default; toggled by a Space Admin.
+        x-agent: true
+        x-agent-detail: true
       share_count:
         description: ShareCount indicates the number of organizations this knowledge
           base is shared with (not stored in database)
@@ -13204,6 +13359,10 @@ definitions:
         allOf:
         - $ref: '#/definitions/github_com_Tencent_WeKnora_internal_types.QuestionGenerationConfig'
         description: Generated questions for each chunk.
+      regulation_config:
+        allOf:
+        - $ref: '#/definitions/github_com_Tencent_WeKnora_internal_types.RegulationConfig'
+        description: Regulation Mode settings.
       storage_backend_id:
         description: Storage instance to bind. Omit to keep the current one.
         type: string
@@ -14039,6 +14198,12 @@ definitions:
           either at top level or inside config.
       name:
         type: string
+      regulation_config:
+        allOf:
+        - $ref: '#/definitions/github_com_Tencent_WeKnora_internal_types.RegulationConfig'
+        description: |-
+          RegulationConfig toggles opt-in Regulation Mode for this Space (GLOSSARY.md).
+          Optional: nil means "no change". Accepted either at top level or inside config.
       vlm_config:
         allOf:
         - $ref: '#/definitions/github_com_Tencent_WeKnora_internal_types.VLMConfig'
@@ -14936,6 +15101,15 @@ definitions:
         description: ReasoningEffort overrides thinking for this request; empty inherits
           the agent configuration.
         type: string
+      regulation_filter:
+        allOf:
+        - $ref: '#/definitions/github_com_Tencent_WeKnora_internal_types.RegulationFilter'
+        description: RegulationFilter narrows regulatory retrieval by Effectiveness
+          Status and metadata.
+      review_mode:
+        description: ReviewMode activates structured Regulatory Review Mode output
+          orchestration.
+        type: boolean
       skill_names:
         description: Per-request Skills selected via @mention
         items:
@@ -15098,6 +15272,8 @@ definitions:
           query instead of Query text. When both are set the image drives vector
           recall and the text drives keyword recall and rerank.
         type: string
+      regulation_filter:
+        $ref: '#/definitions/github_com_Tencent_WeKnora_internal_types.RegulationFilter'
       rerank:
         allOf:
         - $ref: '#/definitions/github_com_Tencent_WeKnora_internal_types.RerankOptions'
@@ -20578,6 +20754,19 @@ paths:
         name: sort_order
         type: string
         x-agent: true
+      - description: 法规效力状态筛选
+        enum:
+        - effective
+        - partially_amended
+        - repealed
+        - not_yet_effective
+        in: query
+        name: effectiveness_status
+        type: string
+      - description: 适用业务条线筛选，多个值用逗号分隔
+        in: query
+        name: business_lines
+        type: string
       produces:
       - application/json
       responses:

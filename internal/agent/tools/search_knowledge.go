@@ -122,6 +122,10 @@ type SearchKnowledgeTool struct {
 	// contextImages attaches the images of results found by an image's own
 	// vector, for a model that can see them; see WithContextImages.
 	contextImages bool
+	// regulationFilter, when set, narrows every HybridSearch call by regulatory
+	// Effectiveness Status opt-ins and metadata filters (doc_numbers,
+	// effective_from, effective_to, business_lines).
+	regulationFilter *types.RegulationFilter
 }
 
 // WithContextImages attaches to the result the images of the results that
@@ -131,6 +135,13 @@ type SearchKnowledgeTool struct {
 // carry captions.
 func (t *SearchKnowledgeTool) WithContextImages(enabled bool) *SearchKnowledgeTool {
 	t.contextImages = enabled
+	return t
+}
+
+// WithRegulationFilter attaches a per-turn regulatory retrieval filter
+// forwarded into every HybridSearch call executed by this tool.
+func (t *SearchKnowledgeTool) WithRegulationFilter(filter *types.RegulationFilter) *SearchKnowledgeTool {
+	t.regulationFilter = filter.Clone()
 	return t
 }
 
@@ -769,6 +780,7 @@ func (t *SearchKnowledgeTool) concurrentSearchByTargets(
 						KeywordThreshold:     keywordThreshold,
 						DisableVectorMatch:   usedMode == SearchModeKeyword,
 						DisableKeywordsMatch: usedMode == SearchModeSemantic,
+						RegulationFilter:     t.regulationFilter,
 						// Neighbor, parent and related chunks came back as
 						// extra rows that were never retrieved, tripling the
 						// rerank input; read_document(chunk://N, context=k) serves
@@ -807,6 +819,7 @@ func (t *SearchKnowledgeTool) concurrentSearchByTargets(
 						ScopeTagIDs:          st.ScopeTagIDs,
 						DisableVectorMatch:   usedMode == SearchModeKeyword,
 						DisableKeywordsMatch: usedMode == SearchModeSemantic,
+						RegulationFilter:     t.regulationFilter,
 						// Neighbor, parent and related chunks came back as
 						// extra rows that were never retrieved, tripling the
 						// rerank input; read_document(chunk://N, context=k) serves
@@ -1097,6 +1110,12 @@ func (t *SearchKnowledgeTool) formatOutput(
 		if anchor != nil && anchor.PageNo > 0 {
 			idAttr += fmt.Sprintf(" page_no=\"%d\"", anchor.PageNo)
 		}
+		if result.ClauseKey != "" {
+			idAttr += fmt.Sprintf(" clause_key=\"%s\"", xmlEscape(result.ClauseKey))
+		}
+		if result.ClauseLabel != "" {
+			idAttr += fmt.Sprintf(" clause_label=\"%s\"", xmlEscape(result.ClauseLabel))
+		}
 		if isFAQ {
 			tag = "faq"
 			idAttr = fmt.Sprintf("faq_id=\"%s\" index=\"%d\"", xmlEscape(result.ID), result.ChunkIndex)
@@ -1158,6 +1177,12 @@ func (t *SearchKnowledgeTool) formatOutput(
 			row["chunk_index"] = result.ChunkIndex
 			if result.KnowledgeFilename != "" {
 				row["knowledge_filename"] = result.KnowledgeFilename
+			}
+			if result.ClauseKey != "" {
+				row["clause_key"] = result.ClauseKey
+			}
+			if result.ClauseLabel != "" {
+				row["clause_label"] = result.ClauseLabel
 			}
 			if len(result.SourceLocators) > 0 {
 				row["source_locators"] = result.SourceLocators

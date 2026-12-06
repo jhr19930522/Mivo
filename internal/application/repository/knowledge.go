@@ -189,6 +189,12 @@ func applyKnowledgeListFilter(query *gorm.DB, filter types.KnowledgeListFilter) 
 	if !filter.UpdatedTo.IsZero() {
 		query = query.Where("updated_at <= ?", filter.UpdatedTo)
 	}
+	if status := types.EffectivenessStatus(strings.TrimSpace(string(filter.EffectivenessStatus))); status != "" {
+		query = query.Where("effectiveness_status = ?", status)
+	}
+	if len(filter.BusinessLines) > 0 {
+		query = applyBusinessLinesFilter(query, filter.BusinessLines)
+	}
 	switch filter.FolderScope {
 	case types.FolderScopeExact:
 		query = query.Where("folder_path = ?", filter.FolderPath)
