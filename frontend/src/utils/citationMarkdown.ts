@@ -39,6 +39,9 @@ export type CitationKnowledgeRef = {
   chunk_index?: number
   chunk_type?: string
   knowledge_base_id?: string
+  clause_key?: string
+  clause_label?: string
+  metadata?: Record<string, string>
 }
 
 function parseTagAttributes(attrString: string): Record<string, string> {
@@ -176,14 +179,46 @@ export function preprocessCitationTags(
       const doc = attrs.doc || ''
       const rawChunkId = attrs.chunk_id || attrs.chunkId || ''
       const kbId = attrs.kb_id || attrs.kbId || ''
-      const chunkId = resolveCitationChunkId(rawChunkId, { doc, kbId }, refs)
-      if (!doc || !chunkId) return ''
+      const explicitKnowledgeId = (attrs.knowledge_id || attrs.knowledgeId || '').trim()
+      const clauseKey = (attrs.clause_key || attrs.clauseKey || '').trim()
+      const clauseLabel = (attrs.clause_label || attrs.clauseLabel || '').trim()
 
+      let chunkId = resolveCitationChunkId(rawChunkId, { doc, kbId }, refs)
+      let matchedRef: CitationKnowledgeRef | undefined
+      const refList = (refs || []).filter((r) => r && r.chunk_type !== 'web_search')
+      if (chunkId && refList.length) {
+        matchedRef = refList.find((r) => r.id === chunkId)
+      }
+      if (!matchedRef && clauseKey && refList.length) {
+        matchedRef = refList.find((r) => {
+          const refClauseKey = (r.clause_key || r.metadata?.clause_key || '').trim()
+          if (refClauseKey !== clauseKey) return false
+          if (explicitKnowledgeId && r.knowledge_id && r.knowledge_id !== explicitKnowledgeId) return false
+          if (doc && r.knowledge_title && !docTitlesMatch(doc, r.knowledge_title) && !docTitlesMatch(doc, r.knowledge_filename || '')) {
+            return false
+          }
+          return true
+        })
+        if (!chunkId && matchedRef?.id) {
+          chunkId = matchedRef.id
+        }
+      }
+      if (!doc || (!chunkId && !clauseKey)) return ''
+
+      const knowledgeId = explicitKnowledgeId || (matchedRef?.knowledge_id || '').trim()
+      const effectiveClauseLabel = clauseLabel || (matchedRef?.clause_label || matchedRef?.metadata?.clause_label || '').trim()
       const safeDoc = escapeHtml(doc)
       const safeKbId = escapeHtml(kbId)
       const safeChunkId = escapeHtml(chunkId)
       const displayDoc = escapeHtml(truncateMiddle(doc))
-      return `<span class="citation citation-kb" data-kb-id="${safeKbId}" data-chunk-id="${safeChunkId}" data-doc="${safeDoc}" role="button" tabindex="0"><span class="citation-icon citation-icon--book" aria-hidden="true"></span><span class="citation-text">${displayDoc}</span><span class="citation-tip"><span class="tip-loading">…</span></span></span>`
+      const clauseKeyAttr = clauseKey ? ` data-clause-key="${escapeHtml(clauseKey)}"` : ''
+      const clauseLabelAttr = effectiveClauseLabel ? ` data-clause-label="${escapeHtml(effectiveClauseLabel)}"` : ''
+      const knowledgeIdAttr = knowledgeId ? ` data-knowledge-id="${escapeHtml(knowledgeId)}"` : ''
+      const titleAttr = effectiveClauseLabel ? ` title="${escapeHtml(`${doc} · ${effectiveClauseLabel}`)}"` : ''
+      const clauseBadgeHtml = effectiveClauseLabel
+        ? `<span class="citation-clause">${escapeHtml(truncateMiddle(effectiveClauseLabel, 18))}</span>`
+        : ''
+      return `<span class="citation citation-kb" data-kb-id="${safeKbId}" data-chunk-id="${safeChunkId}" data-doc="${safeDoc}"${clauseKeyAttr}${clauseLabelAttr}${knowledgeIdAttr}${titleAttr} role="button" tabindex="0"><span class="citation-icon citation-icon--book" aria-hidden="true"></span><span class="citation-text">${displayDoc}</span>${clauseBadgeHtml}<span class="citation-tip"><span class="tip-loading">…</span></span></span>`
     })
     .replace(/\[\[([^\]]+)\]\]/g, (match, inner: string) => {
       const pipeIdx = inner.indexOf('|')

@@ -57,3 +57,44 @@ test('a conflicting index still recovers the named document', () => {
 test('an index remains usable when document metadata is unavailable', () => {
   assert.equal(resolveCitationChunkId('2', { doc: 'Handbook' }, refs.map(({ id }) => ({ id }))), second)
 })
+
+test('parses clause_key and clause_label on <kb/> tags and emits data attributes and badge', () => {
+  const html = preprocessCitationTags(
+    '<kb doc="商业银行风险管理办法" chunk_id="DOC-1" kb_id="kb" knowledge_id="doc-1" clause_key="ch2_art20_p2" clause_label="第二十条第二款"/>',
+    refs,
+  )
+  assert.ok(html.includes('data-clause-key="ch2_art20_p2"'))
+  assert.ok(html.includes('data-clause-label="第二十条第二款"'))
+  assert.ok(html.includes('data-knowledge-id="doc-1"'))
+  assert.ok(html.includes('title="商业银行风险管理办法 · 第二十条第二款"'))
+  assert.ok(html.includes('<span class="citation-clause">第二十条第二款</span>'))
+})
+
+test('keeps <kb/> tag with clause_key when chunk_id is omitted and resolves ref by clause_key', () => {
+  const clauseRefs = [
+    {
+      id: first,
+      knowledge_id: 'doc-9',
+      knowledge_title: '合规审查办法',
+      knowledge_base_id: 'kb-reg',
+      clause_key: 'art_12',
+      clause_label: '第十二条',
+    },
+  ]
+  const resolvedHtml = preprocessCitationTags(
+    '<kb doc="合规审查办法" kb_id="kb-reg" clause_key="art_12"/>',
+    clauseRefs,
+  )
+  assert.ok(resolvedHtml.includes(`data-chunk-id="${first}"`))
+  assert.ok(resolvedHtml.includes('data-knowledge-id="doc-9"'))
+  assert.ok(resolvedHtml.includes('data-clause-key="art_12"'))
+  assert.ok(resolvedHtml.includes('data-clause-label="第十二条"'))
+
+  const standaloneHtml = preprocessCitationTags(
+    '<kb doc="合规审查办法" knowledge_id="doc-9" clause_key="art_12" clause_label="第十二条"/>',
+    [],
+  )
+  assert.ok(standaloneHtml.includes('class="citation citation-kb"'))
+  assert.ok(standaloneHtml.includes('data-clause-key="art_12"'))
+  assert.ok(standaloneHtml.includes('data-knowledge-id="doc-9"'))
+})

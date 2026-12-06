@@ -4,7 +4,7 @@ import {
   type KnowledgeReferenceLike,
   type ReferenceHighlightTarget,
   type ReferenceSourceTarget,
-} from '@/utils/referenceSources'
+} from '../utils/referenceSources'
 
 export type ChatReferencesDrawerOpenOptions = {
   references: KnowledgeReferenceLike[]
@@ -18,6 +18,8 @@ export const REFERENCES_PANEL_WIDTH = 420
 
 export type ChatReferencesDrawerContext = {
   visible: Ref<boolean>
+  /** When true (Review Mode desktop split), the panel stays docked side-by-side. */
+  persistentSplit: Ref<boolean>
   references: Ref<KnowledgeReferenceLike[]>
   highlight: Ref<ReferenceHighlightTarget | null>
   messageId: Ref<string>
@@ -29,6 +31,7 @@ export type ChatReferencesDrawerContext = {
   open: (options: ChatReferencesDrawerOpenOptions) => void
   toggle: (options: ChatReferencesDrawerOpenOptions) => boolean
   close: () => void
+  setPersistentSplit: (enabled: boolean) => void
   setHighlight: (highlight: ReferenceHighlightTarget | null) => void
   openSource: (target: ReferenceSourceTarget) => void
   closeSource: () => void
@@ -40,6 +43,7 @@ const CHAT_REFERENCES_DRAWER_KEY: InjectionKey<ChatReferencesDrawerContext> = Sy
 
 export function provideChatReferencesDrawer(): ChatReferencesDrawerContext {
   const visible = ref(false)
+  const persistentSplit = ref(false)
   const references = ref<KnowledgeReferenceLike[]>([])
   const highlight = ref<ReferenceHighlightTarget | null>(null)
   const messageId = ref('')
@@ -71,7 +75,7 @@ export function provideChatReferencesDrawer(): ChatReferencesDrawerContext {
 
   const toggle = (options: ChatReferencesDrawerOpenOptions) => {
     const nextSourceKey = getFallbackSourceKey(options)
-    if (visible.value && sourceKey.value && sourceKey.value === nextSourceKey) {
+    if (visible.value && !persistentSplit.value && sourceKey.value && sourceKey.value === nextSourceKey) {
       close()
       return false
     }
@@ -80,16 +84,30 @@ export function provideChatReferencesDrawer(): ChatReferencesDrawerContext {
   }
 
   const close = () => {
-    visible.value = false
     highlight.value = null
     sourceKey.value = ''
     source.value = null
+    if (persistentSplit.value) {
+      references.value = []
+      visible.value = true
+      return
+    }
+    visible.value = false
+  }
+
+  const setPersistentSplit = (enabled: boolean) => {
+    persistentSplit.value = enabled
+    if (enabled) {
+      visible.value = true
+    } else if (!source.value && !references.value.length) {
+      visible.value = false
+    }
   }
 
   const setHighlight = (next: ReferenceHighlightTarget | null) => {
     highlight.value = next
     if (next?.openSource) source.value = sourceFor(next)
-    if (next && references.value.length) {
+    if (next && (references.value.length || source.value)) {
       visible.value = true
     }
   }
@@ -105,6 +123,7 @@ export function provideChatReferencesDrawer(): ChatReferencesDrawerContext {
 
   const ctx: ChatReferencesDrawerContext = {
     visible,
+    persistentSplit,
     references,
     highlight,
     messageId,
@@ -114,6 +133,7 @@ export function provideChatReferencesDrawer(): ChatReferencesDrawerContext {
     open,
     toggle,
     close,
+    setPersistentSplit,
     setHighlight,
     openSource,
     closeSource,

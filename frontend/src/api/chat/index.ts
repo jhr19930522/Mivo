@@ -1,4 +1,5 @@
 import { get, post, put, del, postChat, getDown, postUpload } from "../../utils/request";
+import type { RegulationFilter } from "../regulation";
 
 export type SessionKind = '' | 'assistant';
 
@@ -83,8 +84,16 @@ export async function rewindSession(
   return post(`/api/v1/sessions/${session_id}/rewind`, data, { timeout: 180000 });
 }
 
-export async function knowledgeChat(data: { session_id: string; query: string; }) {
-  return postChat(`/api/v1/knowledge-chat/${data.session_id}`, { query: data.query, channel: "web" });
+export async function knowledgeChat(data: {
+  session_id: string;
+  query: string;
+  review_mode?: boolean;
+  regulation_filter?: RegulationFilter;
+}) {
+  const body: Record<string, unknown> = { query: data.query, channel: "web" };
+  if (data.review_mode !== undefined) body.review_mode = data.review_mode;
+  if (data.regulation_filter) body.regulation_filter = data.regulation_filter;
+  return postChat(`/api/v1/knowledge-chat/${data.session_id}`, body);
 }
 
 // Agent chat with streaming support
@@ -93,13 +102,18 @@ export async function agentChat(data: {
   query: string;
   knowledge_base_ids?: string[];
   agent_enabled: boolean;
+  review_mode?: boolean;
+  regulation_filter?: RegulationFilter;
 }) {
-  return postChat(`/api/v1/agent-chat/${data.session_id}`, { 
+  const body: Record<string, unknown> = {
     query: data.query,
     knowledge_base_ids: data.knowledge_base_ids,
     agent_enabled: data.agent_enabled,
-    channel: "web"
-  });
+    channel: "web",
+  };
+  if (data.review_mode !== undefined) body.review_mode = data.review_mode;
+  if (data.regulation_filter) body.regulation_filter = data.regulation_filter;
+  return postChat(`/api/v1/agent-chat/${data.session_id}`, body);
 }
 
 export async function getMessageList(data: { session_id: string; limit: number, created_at: string }) {

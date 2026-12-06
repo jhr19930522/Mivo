@@ -18,7 +18,13 @@ const citedMarkdown = '| Model | Flagged as AI | Judged human |\n| --- | --- | -
 const refs = [{ id: 'chunk-1', knowledge_id: 'manual-doc', knowledge_title: 'Model card', knowledge_source: 'manual', chunk_type: 'text', content: citedMarkdown }]
 const target = resolveReferenceSource(refs, { chunkId: 'chunk-1', anchorText: '本次版本被标记的次数不到上一版本的一半。', openSource: true })!
 
-async function fixture(options: { details?: Record<string, unknown>; chunk?: Record<string, unknown>; target?: ReferenceSourceTarget } = {}) {
+async function fixture(options: {
+  details?: Record<string, unknown>
+  chunk?: Record<string, unknown>
+  chunkError?: Error
+  clause?: Record<string, unknown>
+  target?: ReferenceSourceTarget
+} = {}) {
   const props = reactive({ target: options.target || target, active: true })
   const requests: string[] = [], events: string[] = []
   let preview: any, mounts = 0
@@ -43,7 +49,14 @@ async function fixture(options: { details?: Record<string, unknown>; chunk?: Rec
       },
       getChunkByIdOnly: async (id: string) => {
         requests.push(`chunk:${id}`)
+        if (options.chunkError) throw options.chunkError
         return { data: { knowledge_id: props.target.knowledgeId, chunk_type: 'text', content_revision: 0, content: id === 'chunk-2' ? 'The second cited paragraph.' : citedMarkdown, source_locators: null, ...options.chunk } }
+      },
+    }
+    if (name === '@/api/regulation') return {
+      getRegulationClause: async (knowledgeId: string, clauseKey: string) => {
+        requests.push(`clause:${knowledgeId}:${clauseKey}`)
+        return { data: options.clause ?? null }
       },
     }
     if (name === '@/components/document-preview.vue') return Preview
@@ -222,4 +235,107 @@ test('converted Word/PPT preview PDF locators are not marked stale on source_has
   assert.equal(pptxFixture.preview().locate.unavailable, false)
   assert.equal(pptxFixture.preview().locate.locators[0]?.type, 'pdf')
   assert.equal(pptxFixture.preview().locate.locators[0]?.page, 4)
+})
+
+test('missing or stale chunkId falls back to getRegulationClause for PDF bbox and Excel sheet row locating', async t => {
+  const pdfFallback = await fixture({
+    details: {
+      type: 'file',
+      source: 'upload',
+      file_type: 'pdf',
+      file_name: '管理办法.pdf',
+      file_hash: 'reg-pdf-hash',
+    },
+    target: {
+      knowledgeId: 'doc-reg-1',
+      knowledgeBaseId: 'kb-reg',
+      title: '管理办法',
+      clauseKey: 'art_20_p2',
+      clauseLabel: '第二十条第二款',
+    },
+    clause: {
+      id: 'clause-1',
+      knowledge_id: 'doc-reg-1',
+      knowledge_base_id: 'kb-reg',
+      clause_key: 'art_20_p2',
+      label: '第二十条第二款',
+      breadcrumb: '第三章 > 第二十条 > 第二款',
+      ordinal: 20,
+      chunks: [
+        {
+          id: 'fresh-chunk-1',
+          content: '第二十条第二款 应当在十五个工作日内完成合规备案。',
+          source_locators: [
+            {
+              type: 'pdf',
+              mapping: 'exact',
+              page: 7,
+              bbox: [0.1, 0.2, 0.85, 0.32],
+              source_hash: 'reg-pdf-hash',
+              quote: '应当在十五个工作日内完成合规备案。',
+            },
+          ],
+        },
+      ],
+    },
+  })
+  t.after(pdfFallback.dispose)
+  assert.ok(pdfFallback.requests.includes('clause:doc-reg-1:art_20_p2'))
+  assert.equal(pdfFallback.preview().locate.unavailable, false)
+  assert.equal(pdfFallback.preview().locate.locators[0]?.type, 'pdf')
+  assert.equal(pdfFallback.preview().locate.locators[0]?.page, 7)
+  assert.deepEqual(pdfFallback.preview().locate.locators[0]?.bbox, [0.1, 0.2, 0.85, 0.32])
+  assert.ok(nodeText(pdfFallback.root).includes('第三章 > 第二十条 > 第二款'))
+
+  const staleExcelFallback = await fixture({
+    details: {
+      type: 'file',
+      source: 'upload',
+      file_type: 'xlsx',
+      file_name: '风险限额清单.xlsx',
+      file_hash: 'reg-xlsx-hash',
+    },
+    chunkError: Object.assign(new Error('not found'), { status: 404 }),
+    target: {
+      chunkId: 'stale-deleted-chunk',
+      knowledgeId: 'doc-reg-2',
+      knowledgeBaseId: 'kb-reg',
+      title: '风险限额清单',
+      clauseKey: 'att_1_row_12',
+      clauseLabel: '附表一 第12行',
+    },
+    clause: {
+      id: 'clause-2',
+      knowledge_id: 'doc-reg-2',
+      knowledge_base_id: 'kb-reg',
+      clause_key: 'att_1_row_12',
+      label: '附表一 第12行',
+      breadcrumb: '附表一 > 第12行',
+      ordinal: 12,
+      chunks: [
+        {
+          id: 'fresh-xlsx-chunk',
+          content: '单一客户授信集中度上限为 10%。',
+          source_locators: [
+            {
+              type: 'sheet',
+              mapping: 'exact',
+              sheet: '限额表',
+              row_start: 12,
+              row_end: 12,
+              source_hash: 'reg-xlsx-hash',
+              quote: '单一客户授信集中度上限为 10%。',
+            },
+          ],
+        },
+      ],
+    },
+  })
+  t.after(staleExcelFallback.dispose)
+  assert.ok(staleExcelFallback.requests.includes('chunk:stale-deleted-chunk'))
+  assert.ok(staleExcelFallback.requests.includes('clause:doc-reg-2:att_1_row_12'))
+  assert.equal(staleExcelFallback.preview().locate.unavailable, false)
+  assert.equal(staleExcelFallback.preview().locate.locators[0]?.type, 'sheet')
+  assert.equal(staleExcelFallback.preview().locate.locators[0]?.sheet, '限额表')
+  assert.equal(staleExcelFallback.preview().locate.locators[0]?.row_start, 12)
 })

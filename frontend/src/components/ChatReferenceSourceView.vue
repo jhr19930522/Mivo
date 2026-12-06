@@ -4,6 +4,9 @@
       <ArtifactFileIcon :file-name="displayName" />
       <div class="reference-source__meta-main">
         <h4 class="reference-source__title" :title="displayTitle">{{ displayTitle }}</h4>
+        <p v-if="clauseDisplayLabel" class="reference-source__clause" :title="clauseDisplayLabel">
+          <t-icon name="bookmark" size="13px" />{{ clauseDisplayLabel }}
+        </p>
         <p v-if="kbName" class="reference-source__kb" :title="kbName">
           <t-icon name="folder" size="14px" />{{ kbName }}
         </p>
@@ -72,6 +75,7 @@ import { useRouter } from 'vue-router'
 import DocumentPreview from '@/components/document-preview.vue'
 import ArtifactFileIcon from '@/views/chat/components/ArtifactFileIcon.vue'
 import { downKnowledgeDetails, getChunkByIdOnly, getKnowledgeDetails } from '@/api/knowledge-base/index'
+import { getRegulationClause } from '@/api/regulation'
 import { useChatResourcesStore } from '@/stores/chatResources'
 import { isKnownPreviewableFile, isOfficePdfPreviewFile } from '@/utils/filePreview'
 import { isLocatorStaleForDocument, normalizeConvertedOfficeLocators } from '@/utils/searchHitLocate'
@@ -117,6 +121,7 @@ const locate = ref<SourceLocateRequest | null>(null)
 const locators = ref<SourceLocator[]>([])
 const chunkContent = ref('')
 const chunkType = ref('')
+const clauseBreadcrumb = ref('')
 const sourceHash = ref('')
 const edited = ref(false)
 const imageDigest = ref<string>()
@@ -129,6 +134,9 @@ let shownKnowledgeId = ''
 
 const displayName = computed(() => meta.fileName || props.target.fileName || props.target.title || '')
 const displayTitle = computed(() => props.target.title || meta.title || displayName.value)
+const clauseDisplayLabel = computed(() =>
+  clauseBreadcrumb.value || props.target.clauseLabel || props.target.clauseKey || '',
+)
 // The preview endpoint streams manual metadata.content as Markdown, even
 // though these entries have file_type="manual" and no physical file path.
 const isManual = computed(() => meta.knowledgeSource === 'manual' ||
@@ -207,6 +215,34 @@ async function loadMeta(version: number) {
   }
 }
 
+async function loadRegulationClauseFallback(version: number): Promise<boolean> {
+  const clauseKey = props.target.clauseKey?.trim()
+  if (!clauseKey || !props.target.knowledgeId) return false
+  try {
+    const res: any = await getRegulationClause(props.target.knowledgeId, clauseKey)
+    if (version !== loadVersion) return false
+    const clause = res?.data
+    const chunks = Array.isArray(clause?.chunks) ? clause.chunks : []
+    const collectedLocators: SourceLocator[] = []
+    const contentParts: string[] = []
+    for (const item of chunks) {
+      const parsed = parseSourceLocators(item?.source_locators)
+      if (parsed.length) collectedLocators.push(...parsed)
+      const text = String(item?.content || '').trim()
+      if (text) contentParts.push(text)
+    }
+    if (!collectedLocators.length && !contentParts.length) return false
+    locators.value = collectedLocators
+    chunkContent.value = contentParts.join('\n\n')
+    chunkType.value = 'text'
+    edited.value = false
+    clauseBreadcrumb.value = String(clause?.breadcrumb || clause?.label || props.target.clauseLabel || '').trim()
+    return true
+  } catch {
+    return false
+  }
+}
+
 async function loadChunk(version: number) {
   locators.value = parseSourceLocators(props.target.locators)
   chunkContent.value = props.target.content || ''
@@ -214,8 +250,14 @@ async function loadChunk(version: number) {
   imageContext.value = undefined
   imageDigest.value = undefined
   chunkType.value = props.target.chunkType || ''
-  // Document-only cards have no passage to look up or highlight.
-  if (!props.target.chunkId) return
+  clauseBreadcrumb.value = props.target.clauseLabel || ''
+  // Document-only cards have no passage to look up or highlight unless a stable clauseKey is given.
+  if (!props.target.chunkId) {
+    if (props.target.clauseKey) {
+      await loadRegulationClauseFallback(version)
+    }
+    return
+  }
 
   let loadedCurrent = false
   // Old conversations and agent tool results carry no locators; the chunk
@@ -227,6 +269,7 @@ async function loadChunk(version: number) {
     // In particular, an edit must invalidate even previously cached locators.
     const current = res?.data
     if (!current || current.knowledge_id !== props.target.knowledgeId) {
+      if (await loadRegulationClauseFallback(version)) return
       edited.value = true
       locators.value = []
       return
@@ -236,6 +279,9 @@ async function loadChunk(version: number) {
     edited.value = (current.content_revision || 0) > 0 && !locators.value.length
     chunkContent.value = String(current.content || '')
     chunkType.value = String(current.chunk_type || '')
+    if (edited.value && props.target.clauseKey) {
+      if (await loadRegulationClauseFallback(version)) return
+    }
     const chunk = res?.data
     if (!edited.value && chunk?.chunk_type?.startsWith('image_')) {
       let info = chunk.image_info
@@ -287,6 +333,7 @@ async function loadChunk(version: number) {
     }
   } catch {
     if (version !== loadVersion) return
+    if (props.target.clauseKey && await loadRegulationClauseFallback(version)) return
     if (!loadedCurrent) chunkContent.value = props.target.content || ''
   }
 }
@@ -330,7 +377,10 @@ async function load() {
     return
   }
   // A summary speaks for the whole document: open it without hunting for a passage.
-  if (next === 'file' && props.target.chunkId && chunkType.value !== 'summary') {
+  const hasLocateTarget = Boolean(
+    props.target.chunkId || (props.target.clauseKey && (locators.value.length > 0 || chunkContent.value)),
+  )
+  if (next === 'file' && hasLocateTarget && chunkType.value !== 'summary') {
     locate.value = buildLocate()
     status.value = locate.value.unavailable ? 'stale' : 'locating'
   }
@@ -375,7 +425,7 @@ function downloadOriginal() {
 }
 
 watch(
-  () => [props.target.chunkId, props.target.knowledgeId, props.target.anchorText],
+  () => [props.target.chunkId, props.target.knowledgeId, props.target.clauseKey, props.target.anchorText],
   () => void load(),
   { immediate: true },
 )
@@ -412,6 +462,24 @@ watch(
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.reference-source__clause {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin: 2px 0 0;
+  font-size: var(--app-text-sm);
+  font-weight: 500;
+  line-height: 1.4;
+  color: var(--td-brand-color);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+
+  .t-icon {
+    flex-shrink: 0;
+  }
 }
 
 .reference-source__kb {

@@ -347,3 +347,32 @@ test('only chat observes viewport changes and keeps hovered popups open', t => {
     assert.equal(f.state.float.value.visible, false)
   }
 })
+
+test('chat forwards clause_key, clause_label, and knowledge_id to references drawer even without refs list', async t => {
+  const f = fixture('chat', { drawer: true, refs: [] }); t.after(f.close)
+  const clauseEl = new Element('citation-kb', {
+    'data-chunk-id': '',
+    'data-doc': '商业银行风险管理办法',
+    'data-kb-id': 'kb-reg',
+    'data-knowledge-id': 'doc-reg-1',
+    'data-clause-key': 'art_20_p2',
+    'data-clause-label': '第二十条第二款',
+  })
+  const ev = f.fire('click', clauseEl)
+  assert.equal(ev.prevented && ev.stopped, true)
+  assert.equal(f.drawerCalls.length, 1)
+  assert.equal(f.drawerCalls[0].highlight.knowledgeId, 'doc-reg-1')
+  assert.equal(f.drawerCalls[0].highlight.clauseKey, 'art_20_p2')
+  assert.equal(f.drawerCalls[0].highlight.clauseLabel, '第二十条第二款')
+  assert.equal(f.drawerCalls[0].highlight.openSource, true)
+
+  // Hovering a chunk-backed clause citation displays doc + clause_label in float title
+  const f2 = fixture('chat', { drawer: false, refs: [] }); t.after(f2.close)
+  const hoverClauseEl = new Element('citation-kb', {
+    'data-chunk-id': 'chunk-clause-1',
+    'data-doc': '商业银行风险管理办法',
+    'data-clause-label': '第二十条第二款',
+  })
+  f2.fire('mouseover', hoverClauseEl); f2.tick(80)
+  assert.equal(f2.state.float.value.title, '商业银行风险管理办法 · 第二十条第二款')
+})

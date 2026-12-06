@@ -582,6 +582,31 @@ export default {
     attachmentReady: 'Ready',
     attachmentUploadFailed: 'Attachment upload failed',
     attachmentParseFailed: 'Attachment parsing failed',
-    attachmentStillProcessing: 'Attachment {name} is still being parsed'
+    attachmentStillProcessing: 'Attachment {name} is still being parsed',
+    review: {
+      modeLabel: 'Review Mode',
+      modeTooltip: 'Two-column Regulatory Review Mode with persistent source verification',
+      uncitedBadge: 'Uncited',
+      uncitedSummary: '{count} uncited',
+      uncitedBanner: '{count} conclusion statement(s) lack a cited Clause — verify manually against original regulations.',
+      allCited: 'All cited',
+      filterBarTitle: 'Regulation Scope',
+      defaultEffectiveOnly: 'Effective & Partially Amended only',
+      activeFilterCount: '{count} active',
+      includeRepealed: 'Include Repealed',
+      includeNotYetEffective: 'Include Not Yet Effective',
+      resetFilters: 'Reset',
+      docNumbersLabel: 'Document No.',
+      docNumbersPlaceholder: 'e.g. CBIRC [2023] No. 1 (comma-separated)',
+      effectiveDateRange: 'Effective Date',
+      effectiveFromPlaceholder: 'From',
+      effectiveToPlaceholder: 'To',
+      businessLinesLabel: 'Business Lines',
+      businessLinesPlaceholder: 'e.g. Retail, Credit (comma-separated)',
+      sourcePaneTitle: 'Source Verification',
+      sourcePanePlaceholderTitle: 'Click a Clause citation to verify the original text',
+      sourcePanePlaceholderDesc: 'Select any regulation or Clause badge on the left to jump directly to the highlighted PDF page or spreadsheet row.',
+      closeSplitPane: 'Exit Review Mode'
+    }
   }
 }

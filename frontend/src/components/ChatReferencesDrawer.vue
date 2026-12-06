@@ -2,16 +2,21 @@
   <Teleport to="body" :disabled="!useOverlay">
     <Transition name="references-panel" @after-enter="handlePanelAfterEnter">
       <aside
-        v-if="visible"
+        v-if="panelVisible"
         class="chat-references-panel"
-        :class="{ 'is-overlay': useOverlay, 'is-embedded': embeddedMode, 'is-source': !!sourceTarget }"
+        :class="{
+          'is-overlay': useOverlay,
+          'is-embedded': embeddedMode,
+          'is-source': !!sourceTarget,
+          'is-persistent-split': isPersistentSplit,
+        }"
         :style="panelStyle"
         role="complementary"
         :aria-label="panelTitle"
       >
         <PanelResizeHandle
           v-if="maxPanelWidth > minPanelWidth"
-          :key="sourceTarget ? 'source' : 'list'"
+          :key="sourceTarget ? 'source' : isPersistentSplit ? 'split' : 'list'"
           edge="left"
           :label="t('knowledgeStages.resizeDrawer')"
           :value="panelWidth"
@@ -41,7 +46,8 @@
           <button
             type="button"
             class="chat-references-panel__close"
-            :aria-label="t('common.close')"
+            :title="isPersistentSplit ? t('chat.review.closeSplitPane') : t('common.close')"
+            :aria-label="isPersistentSplit ? t('chat.review.closeSplitPane') : t('common.close')"
             @click="close"
           >
             <t-icon name="close" size="16px" />
@@ -52,12 +58,23 @@
           v-if="sourceTarget"
           class="chat-references-panel__source"
           :target="sourceTarget"
-          :active="visible"
+          :active="panelVisible"
           @unavailable="onSourceUnavailable"
         />
 
         <div v-else ref="listElement" class="chat-references-panel__body">
-          <div v-if="sections.length === 0" class="chat-references-panel__empty">
+          <div v-if="sections.length === 0 && isPersistentSplit" class="chat-references-panel__split-placeholder">
+            <div class="chat-references-panel__split-icon" aria-hidden="true">
+              <t-icon name="file-search" size="28px" />
+            </div>
+            <h4 class="chat-references-panel__split-title">
+              {{ t('chat.review.sourcePanePlaceholderTitle') }}
+            </h4>
+            <p class="chat-references-panel__split-desc">
+              {{ t('chat.review.sourcePanePlaceholderDesc') }}
+            </p>
+          </div>
+          <div v-else-if="sections.length === 0" class="chat-references-panel__empty">
             {{ t('chat.referencesDrawerEmpty') }}
           </div>
 
@@ -178,7 +195,7 @@
 
   <Transition name="references-backdrop">
     <div
-      v-if="visible && useOverlay"
+      v-if="panelVisible && useOverlay"
       class="chat-references-panel__backdrop"
       @click="close"
     />
@@ -203,6 +220,11 @@ import {
 const props = defineProps<{
   embeddedMode?: boolean
   overlayBreakpoint?: number
+  persistentSplit?: boolean
+}>()
+
+const emit = defineEmits<{
+  'close-split': []
 }>()
 
 const { t } = useI18n()
@@ -229,12 +251,12 @@ onMounted(() => window.addEventListener('resize', onViewportResize))
 onBeforeUnmount(() => window.removeEventListener('resize', onViewportResize))
 
 const WIDTH_STORAGE_KEY = 'weknora.references-panel-widths'
-const preferredWidths = reactive<{ source?: number; list?: number }>({})
+const preferredWidths = reactive<{ source?: number; list?: number; split?: number }>({})
 let resizeStartWidth = 0
 onMounted(() => {
   try {
     const stored = JSON.parse(localStorage.getItem(WIDTH_STORAGE_KEY) || '{}')
-    for (const key of ['source', 'list'] as const) {
+    for (const key of ['source', 'list', 'split'] as const) {
       if (typeof stored?.[key] === 'number' && Number.isFinite(stored[key]) && stored[key] > 0) {
         preferredWidths[key] = stored[key]
       }
@@ -247,16 +269,29 @@ const useOverlay = computed(() => {
   return viewportWidth.value < (props.overlayBreakpoint ?? 960)
 })
 
+const isPersistentSplit = computed(() =>
+  !props.embeddedMode && !useOverlay.value && Boolean(props.persistentSplit || drawer?.persistentSplit.value),
+)
+
+const panelVisible = computed(() => {
+  if (isPersistentSplit.value) return true
+  if (useOverlay.value && drawer?.persistentSplit.value && !sourceTarget.value && !references.value.length) {
+    return false
+  }
+  return visible.value
+})
+
 const maxPanelWidth = computed(() => useOverlay.value
   ? viewportWidth.value
-  : Math.min(1400, Math.max(360, viewportWidth.value - 560)))
-const minPanelWidth = computed(() => Math.min(sourceTarget.value ? 360 : 320, maxPanelWidth.value))
+  : Math.min(1400, Math.max(360, viewportWidth.value - (isPersistentSplit.value ? 460 : 560))))
+const minPanelWidth = computed(() => Math.min(sourceTarget.value || isPersistentSplit.value ? 360 : 320, maxPanelWidth.value))
 const clampPanelWidth = (width: number) => Math.max(minPanelWidth.value, Math.min(maxPanelWidth.value, width))
-// Preserve independent preferences when switching between the list and original.
+// Preserve independent preferences when switching between the list, split placeholder, and original.
 const panelWidth = computed(() => {
-  const preferred = sourceTarget.value ? preferredWidths.source : preferredWidths.list
-  const initial = sourceTarget.value
-    ? (useOverlay.value ? 760 : Math.max(480, Math.min(780, Math.round(viewportWidth.value * 0.46))))
+  const modeKey = sourceTarget.value ? 'source' : (isPersistentSplit.value ? 'split' : 'list')
+  const preferred = preferredWidths[modeKey] ?? (isPersistentSplit.value ? preferredWidths.source : undefined)
+  const initial = (sourceTarget.value || isPersistentSplit.value)
+    ? (useOverlay.value ? 760 : Math.max(480, Math.min(920, Math.round(viewportWidth.value * 0.48))))
     : REFERENCES_PANEL_WIDTH
   return clampPanelWidth(preferred ?? initial)
 })
@@ -267,7 +302,13 @@ watchEffect(() => {
 })
 
 function resizePanel(delta: number) {
-  preferredWidths[sourceTarget.value ? 'source' : 'list'] = clampPanelWidth(resizeStartWidth - delta)
+  const nextWidth = clampPanelWidth(resizeStartWidth - delta)
+  if (isPersistentSplit.value) {
+    preferredWidths.split = nextWidth
+    preferredWidths.source = nextWidth
+    return
+  }
+  preferredWidths[sourceTarget.value ? 'source' : 'list'] = nextWidth
 }
 
 function savePanelWidths() {
@@ -323,6 +364,9 @@ const panelTitle = computed(() => {
   if (docCount > 0) {
     return t('chat.referencesDrawerTitleDocs')
   }
+  if (isPersistentSplit.value) {
+    return t('chat.review.sourcePaneTitle')
+  }
   return t('chat.referencesDrawerTitle')
 })
 
@@ -333,6 +377,10 @@ function sectionTitle(id: 'web' | 'documents' | 'tools') {
 }
 
 function close() {
+  if (isPersistentSplit.value) {
+    emit('close-split')
+    drawer?.setPersistentSplit(false)
+  }
   drawer?.close()
 }
 
@@ -573,6 +621,45 @@ watch(visible, (open) => {
   text-align: center;
   color: var(--td-text-color-placeholder);
   font-size: var(--app-text-md);
+}
+
+.chat-references-panel__split-placeholder {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  gap: 10px;
+  height: 100%;
+  min-height: 280px;
+  padding: 32px 24px;
+  box-sizing: border-box;
+}
+
+.chat-references-panel__split-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 56px;
+  height: 56px;
+  border-radius: 50%;
+  background: var(--td-bg-color-secondarycontainer);
+  color: var(--td-brand-color);
+}
+
+.chat-references-panel__split-title {
+  margin: 0;
+  font-size: var(--app-text-base);
+  font-weight: 600;
+  color: var(--td-text-color-primary);
+}
+
+.chat-references-panel__split-desc {
+  margin: 0;
+  max-width: 320px;
+  font-size: var(--app-text-sm);
+  line-height: 1.6;
+  color: var(--td-text-color-secondary);
 }
 
 .chat-references-panel__section {

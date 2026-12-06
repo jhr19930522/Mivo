@@ -112,3 +112,30 @@ test('SSE body carries an agent-only page context', async () => {
     assert.equal(body.assistant_scope, undefined)
   } finally { stream.stopStream() }
 })
+
+test('SSE body forwards review_mode and regulation_filter when provided', async () => {
+  let stream!: ReturnType<typeof useStream>
+  await renderToString(createSSRApp({ setup() { stream = useStream(); return () => null } }))
+  try {
+    const filter = {
+      include_repealed: false,
+      include_not_yet_effective: false,
+      doc_numbers: ['银保监发〔2023〕1号'],
+      effective_from: '2023-01-01',
+      business_lines: ['零售金融'],
+    }
+    await stream.startStream({
+      session_id: 'review-session',
+      query: '核查授信审批权限',
+      method: 'POST',
+      url: '/api/v1/knowledge-chat',
+      agent_enabled: false,
+      review_mode: true,
+      regulation_filter: filter,
+    })
+    assert.equal(stream.error.value, null)
+    const body = JSON.parse(transport.requests.at(-1)!.options.body)
+    assert.equal(body.review_mode, true)
+    assert.deepEqual(body.regulation_filter, filter)
+  } finally { stream.stopStream() }
+})

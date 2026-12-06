@@ -359,7 +359,32 @@ export default {
     attachmentReady: '解析完成',
     attachmentUploadFailed: '附件上传失败',
     attachmentParseFailed: '附件解析失败',
-    attachmentStillProcessing: '附件 {name} 仍在解析，请稍候'
+    attachmentStillProcessing: '附件 {name} 仍在解析，请稍候',
+    review: {
+      modeLabel: '审查模式',
+      modeTooltip: '双栏合规审查模式，右侧常驻原文对照定位',
+      uncitedBadge: '无出处',
+      uncitedSummary: '{count} 条无出处',
+      uncitedBanner: '有 {count} 条结论未关联条款出处，请结合法规原文人工复核。',
+      allCited: '全部有出处',
+      filterBarTitle: '制度检索范围',
+      defaultEffectiveOnly: '默认仅现行有效 / 部分修订',
+      activeFilterCount: '已选 {count} 项',
+      includeRepealed: '包含已废止',
+      includeNotYetEffective: '包含尚未生效',
+      resetFilters: '重置',
+      docNumbersLabel: '文号',
+      docNumbersPlaceholder: '如：银保监发〔2023〕1号，多个用逗号分隔',
+      effectiveDateRange: '生效日期',
+      effectiveFromPlaceholder: '起始日期',
+      effectiveToPlaceholder: '截止日期',
+      businessLinesLabel: '业务条线',
+      businessLinesPlaceholder: '如：零售金融、授信审批，多个用逗号分隔',
+      sourcePaneTitle: '原文对照',
+      sourcePanePlaceholderTitle: '点击条款引用，在此核验原文',
+      sourcePanePlaceholderDesc: '点击左侧回答中的法规或条款引用标签，即可直接定位并高亮原文档页码或表格行。',
+      closeSplitPane: '退出审查模式'
+    }
   },
   createChat: {
     title: 'Hi，我是 WeKnora，让你的知识触手可及',

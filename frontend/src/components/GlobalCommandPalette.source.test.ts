@@ -135,6 +135,7 @@ async function fixture(options: { kbId?: string; unsupported?: boolean; missingK
             }
           },
         }
+        if (name === '@/api/regulation') return { getRegulationClause: async () => ({ data: null }) }
         if (name.startsWith('@/utils/')) return require(`../utils/${name.slice('@/utils/'.length)}.ts`)
         if (name.endsWith('.vue')) return { render: () => null }
         throw new Error(`Unexpected import: ${name}`)

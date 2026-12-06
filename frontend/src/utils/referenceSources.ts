@@ -20,6 +20,9 @@ export type KnowledgeReferenceLike = {
   source_locators?: SourceLocator[]
   /** After merging a document's chunks: the first one with positions. */
   source_chunk_id?: string
+  /** Optional structural Clause key and display label for Regulation Mode. */
+  clause_key?: string
+  clause_label?: string
 }
 
 export type ReferenceListItem = {
@@ -337,7 +340,10 @@ export type ReferenceHighlightTarget = {
   url?: string
   chunkId?: string
   documentTitle?: string
+  knowledgeId?: string
   knowledgeBaseId?: string
+  clauseKey?: string
+  clauseLabel?: string
   key?: string
   /** The answer sentence the citation supports. */
   anchorText?: string
@@ -359,6 +365,9 @@ export type ReferenceSourceTarget = {
   content?: string
   locators?: SourceLocator[]
   anchorText?: string
+  /** Stable Regulation Mode Clause key and label for clause-level fallback lookup. */
+  clauseKey?: string
+  clauseLabel?: string
 }
 
 /**
@@ -370,29 +379,53 @@ export function resolveReferenceSource(
   target: ReferenceHighlightTarget | null | undefined,
 ): ReferenceSourceTarget | null {
   const chunkId = String(target?.chunkId || '').trim()
-  if (!chunkId) return null
+  const clauseKey = String(target?.clauseKey || '').trim()
+  const clauseLabel = String(target?.clauseLabel || '').trim()
+  const explicitKnowledgeId = String(target?.knowledgeId || '').trim()
+  if (!chunkId && !clauseKey) return null
+
   const list = Array.isArray(refs) ? refs.filter(Boolean) : []
-  const exact = list.find((r) => r.id === chunkId)
-  const grouped = exact || list.find((r) => r.chunk_ids?.includes(chunkId))
+  const exact = chunkId ? list.find((r) => r.id === chunkId) : undefined
+  const grouped = exact || (chunkId ? list.find((r) => r.chunk_ids?.includes(chunkId)) : undefined)
   let ref = grouped
+  if (!ref && clauseKey) {
+    ref = list.find((r) => {
+      const refClause = String(r.clause_key || r.metadata?.clause_key || '').trim()
+      if (refClause !== clauseKey) return false
+      if (explicitKnowledgeId && r.knowledge_id && r.knowledge_id !== explicitKnowledgeId) return false
+      return true
+    })
+  }
+  if (!ref && explicitKnowledgeId) {
+    ref = list.find((r) => r.knowledge_id === explicitKnowledgeId)
+  }
   if (!ref && target?.documentTitle) {
     const key = resolveReferenceHighlightKey(list, target)
     const item = key ? buildReferenceList(list).find((i) => i.key === key && i.kind === 'document') : undefined
     if (item?.knowledgeId) ref = list.find((r) => r.knowledge_id === item.knowledgeId)
   }
-  if (!ref?.knowledge_id || isWebReference(ref) || isToolReference(ref) || ref.chunk_type === 'faq') return null
+
+  const knowledgeId = ref?.knowledge_id || explicitKnowledgeId
+  if (!knowledgeId) return null
+  if (ref && (isWebReference(ref) || isToolReference(ref) || ref.chunk_type === 'faq')) return null
+
+  const resolvedClauseKey = clauseKey || ref?.clause_key || ref?.metadata?.clause_key || undefined
+  const resolvedClauseLabel = clauseLabel || ref?.clause_label || ref?.metadata?.clause_label || undefined
+
   return {
-    chunkId,
-    knowledgeId: ref.knowledge_id,
-    knowledgeBaseId: ref.knowledge_base_id || target?.knowledgeBaseId,
-    title: ref.knowledge_title,
-    fileName: ref.knowledge_filename,
-    knowledgeSource: ref.knowledge_source,
-    chunkType: ref.chunk_type,
+    chunkId: chunkId || undefined,
+    knowledgeId,
+    knowledgeBaseId: ref?.knowledge_base_id || target?.knowledgeBaseId,
+    title: ref?.knowledge_title || target?.documentTitle,
+    fileName: ref?.knowledge_filename,
+    knowledgeSource: ref?.knowledge_source,
+    chunkType: ref?.chunk_type,
     // A grouped match belongs to another chunk of the same document.
     content: exact ? exact.content : undefined,
     locators: exact ? exact.source_locators : undefined,
     anchorText: target?.anchorText,
+    ...(resolvedClauseKey ? { clauseKey: resolvedClauseKey } : {}),
+    ...(resolvedClauseLabel ? { clauseLabel: resolvedClauseLabel } : {}),
   }
 }
 

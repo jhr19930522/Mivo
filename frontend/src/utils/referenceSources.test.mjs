@@ -193,3 +193,37 @@ test('document reference carries its stored original URL', () => {
   const refs = [{ id: 'chunk-1', knowledge_id: 'doc-1', knowledge_title: 'Runbook', metadata: { source_url: url } }]
   assert.equal(buildReferenceList(refs)[0]?.sourceUrl, url)
 })
+
+test('resolveReferenceSource supports clause_key and knowledge_id fallback when chunkId is missing', async () => {
+  const { resolveReferenceSource } = await import('./referenceSources.ts')
+  const direct = resolveReferenceSource([], {
+    knowledgeId: 'doc-reg-1',
+    knowledgeBaseId: 'kb-reg',
+    documentTitle: '风险管理办法',
+    clauseKey: 'art_20_p2',
+    clauseLabel: '第二十条第二款',
+    openSource: true,
+  })
+  assert.deepEqual(direct, {
+    chunkId: undefined,
+    knowledgeId: 'doc-reg-1',
+    knowledgeBaseId: 'kb-reg',
+    title: '风险管理办法',
+    fileName: undefined,
+    knowledgeSource: undefined,
+    chunkType: undefined,
+    content: undefined,
+    locators: undefined,
+    anchorText: undefined,
+    clauseKey: 'art_20_p2',
+    clauseLabel: '第二十条第二款',
+  })
+
+  const matched = resolveReferenceSource(
+    [{ id: 'c1', knowledge_id: 'doc-reg-1', knowledge_title: '风险管理办法', clause_key: 'art_20_p2', clause_label: '第二十条第二款' }],
+    { clauseKey: 'art_20_p2', openSource: true },
+  )
+  assert.equal(matched?.knowledgeId, 'doc-reg-1')
+  assert.equal(matched?.clauseKey, 'art_20_p2')
+  assert.equal(matched?.clauseLabel, '第二十条第二款')
+})

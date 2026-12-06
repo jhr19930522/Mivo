@@ -2,6 +2,7 @@
     <div class="chat" :class="{
         'is-embedded': embeddedMode,
         'has-references-panel': referencesDrawerVisible,
+        'has-review-split': !embeddedMode && reviewModeEnabled,
         'has-sandbox-panel': sandboxPanel.visible.value,
     }" :style="{
         '--sandbox-panel-width': `${sandboxPanel.width.value}px`,
@@ -9,20 +10,37 @@
     }">
         <div v-if="!embeddedMode" class="chat-topbar">
             <ChatHeader :session="currentSession" />
-            <div v-if="!sandboxPanel.visible.value" class="sandbox-header-toggle">
+            <div class="chat-topbar__actions">
                 <t-tooltip placement="bottom">
-                    <template #content>{{ t('chatHeader.toggleSandboxPanel') }}</template>
-                    <button type="button" class="sandbox-header-toggle__btn"
-                        :aria-label="t('chatHeader.toggleSandboxPanel')" @click="sandboxPanel.open()">
-                        <svg viewBox="0 0 20 20" width="16" height="16" fill="none" xmlns="http://www.w3.org/2000/svg"
-                            aria-hidden="true">
-                            <rect x="1.5" y="1.5" width="17" height="17" rx="3" stroke="currentColor" stroke-width="1.2" />
-                            <line x1="12.5" y1="1.5" x2="12.5" y2="18.5" stroke="currentColor" stroke-width="1.2" />
-                            <line x1="16" y1="7.5" x2="16" y2="12.5" stroke="currentColor" stroke-width="1.2"
-                                stroke-linecap="round" />
-                        </svg>
+                    <template #content>{{ t('chat.review.modeTooltip') }}</template>
+                    <button
+                        type="button"
+                        class="review-mode-toggle"
+                        :class="{ 'is-active': reviewModeEnabled }"
+                        role="switch"
+                        :aria-checked="reviewModeEnabled"
+                        :aria-label="t('chat.review.modeLabel')"
+                        @click="toggleReviewMode"
+                    >
+                        <t-icon name="file-search" size="14px" />
+                        <span>{{ t('chat.review.modeLabel') }}</span>
                     </button>
                 </t-tooltip>
+                <div v-if="!sandboxPanel.visible.value" class="sandbox-header-toggle">
+                    <t-tooltip placement="bottom">
+                        <template #content>{{ t('chatHeader.toggleSandboxPanel') }}</template>
+                        <button type="button" class="sandbox-header-toggle__btn"
+                            :aria-label="t('chatHeader.toggleSandboxPanel')" @click="sandboxPanel.open()">
+                            <svg viewBox="0 0 20 20" width="16" height="16" fill="none" xmlns="http://www.w3.org/2000/svg"
+                                aria-hidden="true">
+                                <rect x="1.5" y="1.5" width="17" height="17" rx="3" stroke="currentColor" stroke-width="1.2" />
+                                <line x1="12.5" y1="1.5" x2="12.5" y2="18.5" stroke="currentColor" stroke-width="1.2" />
+                                <line x1="16" y1="7.5" x2="16" y2="12.5" stroke="currentColor" stroke-width="1.2"
+                                    stroke-linecap="round" />
+                            </svg>
+                        </button>
+                    </t-tooltip>
+                </div>
             </div>
         </div>
         <ChildAgentTabBar v-if="!inheritedChildTabs && childTabs.tabs.value.length" :tabs="childTabs.tabs.value"
@@ -131,6 +149,7 @@
                                 <botmsg :content="session.content" :session="session" :session-id="session_id"
                                     :user-query="getUserQuery(index)" @scroll-bottom="scrollToBottom"
                                     :isFirstEnter="isFirstEnter" :embeddedMode="embeddedMode"
+                                    :review-mode="!embeddedMode && reviewModeEnabled"
                                     :follow-up-loading="Boolean(session.suggestionLoading && !session.suggestionSet?.questions?.length)"
                                     :can-fork="!embeddedMode && forkAffordanceOf(session.id).canFork"
                                     :can-rewind="canRewindMessage(session.id)"
@@ -168,6 +187,9 @@
                         :approved="approval.approved"
                         :resolve-reason="approval.resolve_reason"
                         :resolve-scope="approval.resolve_scope" />
+                </div>
+                <div v-if="!embeddedMode && !isAutomationSession && reviewModeEnabled" class="review-filter-container">
+                    <ReviewFilterBar v-model="regulationFilter" :disabled="composerLocked" />
                 </div>
                 <div class="input-container" :class="{ 'is-embedded': embeddedMode }">
                     <transition name="scroll-btn-fade">
@@ -216,7 +238,10 @@
     <KnowledgeBaseEditorModal v-if="!embeddedMode" :visible="uiStore.showKBEditorModal" :mode="uiStore.kbEditorMode"
         :kb-id="uiStore.currentKBId || undefined" :initial-type="uiStore.kbEditorType"
         @update:visible="(val) => val ? null : uiStore.closeKBEditor()" @success="handleKBEditorSuccess" />
-    <ChatReferencesDrawer />
+    <ChatReferencesDrawer
+        :persistent-split="!embeddedMode && reviewModeEnabled"
+        @close-split="disableReviewMode"
+    />
     <ChatAttachmentPreviewDrawer />
     <SandboxSidePanel v-if="!embeddedMode" :session-id="session_id"
         :agent-id="useSettingsStoreInstance.selectedAgentId"
@@ -303,6 +328,9 @@ import { createBackgroundWorkPoller, mergeBackgroundWork } from '@/utils/backgro
 import { providePromptDock } from '@/composables/usePromptDock';
 import { collectSessionArtifacts, markSessionArtifactDeleted } from '@/utils/sessionArtifacts';
 import { isCollectingSkillArtifacts } from '@/utils/skillArtifacts';
+import { isWorkbenchOnlyMode } from '@/config/mivoMode';
+import ReviewFilterBar from './review/ReviewFilterBar.vue';
+import { createDefaultRegulationFilter } from './review/reviewFilter';
 const inheritedChildTabs = inject(childAgentTabsKey, null);
 const childTabs = inheritedChildTabs || createChildAgentTabs();
 provide(childAgentTabsKey, childTabs);
@@ -379,6 +407,48 @@ const currentSession = ref(null);
 // A session ID can be revisited while requests from its previous visit are still pending.
 let chatLoadVersion = 0;
 const isAutomationSession = computed(() => currentSession.value?.kind === 'automation');
+const REVIEW_MODE_STORAGE_KEY = 'mivo.chat.reviewMode';
+const readInitialReviewMode = () => {
+    if (props.embeddedMode) return false;
+    const queryVal = route.query?.review_mode;
+    if (queryVal === 'true' || queryVal === '1') return true;
+    if (queryVal === 'false' || queryVal === '0') return false;
+    try {
+        const saved = localStorage.getItem(REVIEW_MODE_STORAGE_KEY);
+        if (saved === 'true') return true;
+        if (saved === 'false') return false;
+    } catch {
+        // Ignore storage restrictions.
+    }
+    return isWorkbenchOnlyMode();
+};
+const reviewModeEnabled = ref(readInitialReviewMode());
+const regulationFilter = ref(createDefaultRegulationFilter());
+const setReviewMode = (enabled) => {
+    reviewModeEnabled.value = Boolean(enabled);
+    try {
+        localStorage.setItem(REVIEW_MODE_STORAGE_KEY, reviewModeEnabled.value ? 'true' : 'false');
+    } catch {
+        // Ignore storage restrictions.
+    }
+};
+const toggleReviewMode = () => setReviewMode(!reviewModeEnabled.value);
+const disableReviewMode = () => setReviewMode(false);
+watch(
+    () => !props.embeddedMode && reviewModeEnabled.value,
+    (active) => {
+        referencesDrawer.setPersistentSplit(active);
+    },
+    { immediate: true },
+);
+watch(
+    () => currentSession.value?.review_mode,
+    (sessionReviewMode) => {
+        if (sessionReviewMode === true && !props.embeddedMode) {
+            reviewModeEnabled.value = true;
+        }
+    },
+);
 const backgroundItems = ref([]);
 const viewingWorkId = ref('');
 const workOutputVisible = ref(false);
@@ -1765,6 +1835,8 @@ const sendMsg = async (value, modelId = '', mentionedItems = [], imageFiles = []
         question_origin: options?.questionOrigin,
         page_context: agentEnabled ? (hostScope?.pageContext || undefined) : undefined,
         assistant_access: agentEnabled ? (hostScope?.assistantAccess || undefined) : undefined,
+        review_mode: !props.embeddedMode && reviewModeEnabled.value ? true : undefined,
+        regulation_filter: !props.embeddedMode && reviewModeEnabled.value ? regulationFilter.value : undefined,
         method: 'POST',
         url: endpoint,
     });
@@ -2145,11 +2217,45 @@ onBeforeRouteUpdate((to, from, next) => {
     background: var(--td-bg-color-container);
 }
 
+.chat-topbar__actions {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    flex-shrink: 0;
+    margin-left: auto;
+}
+
+.review-mode-toggle {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    height: 26px;
+    padding: 0 10px;
+    border: 1px solid var(--td-component-stroke);
+    border-radius: var(--app-radius-pill);
+    background: transparent;
+    color: var(--td-text-color-secondary);
+    font-size: var(--app-text-xs);
+    font-weight: 500;
+    cursor: pointer;
+    transition: background-color var(--app-motion-fast) ease, color var(--app-motion-fast) ease, border-color var(--app-motion-fast) ease;
+
+    &:hover {
+        color: var(--td-text-color-primary);
+        background: var(--td-bg-color-container-hover);
+    }
+
+    &.is-active {
+        border-color: color-mix(in srgb, var(--td-brand-color) 42%, transparent);
+        background: color-mix(in srgb, var(--td-brand-color) 12%, transparent);
+        color: var(--td-brand-color);
+    }
+}
+
 .sandbox-header-toggle {
     display: inline-flex;
     align-items: center;
     flex-shrink: 0;
-    margin-left: auto;
 }
 
 .sandbox-header-toggle__btn {
@@ -2308,6 +2414,14 @@ onBeforeRouteUpdate((to, from, next) => {
     flex-direction: column;
     gap: 8px;
     padding-left: 4px;
+}
+
+.review-filter-container {
+    margin: 0 auto;
+    width: 100%;
+    max-width: calc(960px + 2 * var(--chat-content-inset, 20px));
+    padding: 0 var(--chat-content-inset, 20px);
+    box-sizing: border-box;
 }
 
 .input-container {
