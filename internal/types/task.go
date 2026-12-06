@@ -74,6 +74,7 @@ var queueDefinitions = []QueueDefinition{
 	}},
 	{Name: QueueSummary, Pool: WorkerPoolEnrichment, Weight: 2, SharedWeight: 2, TaskTypes: []string{
 		TypeSummaryGeneration, TypeDataTableSummary, TypeKnowledgeAutoTag, TypeSpaceAutoTagBackfill, TypeKnowledgeBaseProfile,
+		TypeRegulationBackfill, TypeRegulationMetadata, TypeRegulationSupersede,
 	}},
 	{Name: QueueMultimodal, Pool: WorkerPoolEnrichment, Weight: 1, SharedWeight: 1, TaskTypes: []string{TypeImageMultimodal}},
 	{Name: QueueGraph, Pool: WorkerPoolEnrichment, Weight: 1, SharedWeight: 1, TaskTypes: []string{TypeChunkExtract}},
@@ -256,6 +257,12 @@ const (
 	TypeTemporaryDocumentProcess = "temporary_document:process" // 会话临时文档解析任务
 	// TypeMemoryExtract 长期记忆抽取任务（会话轮次防抖后异步执行）
 	TypeMemoryExtract = "memory:extract"
+	// TypeRegulationBackfill backfills existing Documents in a Space when Regulation Mode is enabled.
+	TypeRegulationBackfill = "regulation:backfill"
+	// TypeRegulationMetadata extracts regulatory metadata (doc number, authority, effective date, etc.) for a Document.
+	TypeRegulationMetadata = "regulation:metadata"
+	// TypeRegulationSupersede detects Supersede Candidates comparing a newly parsed regulation Document against peers.
+	TypeRegulationSupersede = "regulation:supersede"
 )
 
 // MemoryExtractPayload carries everything the background distillation task
@@ -595,6 +602,37 @@ type SpaceAutoTagBackfillPayload struct {
 	TenantID        uint64 `json:"tenant_id"`
 	KnowledgeBaseID string `json:"knowledge_base_id"`
 	Language        string `json:"language,omitempty"`
+}
+
+// RegulationBackfillPayload identifies a Space whose existing Documents should be
+// backfilled (re-chunked into Clauses + metadata extraction) after a Space Admin enables Regulation Mode.
+type RegulationBackfillPayload struct {
+	TracingContext
+	TenantID        uint64 `json:"tenant_id"`
+	KnowledgeBaseID string `json:"knowledge_base_id"`
+	Language        string `json:"language,omitempty"`
+}
+
+// RegulationMetadataPayload identifies a regulation Document whose regulatory
+// metadata (doc_number, issuing_authority, effective_date, business_lines,
+// effectiveness_status) should be extracted asynchronously.
+type RegulationMetadataPayload struct {
+	TracingContext
+	TenantID        uint64 `json:"tenant_id"`
+	KnowledgeBaseID string `json:"knowledge_base_id"`
+	KnowledgeID     string `json:"knowledge_id"`
+	Language        string `json:"language,omitempty"`
+	Attempt         int    `json:"attempt,omitempty"`
+}
+
+// RegulationSupersedePayload identifies a newly parsed regulation Document to
+// compare against existing Documents in the same Space for Supersede Candidates.
+type RegulationSupersedePayload struct {
+	TracingContext
+	TenantID        uint64 `json:"tenant_id"`
+	KnowledgeBaseID string `json:"knowledge_base_id"`
+	KnowledgeID     string `json:"knowledge_id"`
+	Attempt         int    `json:"attempt,omitempty"`
 }
 
 // KnowledgeBaseProfilePayload asks the worker to rebuild the generated

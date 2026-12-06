@@ -1,0 +1,59 @@
+package interfaces
+
+import (
+	"context"
+	"time"
+
+	"github.com/Tencent/WeKnora/internal/types"
+)
+
+// RegulationRepository persists regulatory Clauses, Document regulatory
+// metadata, Effectiveness Status transitions, and Supersede Candidates.
+type RegulationRepository interface {
+	// UpsertClauses atomically reconciles the Clauses for knowledgeID inside a
+	// transaction: existing (knowledge_id, clause_key) rows preserve their ID
+	// (including restoring previously soft-deleted keys), new keys are inserted,
+	// and active keys omitted from clauses are soft-deleted.
+	UpsertClauses(ctx context.Context, knowledgeID string, clauses []*types.RegulationClause) error
+
+	// ListClausesByKnowledge returns all active Clauses for knowledgeID ordered
+	// by ordinal ascending.
+	ListClausesByKnowledge(ctx context.Context, knowledgeID string) ([]*types.RegulationClause, error)
+
+	// GetClauseByKey returns a single active Clause matching (knowledgeID, clauseKey).
+	GetClauseByKey(ctx context.Context, knowledgeID, clauseKey string) (*types.RegulationClause, error)
+
+	// ListExcludedKnowledgeIDs returns active Document IDs within kbIDs whose
+	// Effectiveness Status should be excluded from retrieval. Documents with a
+	// NULL Effectiveness Status are never excluded.
+	ListExcludedKnowledgeIDs(ctx context.Context, kbIDs []string, includeRepealed, includeNotYetEffective bool) ([]string, error)
+
+	// FilterKnowledgeIDsByRegulationMeta returns active Document IDs within kbIDs
+	// satisfying the explicit metadata filters in filter (doc_numbers,
+	// effective_from, effective_to, business_lines).
+	FilterKnowledgeIDsByRegulationMeta(ctx context.Context, kbIDs []string, filter *types.RegulationFilter) ([]string, error)
+
+	// UpdateKnowledgeRegulationMeta updates whitelisted regulatory metadata
+	// columns on a Document row without touching unrelated columns.
+	UpdateKnowledgeRegulationMeta(ctx context.Context, knowledgeID string, fields map[string]any) error
+
+	// TransitionDueNotYetEffective promotes non-manual Documents with
+	// effectiveness_status = 'not_yet_effective' and effective_date <= today to
+	// 'effective' with effectiveness_source = 'date_rule'. Returns rows updated.
+	TransitionDueNotYetEffective(ctx context.Context, today time.Time) (int64, error)
+
+	// UpsertSupersedeCandidate inserts or updates a Supersede Candidate keyed by
+	// (new_knowledge_id, old_knowledge_id), preserving ID and resolution state on conflict.
+	UpsertSupersedeCandidate(ctx context.Context, candidate *types.SupersedeCandidate) error
+
+	// ListSupersedeCandidatesByKB lists Supersede Candidates in kbID. When state
+	// is empty, candidates in all states are returned.
+	ListSupersedeCandidatesByKB(ctx context.Context, kbID string, state types.SupersedeState) ([]*types.SupersedeCandidate, error)
+
+	// GetSupersedeCandidate fetches a single Supersede Candidate by ID.
+	GetSupersedeCandidate(ctx context.Context, id string) (*types.SupersedeCandidate, error)
+
+	// ResolveSupersedeCandidate records a Member's resolution decision on a
+	// Supersede Candidate.
+	ResolveSupersedeCandidate(ctx context.Context, id string, state types.SupersedeState, resolvedBy string) error
+}

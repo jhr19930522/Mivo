@@ -322,6 +322,22 @@ type Knowledge struct {
 	CustomMetadata JSON `json:"custom_metadata" gorm:"type:json;not null"`
 	// Last FAQ import result (for FAQ type knowledge only)
 	LastFAQImportResult JSON `json:"last_faq_import_result" gorm:"type:json"`
+	// DocNumber stores the regulatory document issuance number (e.g. "银发〔2021〕1号").
+	DocNumber string `json:"doc_number,omitempty" gorm:"column:doc_number;type:varchar(128)" extensions:"x-agent"`
+	// IssuingAuthority stores the issuing regulatory authority (e.g. "中国人民银行").
+	IssuingAuthority string `json:"issuing_authority,omitempty" gorm:"column:issuing_authority;type:varchar(255)" extensions:"x-agent"`
+	// EffectiveDate stores the calendar date when the regulation takes legal effect.
+	EffectiveDate *time.Time `json:"effective_date,omitempty" gorm:"column:effective_date;type:date" extensions:"x-agent"`
+	// EffectivenessStatus tracks the legal validity of a regulation Document.
+	// Nil means unset (non-regulation or unclassified Documents are always retrievable).
+	EffectivenessStatus *EffectivenessStatus `json:"effectiveness_status,omitempty" gorm:"column:effectiveness_status;type:varchar(32)" extensions:"x-agent"`
+	// EffectivenessSource records how EffectivenessStatus was determined (default, date_rule, manual).
+	EffectivenessSource *EffectivenessSource `json:"effectiveness_source,omitempty" gorm:"column:effectiveness_source;type:varchar(16)"`
+	// BusinessLines lists the applicable banking business lines for regulatory filtering.
+	BusinessLines StringSliceJSON `json:"business_lines,omitempty" gorm:"column:business_lines;type:jsonb;not null;default:'[]'" extensions:"x-agent"`
+	// RegulationMetaSource records per-field provenance ("ai" or "manual") so
+	// automated re-extraction preserves Member-edited regulatory metadata.
+	RegulationMetaSource StringMapJSON `json:"regulation_meta_source,omitempty" gorm:"column:regulation_meta_source;type:jsonb;not null;default:'{}'"`
 	// Creation time of the knowledge
 	CreatedAt time.Time `json:"created_at" extensions:"x-agent"`
 	// Last updated time of the knowledge
@@ -407,6 +423,12 @@ func (k *Knowledge) BeforeCreate(tx *gorm.DB) (err error) {
 	// invariant for every knowledge creation path.
 	if len(k.CustomMetadata) == 0 {
 		k.CustomMetadata = JSON(`{}`)
+	}
+	if k.EffectivenessStatus != nil && *k.EffectivenessStatus == "" {
+		k.EffectivenessStatus = nil
+	}
+	if k.EffectivenessSource != nil && *k.EffectivenessSource == "" {
+		k.EffectivenessSource = nil
 	}
 	return nil
 }
