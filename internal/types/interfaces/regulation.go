@@ -23,6 +23,14 @@ type RegulationRepository interface {
 	// GetClauseByKey returns a single active Clause matching (knowledgeID, clauseKey).
 	GetClauseByKey(ctx context.Context, knowledgeID, clauseKey string) (*types.RegulationClause, error)
 
+	// UpdateClauseEnrichment updates scenario_tags, plain_interpretation, and
+	// enrich_status on an active RegulationClause matched by (knowledgeID, clauseKey).
+	UpdateClauseEnrichment(ctx context.Context, knowledgeID, clauseKey string, scenarioTags []string, plainInterpretation, enrichStatus string) error
+
+	// ListUnenrichedClauses returns active Clauses for knowledgeID whose
+	// enrich_status is not 'completed', ordered by ordinal ascending.
+	ListUnenrichedClauses(ctx context.Context, knowledgeID string) ([]*types.RegulationClause, error)
+
 	// ListExcludedKnowledgeIDs returns active Document IDs within kbIDs whose
 	// Effectiveness Status should be excluded from retrieval. Documents with a
 	// NULL Effectiveness Status are never excluded.

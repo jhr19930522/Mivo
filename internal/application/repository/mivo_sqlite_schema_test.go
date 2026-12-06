@@ -35,6 +35,12 @@ var mivoCoreModels = []mivoModelSpec{
 	{table: "chunks", model: &types.Chunk{}},
 	{table: "regulation_clauses", model: &types.RegulationClause{}},
 	{table: "supersede_candidates", model: &types.SupersedeCandidate{}},
+	{table: "clause_relations", model: &types.ClauseRelation{}},
+	{table: "citation_corrections", model: &types.CitationCorrection{}},
+	{table: "training_samples", model: &types.TrainingSample{}},
+	{table: "golden_items", model: &types.GoldenItem{}},
+	{table: "training_exports", model: &types.TrainingExport{}},
+	{table: "model_versions", model: &types.ModelVersion{}},
 }
 
 func sqliteTableColumns(t *testing.T, db *gorm.DB, table string) map[string]bool {
@@ -293,6 +299,137 @@ func TestMivoSQLiteSchemaCoversAllGORMModelColumns(t *testing.T) {
 	require.NoError(t, db.First(&gotCand, "id = ?", cand.ID).Error)
 	assert.Equal(t, types.SupersedeKindNewVersion, gotCand.Kind)
 	assert.Equal(t, types.SupersedeStatePending, gotCand.State)
+
+	dstKey := "a21"
+	conf := float32(0.95)
+	clauseRel := &types.ClauseRelation{
+		ID:             uuid.NewString(),
+		TenantID:       1,
+		SrcKnowledgeID: doc.ID,
+		SrcClauseKey:   "a20",
+		DstKnowledgeID: &doc.ID,
+		DstClauseKey:   &dstKey,
+		RelationType:   types.ClauseRelationReferences,
+		Extractor:      types.ClauseRelationExtractorRegex,
+		Confidence:     &conf,
+		Evidence:       "依照第二十一条规定",
+		State:          types.ClauseRelationStateActive,
+		CreatedAt:      now,
+	}
+	require.NoError(t, db.Create(clauseRel).Error)
+	var gotClauseRel types.ClauseRelation
+	require.NoError(t, db.First(&gotClauseRel, "id = ?", clauseRel.ID).Error)
+	assert.Equal(t, types.ClauseRelationReferences, gotClauseRel.RelationType)
+	assert.Equal(t, types.ClauseRelationExtractorRegex, gotClauseRel.Extractor)
+	assert.Equal(t, types.ClauseRelationStateActive, gotClauseRel.State)
+
+	wrongKey := "a10"
+	correctKey := "a20"
+	correction := &types.CitationCorrection{
+		ID:                 uuid.NewString(),
+		TenantID:           1,
+		Query:              "风险参与如何计算资本占用",
+		WrongKnowledgeID:   &doc.ID,
+		WrongClauseKey:     &wrongKey,
+		CorrectKnowledgeID: &doc.ID,
+		CorrectClauseKey:   &correctKey,
+		IsTrapCandidate:    true,
+		CorrectedBy:        "alice",
+		CreatedAt:          now,
+	}
+	require.NoError(t, db.Create(correction).Error)
+	var gotCorrection types.CitationCorrection
+	require.NoError(t, db.First(&gotCorrection, "id = ?", correction.ID).Error)
+	assert.True(t, gotCorrection.IsTrapCandidate)
+	assert.Equal(t, "alice", gotCorrection.CorrectedBy)
+
+	sample := &types.TrainingSample{
+		ID:                  uuid.NewString(),
+		TenantID:            1,
+		Query:               "商业银行资本充足率最低标准",
+		PositiveKnowledgeID: doc.ID,
+		PositiveClauseKey:   "a20",
+		PositiveText:        "第二十条 商业银行资本充足率不得低于10.5%。",
+		Negatives: types.TrainingNegativeList{
+			{KnowledgeID: doc.ID, ClauseKey: "a10", Text: "第十条 拨备覆盖率要求", Origin: "mined"},
+		},
+		Origin:       types.TrainingSampleOriginCorrection,
+		CorrectionID: &correction.ID,
+		State:        types.TrainingSampleStateActive,
+		CreatedAt:    now,
+	}
+	require.NoError(t, db.Create(sample).Error)
+	var gotSample types.TrainingSample
+	require.NoError(t, db.First(&gotSample, "id = ?", sample.ID).Error)
+	assert.Equal(t, types.TrainingSampleOriginCorrection, gotSample.Origin)
+	require.Len(t, gotSample.Negatives, 1)
+	assert.Equal(t, "a10", gotSample.Negatives[0].ClauseKey)
+
+	golden := &types.GoldenItem{
+		ID:       uuid.NewString(),
+		TenantID: 1,
+		Query:    "风险参与是否属于信贷资产转让",
+		Expected: types.ClauseRefList{
+			{KnowledgeID: doc.ID, ClauseKey: "a20", Title: "第二十条"},
+		},
+		Distractors: types.ClauseRefList{
+			{KnowledgeID: doc.ID, ClauseKey: "a10"},
+		},
+		IsTrap:    true,
+		Origin:    types.GoldenItemOriginManual,
+		CreatedBy: "admin",
+		CreatedAt: now,
+	}
+	require.NoError(t, db.Create(golden).Error)
+	var gotGolden types.GoldenItem
+	require.NoError(t, db.First(&gotGolden, "id = ?", golden.ID).Error)
+	assert.True(t, gotGolden.IsTrap)
+	require.Len(t, gotGolden.Expected, 1)
+	assert.Equal(t, "a20", gotGolden.Expected[0].ClauseKey)
+
+	exp := &types.TrainingExport{
+		ID:          uuid.NewString(),
+		CreatedBy:   "admin",
+		SampleCount: 1,
+		Manifest: types.JSONObjectMap{
+			"base_model":     "BAAI/bge-reranker-v2-m3",
+			"schema_version": float64(1),
+		},
+		ObjectPath: "training-exports/export-1.zip",
+		CreatedAt:  now,
+	}
+	require.NoError(t, db.Create(exp).Error)
+	var gotExp types.TrainingExport
+	require.NoError(t, db.First(&gotExp, "id = ?", exp.ID).Error)
+	assert.Equal(t, 1, gotExp.SampleCount)
+	assert.Equal(t, "BAAI/bge-reranker-v2-m3", gotExp.Manifest["base_model"])
+
+	mv := &types.ModelVersion{
+		ID:        uuid.NewString(),
+		ModelRole: types.ModelRoleReranker,
+		Version:   "reranker-v20261206-100000",
+		SHA256:    strings.Repeat("c", 64),
+		ExportID:  &exp.ID,
+		State:     types.ModelVersionStateActive,
+		EvalReport: &types.ModelEvalReportJSON{
+			ActiveVersion:    "base",
+			CandidateVersion: "reranker-v20261206-100000",
+			ActiveMRR10:      0.70,
+			CandidateMRR10:   0.85,
+			GatePassed:       true,
+			EvaluatedAt:      now,
+		},
+		ActivatedAt: &now,
+		CreatedBy:   "admin",
+		CreatedAt:   now,
+	}
+	require.NoError(t, db.Create(mv).Error)
+	var gotMV types.ModelVersion
+	require.NoError(t, db.First(&gotMV, "id = ?", mv.ID).Error)
+	assert.Equal(t, types.ModelVersionStateActive, gotMV.State)
+	require.NotNil(t, gotMV.EvalReport)
+	assert.True(t, gotMV.EvalReport.GatePassed)
+	assert.InDelta(t, 0.85, gotMV.EvalReport.CandidateMRR10, 1e-9)
 }
 
 var (
@@ -433,8 +570,8 @@ func TestMivoSQLiteSchemaMatchesMivoMigrations(t *testing.T) {
 	require.NoError(t, err)
 	sort.Strings(matches)
 
-	// Confirm baseline Mivo migrations 000138..000144 are all inspected.
-	requiredPrefixes := []string{"000138_", "000139_", "000140_", "000141_", "000142_", "000143_", "000144_"}
+	// Confirm baseline Mivo migrations 000138..000145 are all inspected.
+	requiredPrefixes := []string{"000138_", "000139_", "000140_", "000141_", "000142_", "000143_", "000144_", "000145_"}
 	for _, prefix := range requiredPrefixes {
 		found := false
 		for _, p := range matches {
@@ -502,7 +639,7 @@ func TestMivoSQLiteSchemaMatchesMivoMigrations(t *testing.T) {
 }
 
 var reInlineMivoCreateTable = regexp.MustCompile(
-	`(?i)CREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?(knowledge_bases|knowledges|space_members|member_api_keys|global_tag_dictionary|knowledge_tag_relations|regulation_clauses|supersede_candidates)\s*\(`,
+	`(?i)CREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?(knowledge_bases|knowledges|space_members|member_api_keys|global_tag_dictionary|knowledge_tag_relations|regulation_clauses|supersede_candidates|clause_relations|citation_corrections|training_samples|golden_items|training_exports|model_versions)\s*\(`,
 )
 
 // TestMivoSQLiteNoDuplicateHandwrittenTestDDLs prevents handwritten SQLite DDL
