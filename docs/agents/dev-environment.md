@@ -20,6 +20,12 @@ Run native PowerShell `.ps1` scripts, `go`, and `npm` directly on Windows; WSL, 
 
 - **WinLibs MinGW + CGO**: `scripts/check.ps1` auto-discovers `BrechtSanders.WinLibs.*\mingw64\bin\gcc.exe` under WinGet packages and sets `CGO_ENABLED=1`. When running `go test` or `go build` directly outside `check.ps1`, prepend that `mingw64\bin` directory to `PATH` and set `$env:CGO_ENABLED = '1'`.
 - **`sqlite-vec` header exclusion**: Windows host runs exclude `./internal/application/repository/retriever/sqlite` and `./internal/application/service` tests because `sqlite-vec-go-bindings` requires Linux `sqlite3.h` headers under WinLibs MinGW. Verify service compilation locally with `go build ./internal/application/service`, and run service unit tests in Linux Docker via `.\scripts\check.ps1 -Scope service-docker`.
+- **Python offline suites (`trainer/` & `mivo-reranker/`)**: Run stdlib-only tests on the host without `torch`/`fastapi`:
+  ```powershell
+  python -m compileall -q trainer mivo-reranker
+  python -m unittest discover -s trainer/tests -v
+  python -m unittest discover -s mivo-reranker/tests -v
+  ```
 - **Python 3.10 `docreader` (`uv`)**: Bootstrap `docreader/.venv` with `uv sync --project docreader --locked --no-dev` so `-Scope docreader` executes `unittest` alongside `python -m compileall -q docreader`.
 
 ## 3. Worktree Frontend `node_modules`
@@ -42,9 +48,12 @@ Use the read-only ops helper for routine status, health, queue, DB, and log insp
 
 Direct container invariants when debugging outside `mivo-ops.ps1`:
 
-- **PostgreSQL (`Mivo-postgres`)**: Connect with `psql -U mivo -d mivo`. Check `knowledges` coverage against `chunks` and `embeddings` using `EXISTS (SELECT 1 FROM ...)` subqueries instead of multi-table `LEFT JOIN` to avoid row multiplication and ParadeDB scan stalls.
-- **Redis (`Mivo-redis`)**: Pass the `REDIS_PASSWORD` from `.env.mivo` via `docker exec -e REDISCLI_AUTH=...` (keeping credentials out of process args). Inspect Asynq queues via `SMEMBERS asynq:queues` plus per-queue `LLEN`/`ZCARD` (`pending`, `active`, `retry`, `scheduled`, `archived`) rather than `KEYS *`.
-- **Fast local `app` Docker build**: Build `mivo/app:local` (`docker build -f docker/Dockerfile.app --build-arg WITH_ANYDOC=0 -t mivo/app:local .`) to skip the Rust toolchain layer while matching `docker-compose.mivo.yml`'s `mivo/{frontend,app,docreader}:${MIVO_IMAGE_TAG:-local}` tags. When `APK_MIRROR_ARG` is unset, `docker/Dockerfile.app` switches `debian.sources` to `https://deb.debian.org` (installing `ca-certificates` first in slim stages so HTTPS apt succeeds).
+- **PostgreSQL (`Mivo-postgres`)**: Connect with `psql -U mivo -d mivo`. Check `knowledges` coverage against `chunks` and `embeddings` using `EXISTS (SELECT 1 FROM ...)` subqueries instead of multi-table `LEFT JOIN` to avoid row multiplication and ParadeDB scan stalls. `model_catalog_configs` is a singleton row (`id=1`) holding JSONB `overlay` and `history` (updated independently of code). Current schema version is `000145`.
+- **Redis (`Mivo-redis`)**: Pass the `REDIS_PASSWORD` from `.env.mivo` via `docker exec -e REDISCLI_AUTH=...` (keeping credentials out of process args). Inspect Asynq queues via `SMEMBERS asynq:queues` plus per-queue `LLEN`/`ZCARD` (`pending`, `active`, `retry`, `scheduled`, `archived`) rather than `KEYS *`. Pause/resume flags live at `asynq:{<queue>}:paused` (`DEL` resumes paused queues such as `summary` or `multimodal`).
+- **Fast local `app` Docker build**: Build `mivo/app:local` with `docker build -f docker/Dockerfile.app --build-arg WITH_ANYDOC=0 -t mivo/app:local .` (then `docker compose ... up -d --no-build --no-deps --wait app`) to hit the warm `browserskill` / `builder` layer cache (`docker compose build app` passes explicit empty build args that bust that cache key). When `APK_MIRROR_ARG` is unset, `docker/Dockerfile.app` switches `debian.sources` to `https://deb.debian.org` (installing `ca-certificates` first in slim stages so HTTPS apt succeeds).
+- **Hot-reloadable `Mivo-bge-reranker` (`mivo/reranker:local`)**: Runs CUDA 12.8 / `sm_120` FP16 as non-root `USER mivo` (`~2,573 / 8,151 MiB` total GPU VRAM alongside `Mivo-bge-m3`). Requires `MIVO_RERANKER_INTERNAL_TOKEN` in `.env.mivo` (empty disables management routes fail-closed) and shared `./models/reranker:/models/reranker` mount (tar extraction applies `chmod 0755`). `resolve_cached_hf_snapshot` loads pre-cached weights read-only from both `$HF_HOME/hub/models--*` and TEI's `$HF_HOME/models--*` layout. Keep `FastAPI`/`Request`/`JSONResponse` imported at module scope in `mivo-reranker/app.py` so PEP 563 string annotations resolve instead of turning `request` into a query parameter (`422`).
+- **Frontend Nginx model uploads**: `location ~ ^/api/v1/training/models/?$` sets `client_max_body_size ${MAX_MODEL_ARCHIVE_SIZE}` (default `4096M`) and `proxy_request_buffering off;` (timeouts inherit `3600s` from `nginx-api-proxy.conf`). Keep `frontend/docker-entrypoint.sh` pure LF.
+- **Ignored local corpora & weights**: `/testdata/regulation/` and `/models/` are excluded in both `.gitignore` and `.dockerignore` (avoids bloated build contexts and `>255`-byte UTF-8 CJK filename failures in overlayfs).
 
 ## 5. Windows PowerShell 5.1 Execution Rules
 

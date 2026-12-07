@@ -24,4 +24,4 @@ Running tests, Windows CGO/sandbox checks, Docker builds, PowerShell commands, o
 
 ### Codebase map
 
-Locating Mivo Space RBAC, Member API Keys/MCP, model providers, document indexing/status, or workbench UI modules: read `docs/agents/codebase-map.md`.
+Locating Mivo Space RBAC, Member API Keys/MCP, model providers, document indexing/status, Regulatory Mode (clauses, supersede auto-dedup, citation review, `rule_calc`, `trainer/`, `mivo-reranker/`), or workbench UI modules: read `docs/agents/codebase-map.md`.
