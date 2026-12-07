@@ -17,12 +17,32 @@ import (
 )
 
 const (
-	supersedeTitleSimGate             = 0.60
-	supersedeTitleSimNoClauseFallback = 0.75
-	supersedeTitleSimKeyOverlapGate   = 0.85
-	supersedeDuplicateOverlapFloor    = 0.98
-	supersedeNewVersionOverlapFloor   = 0.30
+	supersedeTitleSimGate                = 0.60
+	supersedeTitleSimNoClauseFallback    = 0.75
+	supersedeTitleSimKeyOverlapGate      = 0.85
+	supersedeSameDocNumAutoDedupTitleSim = 0.90
+	supersedeDuplicateOverlapFloor       = 0.98
+	supersedeNewVersionOverlapFloor      = 0.30
+
+	// SupersedeResolvedByAutoDedup tags SupersedeCandidate rows automatically
+	// resolved after disabling a redundant copy with the same canonical doc_number
+	// and title similarity > 90%.
+	SupersedeResolvedByAutoDedup = "system:auto_dedup"
 )
+
+// DuplicateDocDisabler disables a redundant duplicate copy while keeping
+// keeperDoc enabled and retrievable. Implementations should disable the
+// Document, its chunks, and its vector/keyword index entries without deleting
+// source files or mutating the regulation's legal EffectivenessStatus.
+type DuplicateDocDisabler func(ctx context.Context, duplicateDoc, keeperDoc *types.Knowledge) error
+
+// SupersedeDetectOptions configures optional side-effects during
+// Supersede Candidate detection.
+type SupersedeDetectOptions struct {
+	// DisableDuplicate, when non-nil, is invoked for pending pairs that share
+	// the same canonical doc_number and have title similarity > 90%.
+	DisableDuplicate DuplicateDocDisabler
+}
 
 var (
 	// Leading numeric list prefixes such as "533-", "01.", "001_", "12、", "[01] ", "（2） ".
@@ -32,8 +52,9 @@ var (
 	//   （2019修订）, (2019年修订), （2024版）, （试行）, （暂行）, （征求意见稿）, [2020]
 	reTitleParenQualifier = regexp.MustCompile(`[（(\[【][^）)\]】]*(?:19\d{2}|20\d{2}|修订|修正|试行|暂行|版|草案|征求意见|废止)[^）)\]】]*[）)\]】]`)
 
-	// Parenthesized embedded doc numbers such as （银发〔2021〕1号） or (中国银保监会令2019年第6号).
-	reTitleParenDocNum = regexp.MustCompile(`[（(\[【]\s*(?:[^）)\]】]*?(?:19|20)\d{2}[^）)\]】]*?号)\s*[）)\]】]`)
+	// Parenthesized embedded doc numbers such as （银发〔2021〕1号）, (中国银保监会令2019年第6号),
+	// or （中国银行业监督管理委员会2007年第4号令）.
+	reTitleParenDocNum = regexp.MustCompile(`[（(\[【]\s*(?:[^）)\]】]*?(?:19|20)\d{2}[^）)\]】]*?号\s*令?)\s*[）)\]】]`)
 
 	// Trailing bare year / edition / revision markers.
 	reTitleTrailingQualifier = regexp.MustCompile(`(?:(?:19|20)\d{2}\s*年?\s*(?:修订版?|修正版?|版)|修订版?|修正版?|试行|暂行)+$`)
@@ -59,9 +80,12 @@ func NormalizeRegulationTitle(raw string) string {
 		}
 	}
 	s = reTitleLeadingNumeric.ReplaceAllString(s, "")
-	s = reTitleParenDocNum.ReplaceAllString(s, "")
+	// Strip full order/red-header doc numbers BEFORE parenthesized suffixes so
+	// titles like "XX办法 中国银行保险监督管理委员会令（2020年第2号）" do not leave
+	// a dangling agency+令 prefix behind.
 	s = reOrderDocNumber.ReplaceAllString(s, "")
 	s = reRedHeaderDocNumber.ReplaceAllString(s, "")
+	s = reTitleParenDocNum.ReplaceAllString(s, "")
 	s = reTitleParenQualifier.ReplaceAllString(s, "")
 
 	// Strip guillemets, punctuation, and whitespace; lowercase ASCII letters.
@@ -146,7 +170,7 @@ func bigramDice(a, b []rune) float64 {
 // NormalizeDocNumberStem reduces bracket/whitespace/agency-alias variations in
 // a doc_number into a canonical comparison stem (e.g. "银保监会:2019:6" or "银监发:2006:9").
 func NormalizeDocNumberStem(docNumber string) string {
-	s := compactSpaces(strings.TrimSpace(docNumber))
+	s := strings.ReplaceAll(compactSpaces(strings.TrimSpace(docNumber)), " ", "")
 	if s == "" {
 		return ""
 	}
@@ -317,8 +341,121 @@ func populateCandidateDocMeta(cand *types.SupersedeCandidate, newer, older *type
 	)
 }
 
+func countManualMetaFields(meta types.StringMapJSON) int {
+	n := 0
+	for _, src := range meta {
+		if src == types.RegulationMetaSourceManual {
+			n++
+		}
+	}
+	return n
+}
+
+func isManualEffectiveness(doc *types.Knowledge) bool {
+	return doc != nil && doc.EffectivenessSource != nil && *doc.EffectivenessSource == types.EffectivenessSourceManual
+}
+
+// chooseDuplicateKeeper selects (keeper, duplicate) using a strict transitive
+// total order so 3+ copy duplicate clusters always converge on one survivor:
+//  1. Enabled copy over disabled copy
+//  2. Manual effectiveness_status source
+//  3. More manual regulatory metadata fields
+//  4. Completed parse_status over finalizing/processing
+//  5. Completed summary_status
+//  6. Present effective_date (and strictly later calendar date when both set,
+//     preferring publication/effective date over earlier meeting-approval date)
+//  7. Present issuing_authority
+//  8. Higher extracted clause count
+//  9. Larger file_size
+//  10. Earlier created_at (original upload)
+//  11. Smaller ID
+func chooseDuplicateKeeper(a *types.Knowledge, clausesA int, b *types.Knowledge, clausesB int) (keeper, duplicate *types.Knowledge) {
+	if a == nil {
+		return b, nil
+	}
+	if b == nil {
+		return a, nil
+	}
+	aEnabled := a.EnableStatus != "disabled"
+	bEnabled := b.EnableStatus != "disabled"
+	if aEnabled != bEnabled {
+		if aEnabled {
+			return a, b
+		}
+		return b, a
+	}
+	if ma, mb := isManualEffectiveness(a), isManualEffectiveness(b); ma != mb {
+		if ma {
+			return a, b
+		}
+		return b, a
+	}
+	if ca, cb := countManualMetaFields(a.RegulationMetaSource), countManualMetaFields(b.RegulationMetaSource); ca != cb {
+		if ca > cb {
+			return a, b
+		}
+		return b, a
+	}
+	if pa, pb := a.ParseStatus == types.ParseStatusCompleted, b.ParseStatus == types.ParseStatusCompleted; pa != pb {
+		if pa {
+			return a, b
+		}
+		return b, a
+	}
+	if sa, sb := a.SummaryStatus == types.SummaryStatusCompleted, b.SummaryStatus == types.SummaryStatusCompleted; sa != sb {
+		if sa {
+			return a, b
+		}
+		return b, a
+	}
+	da, db := formatEffectiveDateISO(a.EffectiveDate), formatEffectiveDateISO(b.EffectiveDate)
+	if (da != "") != (db != "") {
+		if da != "" {
+			return a, b
+		}
+		return b, a
+	}
+	if da != db {
+		if da > db {
+			return a, b
+		}
+		return b, a
+	}
+	if ia, ib := strings.TrimSpace(a.IssuingAuthority) != "", strings.TrimSpace(b.IssuingAuthority) != ""; ia != ib {
+		if ia {
+			return a, b
+		}
+		return b, a
+	}
+	if clausesA != clausesB {
+		if clausesA > clausesB {
+			return a, b
+		}
+		return b, a
+	}
+	if a.FileSize != b.FileSize {
+		if a.FileSize > b.FileSize {
+			return a, b
+		}
+		return b, a
+	}
+	if !a.CreatedAt.Equal(b.CreatedAt) {
+		if a.CreatedAt.Before(b.CreatedAt) {
+			return a, b
+		}
+		return b, a
+	}
+	if a.ID <= b.ID {
+		return a, b
+	}
+	return b, a
+}
+
 func isActiveSupersedePeer(doc *types.Knowledge) bool {
 	if doc == nil || strings.TrimSpace(doc.ID) == "" {
+		return false
+	}
+	if doc.EnableStatus == "disabled" {
 		return false
 	}
 	if doc.ParseStatus == types.ParseStatusCancelled ||
@@ -331,7 +468,7 @@ func isActiveSupersedePeer(doc *types.Knowledge) bool {
 
 // DetectSupersedeCandidates compares newDoc strictly against active peer
 // Documents within the SAME Space (knowledge_base_id) and persists any
-// detected duplicate or new_version Supersede Candidates.
+// detected duplicate or new_version Supersede Candidates without disabling copies.
 //
 // It never crosses Space ACL boundaries and never modifies any Document's
 // Effectiveness Status.
@@ -340,6 +477,22 @@ func DetectSupersedeCandidates(
 	regRepo interfaces.RegulationRepository,
 	knowledgeRepo interfaces.KnowledgeRepository,
 	newDoc *types.Knowledge,
+) ([]*types.SupersedeCandidate, error) {
+	return DetectSupersedeCandidatesWithOptions(ctx, regRepo, knowledgeRepo, newDoc, SupersedeDetectOptions{})
+}
+
+// DetectSupersedeCandidatesWithOptions compares newDoc strictly against active
+// peer Documents in the same Space. Pairs sharing the same canonical doc_number
+// (with title similarity >= 60%) are always classified as `duplicate`; when title
+// similarity also exceeds 90% and opts.DisableDuplicate is supplied, the less
+// complete copy is auto-disabled and the pending candidate is resolved as
+// dismissed (`system:auto_dedup`).
+func DetectSupersedeCandidatesWithOptions(
+	ctx context.Context,
+	regRepo interfaces.RegulationRepository,
+	knowledgeRepo interfaces.KnowledgeRepository,
+	newDoc *types.Knowledge,
+	opts SupersedeDetectOptions,
 ) ([]*types.SupersedeCandidate, error) {
 	if regRepo == nil || knowledgeRepo == nil || newDoc == nil ||
 		strings.TrimSpace(newDoc.ID) == "" || strings.TrimSpace(newDoc.KnowledgeBaseID) == "" {
@@ -394,10 +547,20 @@ func DetectSupersedeCandidates(
 		clauseOverlap, hasClauses := ClauseContentOverlap(newClauses, peerClauses)
 		clauseKeyOverlap, hasClauseKeys := ClauseKeyOverlap(newClauses, peerClauses)
 
-		var kind types.SupersedeKind
+		var (
+			kind      types.SupersedeKind
+			autoDedup bool
+		)
 		switch {
 		case sameHash || (hasClauses && clauseOverlap >= supersedeDuplicateOverlapFloor):
 			kind = types.SupersedeKindDuplicate
+			autoDedup = docNumMatch && titleSim > supersedeSameDocNumAutoDedupTitleSim
+
+		case docNumMatch && titleSim >= supersedeTitleSimGate:
+			// Same canonical doc_number with matching title denotes two copies of
+			// the same regulation rather than a newer replacing version.
+			kind = types.SupersedeKindDuplicate
+			autoDedup = titleSim > supersedeSameDocNumAutoDedupTitleSim
 
 		case (hasClauses && clauseOverlap >= supersedeNewVersionOverlapFloor && clauseOverlap < supersedeDuplicateOverlapFloor) ||
 			(titleSim >= supersedeTitleSimKeyOverlapGate && hasClauseKeys && clauseKeyOverlap >= supersedeNewVersionOverlapFloor) ||
@@ -408,10 +571,16 @@ func DetectSupersedeCandidates(
 			continue
 		}
 
-		// Order symmetrically by strictly later EffectiveDate (falling back to
-		// CreatedAt when either date is absent or equal) so an older document
-		// finishing metadata extraction second still heals any reversed pending row.
-		newerDoc, olderDoc := orderSupersedePair(newDoc, peer)
+		// For auto-dedup same-doc-number duplicates, place the retained copy in
+		// new_knowledge_id and the disabled copy in old_knowledge_id so audit
+		// trails are unambiguous. Otherwise order symmetrically by strictly later
+		// EffectiveDate (falling back to CreatedAt when either date is absent/equal).
+		var newerDoc, olderDoc *types.Knowledge
+		if autoDedup {
+			newerDoc, olderDoc = chooseDuplicateKeeper(newDoc, len(newClauses), peer, len(peerClauses))
+		} else {
+			newerDoc, olderDoc = orderSupersedePair(newDoc, peer)
+		}
 		titleSim32 := float32(titleSim)
 		cand := &types.SupersedeCandidate{
 			TenantID:        newDoc.TenantID,
@@ -429,8 +598,29 @@ func DetectSupersedeCandidates(
 		if err := regRepo.UpsertSupersedeCandidate(ctx, cand); err != nil {
 			return nil, err
 		}
+
+		if autoDedup && cand.State == types.SupersedeStatePending && opts.DisableDuplicate != nil {
+			if err := opts.DisableDuplicate(ctx, olderDoc, newerDoc); err != nil {
+				return nil, err
+			}
+			olderDoc.EnableStatus = "disabled"
+			if err := regRepo.ResolveSupersedeCandidate(
+				ctx, cand.ID, types.SupersedeStateDismissed, SupersedeResolvedByAutoDedup,
+			); err != nil {
+				return nil, err
+			}
+			resolvedBy := SupersedeResolvedByAutoDedup
+			now := time.Now().UTC()
+			cand.State = types.SupersedeStateDismissed
+			cand.ResolvedBy = &resolvedBy
+			cand.ResolvedAt = &now
+		}
+
 		populateCandidateDocMeta(cand, newerDoc, olderDoc)
 		recorded = append(recorded, cand)
+		if !isActiveSupersedePeer(newDoc) {
+			break
+		}
 	}
 	return recorded, nil
 }

@@ -656,15 +656,90 @@ func (s *KnowledgeRegulationService) handleSupersede(ctx context.Context, task *
 		return skip("regulation_mode_disabled")
 	}
 
-	cands, err := regulation.DetectSupersedeCandidates(ctx, s.regRepo, s.knowledgeRepo, doc)
+	autoDisabledCount := 0
+	cands, err := regulation.DetectSupersedeCandidatesWithOptions(
+		ctx,
+		s.regRepo,
+		s.knowledgeRepo,
+		doc,
+		regulation.SupersedeDetectOptions{
+			DisableDuplicate: func(cbCtx context.Context, duplicateDoc, keeperDoc *types.Knowledge) error {
+				if err := s.disableDuplicateDocument(cbCtx, kb, duplicateDoc, keeperDoc); err != nil {
+					return err
+				}
+				autoDisabledCount++
+				return nil
+			},
+		},
+	)
 	if err != nil {
 		s.tracker().FailSpan(ctx, span, "REG_SUPERSEDE_DETECT_FAILED", err.Error(), err)
 		return fmt.Errorf("detect supersede candidates for %s: %w", doc.ID, err)
 	}
 
 	s.tracker().EndSpan(ctx, span, types.JSONMap{
-		"detected_count": len(cands),
+		"detected_count":      len(cands),
+		"auto_disabled_count": autoDisabledCount,
 	})
+	return nil
+}
+
+// disableDuplicateDocument deactivates a redundant same-doc-number copy across
+// knowledges, chunks, and the space's retrieve engine index without deleting
+// the source file or mutating its legal EffectivenessStatus.
+func (s *KnowledgeRegulationService) disableDuplicateDocument(
+	ctx context.Context,
+	kb *types.KnowledgeBase,
+	duplicateDoc, keeperDoc *types.Knowledge,
+) error {
+	if duplicateDoc == nil || strings.TrimSpace(duplicateDoc.ID) == "" || duplicateDoc.EnableStatus == "disabled" {
+		return nil
+	}
+	if s.knowledgeRepo != nil {
+		if err := s.knowledgeRepo.UpdateKnowledgeColumn(ctx, duplicateDoc.ID, "enable_status", "disabled"); err != nil {
+			return fmt.Errorf("disable duplicate knowledge %s: %w", duplicateDoc.ID, err)
+		}
+	}
+	disabledChunks := 0
+	if s.chunkRepo != nil {
+		chunks, err := s.chunkRepo.ListChunksByKnowledgeID(ctx, duplicateDoc.TenantID, duplicateDoc.ID)
+		if err != nil {
+			return fmt.Errorf("list chunks for duplicate knowledge %s: %w", duplicateDoc.ID, err)
+		}
+		if len(chunks) > 0 {
+			chunkIDs := make([]string, 0, len(chunks))
+			chunkStatusMap := make(map[string]bool, len(chunks))
+			for _, c := range chunks {
+				if c == nil || strings.TrimSpace(c.ID) == "" {
+					continue
+				}
+				chunkIDs = append(chunkIDs, c.ID)
+				chunkStatusMap[c.ID] = false
+			}
+			if len(chunkIDs) > 0 {
+				if err := s.chunkRepo.UpdateChunkFieldsByIDs(
+					ctx,
+					duplicateDoc.TenantID,
+					chunkIDs,
+					map[string]any{"is_enabled": false},
+				); err != nil {
+					return fmt.Errorf("disable chunks for duplicate knowledge %s: %w", duplicateDoc.ID, err)
+				}
+				if engine := s.resolveRetrieveEngine(ctx, kb); engine != nil {
+					if err := engine.BatchUpdateChunkEnabledStatus(ctx, chunkStatusMap); err != nil {
+						return fmt.Errorf("disable indexed chunks for duplicate knowledge %s: %w", duplicateDoc.ID, err)
+					}
+				}
+				disabledChunks = len(chunkIDs)
+			}
+		}
+	}
+	keeperID := ""
+	if keeperDoc != nil {
+		keeperID = keeperDoc.ID
+	}
+	logger.Infof(ctx, "[RegulationSupersede] Auto-disabled duplicate document %s (doc_number=%q, chunks=%d), keeping %s in space %s",
+		duplicateDoc.ID, duplicateDoc.DocNumber, disabledChunks, keeperID, duplicateDoc.KnowledgeBaseID)
 	return nil
 }
 
@@ -949,17 +1024,13 @@ func (c *compositeTableIndexer) DeleteByChunkIDList(ctx context.Context, chunkID
 	return c.engine.DeleteByChunkIDList(ctx, chunkIDs, dim, c.kbType)
 }
 
-func (s *KnowledgeRegulationService) resolveTableIndexer(
+func (s *KnowledgeRegulationService) resolveRetrieveEngine(
 	ctx context.Context,
 	kb *types.KnowledgeBase,
-) regulation.TableChunkIndexer {
-	if s.tableIndexer != nil {
-		return s.tableIndexer
-	}
+) *retriever.CompositeRetrieveEngine {
 	if kb == nil || (!kb.IsVectorEnabled() && !kb.IsKeywordEnabled()) {
 		return nil
 	}
-
 	registry, ownership, tenantRepo := s.retrieveEngine, s.ownership, s.tenantRepo
 	if registry == nil || tenantRepo == nil {
 		if kbs, ok := s.kbService.(*knowledgeBaseService); ok && kbs != nil {
@@ -990,6 +1061,30 @@ func (s *KnowledgeRegulationService) resolveTableIndexer(
 	if registry == nil {
 		return nil
 	}
+	indexCtx := ctx
+	if tenantRepo != nil {
+		if tenantInfo, err := tenantRepo.GetTenantByID(ctx, kb.TenantID); err == nil && tenantInfo != nil {
+			indexCtx = context.WithValue(indexCtx, types.TenantInfoContextKey, tenantInfo)
+		}
+	}
+	engine, err := retriever.CreateRetrieveEngineForKB(indexCtx, registry, ownership, kb.TenantID, kb.VectorStoreID)
+	if err != nil {
+		logger.Warnf(ctx, "[Regulation] Failed to resolve retrieve engine for space %s: %v", kb.ID, err)
+		return nil
+	}
+	return engine
+}
+
+func (s *KnowledgeRegulationService) resolveTableIndexer(
+	ctx context.Context,
+	kb *types.KnowledgeBase,
+) regulation.TableChunkIndexer {
+	if s.tableIndexer != nil {
+		return s.tableIndexer
+	}
+	if kb == nil || (!kb.IsVectorEnabled() && !kb.IsKeywordEnabled()) {
+		return nil
+	}
 
 	var embedder embedding.Embedder
 	if kb.NeedsEmbeddingModel() {
@@ -1005,16 +1100,8 @@ func (s *KnowledgeRegulationService) resolveTableIndexer(
 		}
 	}
 
-	indexCtx := ctx
-	if tenantRepo != nil {
-		if tenantInfo, err := tenantRepo.GetTenantByID(ctx, kb.TenantID); err == nil && tenantInfo != nil {
-			indexCtx = context.WithValue(indexCtx, types.TenantInfoContextKey, tenantInfo)
-		}
-	}
-	engine, err := retriever.CreateRetrieveEngineForKB(indexCtx, registry, ownership, kb.TenantID, kb.VectorStoreID)
-	if err != nil {
-		logger.Warnf(ctx, "[RegulationTables] Failed to resolve retrieve engine for space %s, saving table chunks without index: %v",
-			kb.ID, err)
+	engine := s.resolveRetrieveEngine(ctx, kb)
+	if engine == nil {
 		return nil
 	}
 	return &compositeTableIndexer{

@@ -29,11 +29,26 @@ func TestNormalizeRegulationTitleAndSimilarity(t *testing.T) {
 		"关于规范金融机构资产管理业务的指导意见（2024修订）",
 	)
 	assert.InDelta(t, 1.0, revised, 1e-6)
+	// Full ministerial order with parenthesized year+number must not leave a dangling agency+令 prefix.
+	orderParen := TitleSimilarity(
+		"中国银保监会信访工作办法.docx",
+		"中国银保监会信访工作办法   中国银行保险监督管理委员会令（2020年第2号）.docx",
+	)
+	assert.InDelta(t, 1.0, orderParen, 1e-6)
+
+	trailingLing := TitleSimilarity(
+		"个人定期存单质押贷款办法.docx",
+		"个人定期存单质押贷款办法（中国银行业监督管理委员会2007年第4号令）.docx",
+	)
+	assert.InDelta(t, 1.0, trailingLing, 1e-6)
 }
 
 func TestDocNumberStemMatch(t *testing.T) {
 	assert.True(t, DocNumberStemMatch("银监发〔2006〕9号", "银监发[2006]第9号"))
+	assert.True(t, DocNumberStemMatch("银监发 〔2006〕 09 号", "银监发〔2006〕9号"))
 	assert.True(t, DocNumberStemMatch("中国银保监会令2019年第6号", "中国银行保险监督管理委员会令〔2019〕第6号"))
+	assert.True(t, DocNumberStemMatch("中国银行业监督管理委员会2006年第5号令", "中国银行业监督管理委员会令2006年第5号"))
+	assert.True(t, DocNumberStemMatch("中国银行保险监督管理委员会令2020年第2号", "中国银行保险监督管理委员会令（2020年第2号"))
 	assert.False(t, DocNumberStemMatch("银监发〔2006〕9号", "银监发〔2006〕10号"))
 	assert.False(t, DocNumberStemMatch("", ""))
 }
@@ -344,4 +359,110 @@ func TestDetectSupersedeCandidates_ReverseUploadSelfHealsAfterMetadataAndSwapped
 	pendingAfter, err := regRepo.ListSupersedeCandidatesByKB(ctx, "kb-rev", types.SupersedeStatePending)
 	require.NoError(t, err)
 	assert.Empty(t, pendingAfter)
+}
+
+func TestDetectSupersedeCandidates_SameDocNumberAutoDedupAndThreshold(t *testing.T) {
+	ctx := context.Background()
+	db := newTestRegulationDB(t)
+	regRepo := repository.NewRegulationRepository(db)
+	kRepo := repository.NewKnowledgeRepository(db)
+
+	eff := types.EffectivenessEffective
+	defSrc := types.EffectivenessSourceDefault
+	dApprove := time.Date(2010, 7, 22, 0, 0, 0, 0, time.UTC)
+	dPublish := time.Date(2011, 1, 13, 0, 0, 0, 0, time.UTC)
+
+	// 3 copies of the same doc_number (including trailing 令 variant) with >90% title similarity:
+	// copyBest has summary completed + later effective_date (2011-01-13) + larger file.
+	copyFailedSummary := &types.Knowledge{
+		ID: "copy-weak", TenantID: 1, KnowledgeBaseID: "kb-dedup",
+		Title:     "商业银行信用卡业务监督管理办法 （中国银行业监督管理委员会令2011年第2号）.docx",
+		DocNumber: "中国银行业监督管理委员会2011年第2号令",
+		FileHash:  "h-weak", FileSize: 32000,
+		ParseStatus: types.ParseStatusCompleted, SummaryStatus: types.SummaryStatusFailed,
+		EnableStatus: "enabled", EffectiveDate: &dApprove,
+		EffectivenessStatus: &eff, EffectivenessSource: &defSrc,
+		CreatedAt: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC),
+	}
+	copyBest := &types.Knowledge{
+		ID: "copy-best", TenantID: 1, KnowledgeBaseID: "kb-dedup",
+		Title:     "商业银行信用卡业务监督管理办法.docx",
+		DocNumber: "中国银行业监督管理委员会令2011年第2号",
+		FileHash:  "h-best", FileSize: 34000,
+		ParseStatus: types.ParseStatusCompleted, SummaryStatus: types.SummaryStatusCompleted,
+		EnableStatus: "enabled", EffectiveDate: &dPublish,
+		EffectivenessStatus: &eff, EffectivenessSource: &defSrc,
+		CreatedAt: time.Date(2026, 1, 2, 0, 0, 0, 0, time.UTC),
+	}
+	copyMid := &types.Knowledge{
+		ID: "copy-mid", TenantID: 1, KnowledgeBaseID: "kb-dedup",
+		Title:     "商业银行信用卡业务监督管理办法（中国银监会令〔2011〕2号）.docx",
+		DocNumber: "中国银监会令〔2011〕2号",
+		FileHash:  "h-mid", FileSize: 31000,
+		ParseStatus: types.ParseStatusCompleted, SummaryStatus: types.SummaryStatusCompleted,
+		EnableStatus: "enabled", EffectiveDate: &dApprove,
+		EffectivenessStatus: &eff, EffectivenessSource: &defSrc,
+		CreatedAt: time.Date(2026, 1, 3, 0, 0, 0, 0, time.UTC),
+	}
+	// Same doc_number with 60% <= titleSim <= 90%: classified as duplicate, NOT auto-disabled!
+	pairLowA := &types.Knowledge{
+		ID: "low-a", TenantID: 1, KnowledgeBaseID: "kb-dedup",
+		Title:     "中国银行保险监督管理委员会关于印发商业银行银行账簿利率风险管理指引（修订）的通知.docx",
+		DocNumber: "银保监发〔2018〕25号", FileHash: "h-la",
+		ParseStatus: types.ParseStatusCompleted, EnableStatus: "enabled",
+		EffectivenessStatus: &eff, EffectivenessSource: &defSrc,
+	}
+	pairLowB := &types.Knowledge{
+		ID: "low-b", TenantID: 1, KnowledgeBaseID: "kb-dedup",
+		Title:     "商业银行银行账簿利率风险管理指引（2018年5月30日修订）（银保监发〔2018〕25号）.docx",
+		DocNumber: "银保监发〔2018〕25号", FileHash: "h-lb",
+		ParseStatus: types.ParseStatusCompleted, EnableStatus: "enabled",
+		EffectivenessStatus: &eff, EffectivenessSource: &defSrc,
+	}
+	for _, d := range []*types.Knowledge{copyFailedSummary, copyBest, copyMid, pairLowA, pairLowB} {
+		require.NoError(t, db.Create(d).Error)
+	}
+
+	var disabledIDs []string
+	disabler := func(ctx context.Context, dup, keeper *types.Knowledge) error {
+		disabledIDs = append(disabledIDs, dup.ID)
+		return kRepo.UpdateKnowledgeColumn(ctx, dup.ID, "enable_status", "disabled")
+	}
+
+	// Run on copyBest: should keep copyBest and auto-disable BOTH copyWeak and copyMid!
+	cands, err := DetectSupersedeCandidatesWithOptions(ctx, regRepo, kRepo, copyBest, SupersedeDetectOptions{
+		DisableDuplicate: disabler,
+	})
+	require.NoError(t, err)
+	require.Len(t, cands, 2)
+	assert.ElementsMatch(t, []string{"copy-weak", "copy-mid"}, disabledIDs)
+	for _, c := range cands {
+		assert.Equal(t, types.SupersedeKindDuplicate, c.Kind)
+		assert.Equal(t, types.SupersedeStateDismissed, c.State)
+		assert.Equal(t, copyBest.ID, c.NewKnowledgeID)
+		require.NotNil(t, c.ResolvedBy)
+		assert.Equal(t, SupersedeResolvedByAutoDedup, *c.ResolvedBy)
+	}
+
+	// Verify DB state: copyBest remains enabled; weak & mid are disabled; legal effectiveness_status untouched.
+	var rBest, rWeak, rMid types.Knowledge
+	require.NoError(t, db.First(&rBest, "id = ?", copyBest.ID).Error)
+	require.NoError(t, db.First(&rWeak, "id = ?", copyFailedSummary.ID).Error)
+	require.NoError(t, db.First(&rMid, "id = ?", copyMid.ID).Error)
+	assert.Equal(t, "enabled", rBest.EnableStatus)
+	assert.Equal(t, "disabled", rWeak.EnableStatus)
+	assert.Equal(t, "disabled", rMid.EnableStatus)
+	assert.Equal(t, types.EffectivenessEffective, *rWeak.EffectivenessStatus)
+
+	// Re-running on pairLowA vs pairLowB (same doc_number, titleSim ~0.60 <= 0.90):
+	// classified as duplicate, stays PENDING, and does NOT disable either doc.
+	disabledIDs = nil
+	lowCands, err := DetectSupersedeCandidatesWithOptions(ctx, regRepo, kRepo, pairLowA, SupersedeDetectOptions{
+		DisableDuplicate: disabler,
+	})
+	require.NoError(t, err)
+	require.Len(t, lowCands, 1)
+	assert.Equal(t, types.SupersedeKindDuplicate, lowCands[0].Kind)
+	assert.Equal(t, types.SupersedeStatePending, lowCands[0].State)
+	assert.Empty(t, disabledIDs)
 }
