@@ -38,6 +38,16 @@ export const WORKBENCH_HIDDEN_COMMANDS = new Set<string>([
   'open-agents',
 ])
 
+export const WORKBENCH_HIDDEN_SETTINGS_SECTIONS = new Set<string>([
+  'weknoracloud',
+  'integration-im',
+  'integration-embed',
+  'integration-api',
+  'integration-cli',
+  'integration-chrome',
+  'integration-claw',
+])
+
 function readWorkbenchEnv(env?: Record<string, unknown>): unknown {
   if (env) return env.VITE_MIVO_WORKBENCH_ONLY
   if (typeof import.meta !== 'undefined' && (import.meta as any).env) {
@@ -78,6 +88,14 @@ export function isWorkbenchHiddenKbTab(
 ): boolean {
   if (!workbenchOnly || typeof tab !== 'string') return false
   return WORKBENCH_HIDDEN_KB_TABS.has(tab)
+}
+
+export function isWorkbenchHiddenSettingsSection(
+  section: unknown,
+  workbenchOnly = isWorkbenchOnlyMode(),
+): boolean {
+  if (!workbenchOnly || typeof section !== 'string') return false
+  return WORKBENCH_HIDDEN_SETTINGS_SECTIONS.has(section)
 }
 
 function matchesHiddenPath(path: string): boolean {

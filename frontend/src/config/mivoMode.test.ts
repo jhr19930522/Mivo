@@ -9,8 +9,10 @@ import {
   isWorkbenchHiddenCommand,
   isWorkbenchHiddenMenuPath,
   isWorkbenchHiddenRoute,
+  isWorkbenchHiddenSettingsSection,
   isWorkbenchOnlyMode,
   resolveWorkbenchRouteRedirect,
+  WORKBENCH_HIDDEN_SETTINGS_SECTIONS,
   WORKBENCH_LANDING_PATH,
 } from './mivoMode'
 
@@ -214,4 +216,28 @@ test('router, platform shell, and sidebar menu gate all LLM surfaces without del
     /<SpaceSidebarGroups\s+v-if="!workbenchOnly && item\.path === 'knowledge-bases'"/,
     'SpaceSidebarGroups must be hidden in workbench-only mode to avoid duplicating WorkbenchLeftPane',
   )
+})
+
+test('workbench-only mode hides WeKnora Cloud and non-MCP publish integrations while keeping MCP Server', () => {
+  const hidden = [
+    'weknoracloud',
+    'integration-im',
+    'integration-embed',
+    'integration-api',
+    'integration-cli',
+    'integration-chrome',
+    'integration-claw',
+  ]
+  assert.deepEqual([...WORKBENCH_HIDDEN_SETTINGS_SECTIONS], hidden)
+  for (const key of hidden) {
+    assert.equal(isWorkbenchHiddenSettingsSection(key, true), true, `${key} should be hidden in workbench mode`)
+    assert.equal(isWorkbenchHiddenSettingsSection(key, false), false, `${key} should remain available when opted out`)
+  }
+  assert.equal(isWorkbenchHiddenSettingsSection('integration-mcpserver', true), false)
+  assert.equal(isWorkbenchHiddenSettingsSection('member-api-keys', true), false)
+  assert.equal(isWorkbenchHiddenSettingsSection('models', true), false)
+  assert.equal(isWorkbenchHiddenSettingsSection(undefined, true), false)
+
+  const settingsSource = readFileSync(new URL('../views/settings/Settings.vue', import.meta.url), 'utf8')
+  assert.match(settingsSource, /isWorkbenchHiddenSettingsSection/)
 })
