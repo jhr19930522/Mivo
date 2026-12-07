@@ -43,6 +43,7 @@ export const WORKBENCH_HIDDEN_SETTINGS_SECTIONS = new Set<string>([
   'integration-im',
   'integration-embed',
   'integration-api',
+  'integration-mcpserver',
   'integration-cli',
   'integration-chrome',
   'integration-claw',

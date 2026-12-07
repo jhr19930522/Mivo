@@ -218,12 +218,13 @@ test('router, platform shell, and sidebar menu gate all LLM surfaces without del
   )
 })
 
-test('workbench-only mode hides WeKnora Cloud and non-MCP publish integrations while keeping MCP Server', () => {
+test('workbench-only mode hides WeKnora Cloud and all upstream publish integrations', () => {
   const hidden = [
     'weknoracloud',
     'integration-im',
     'integration-embed',
     'integration-api',
+    'integration-mcpserver',
     'integration-cli',
     'integration-chrome',
     'integration-claw',
@@ -233,7 +234,6 @@ test('workbench-only mode hides WeKnora Cloud and non-MCP publish integrations w
     assert.equal(isWorkbenchHiddenSettingsSection(key, true), true, `${key} should be hidden in workbench mode`)
     assert.equal(isWorkbenchHiddenSettingsSection(key, false), false, `${key} should remain available when opted out`)
   }
-  assert.equal(isWorkbenchHiddenSettingsSection('integration-mcpserver', true), false)
   assert.equal(isWorkbenchHiddenSettingsSection('member-api-keys', true), false)
   assert.equal(isWorkbenchHiddenSettingsSection('models', true), false)
   assert.equal(isWorkbenchHiddenSettingsSection(undefined, true), false)
