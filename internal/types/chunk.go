@@ -40,6 +40,9 @@ const (
 	ChunkTypeTableSummary ChunkType = "table_summary"
 	// ChunkTypeTableColumn 表示数据表列描述的 Chunk
 	ChunkTypeTableColumn ChunkType = "table_column"
+	// ChunkTypeRegulationTable 表示法规附件原始表格 Chunk（不参与向量索引；
+	// 其生成的 table_summary Chunk 通过 ParentChunkID 关联回此 Chunk）
+	ChunkTypeRegulationTable ChunkType = "regulation_table"
 	// ChunkTypeWikiPage 表示 Wiki 页面同步的 Chunk，用于将 wiki 页面接入现有检索管线
 	ChunkTypeWikiPage ChunkType = "wiki_page"
 )

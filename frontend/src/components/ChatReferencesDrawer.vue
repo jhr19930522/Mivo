@@ -59,6 +59,10 @@
           class="chat-references-panel__source"
           :target="sourceTarget"
           :active="panelVisible"
+          :query="drawer?.query.value || ''"
+          :message-id="drawer?.messageId.value || ''"
+          :session-id="drawer?.sessionId.value || ''"
+          :allow-correction="!embeddedMode"
           @unavailable="onSourceUnavailable"
         />
 

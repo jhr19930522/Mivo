@@ -206,7 +206,7 @@
   </t-dialog>
   <t-drawer v-if="sourceTarget" :visible="true" :header="t('chat.referenceSourceView')" :footer="false"
     size="min(960px, 100vw)" @close="sourceTarget = null">
-    <ChatReferenceSourceView :target="sourceTarget" :active="true" @unavailable="openSourceDocument" />
+    <ChatReferenceSourceView :target="sourceTarget" :active="true" :allow-correction="false" @unavailable="openSourceDocument" />
   </t-drawer>
 </template>
 

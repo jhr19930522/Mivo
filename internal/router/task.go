@@ -46,6 +46,7 @@ type AsynqTaskParams struct {
 	KnowledgeAutoTag     interfaces.TaskHandler `name:"knowledgeAutoTag"`
 	SpaceAutoTagBackfill interfaces.TaskHandler `name:"spaceAutoTagBackfill"`
 	KnowledgeRegulation  interfaces.TaskHandler `name:"knowledgeRegulation"`
+	KnowledgeTraining    interfaces.TaskHandler `name:"knowledgeTraining"`
 	KnowledgeBaseProfile interfaces.TaskHandler `name:"knowledgeBaseProfile"`
 	WikiIngest           interfaces.TaskHandler `name:"wikiIngest"`
 	TemporaryDocument    interfaces.TemporaryDocumentService
@@ -313,6 +314,13 @@ func RunAsynqServer(params AsynqTaskParams) *asynq.ServeMux {
 		mux.HandleFunc(types.TypeRegulationBackfill, params.KnowledgeRegulation.Handle)
 		mux.HandleFunc(types.TypeRegulationMetadata, params.KnowledgeRegulation.Handle)
 		mux.HandleFunc(types.TypeRegulationSupersede, params.KnowledgeRegulation.Handle)
+		mux.HandleFunc(types.TypeRegulationEnrich, params.KnowledgeRegulation.Handle)
+		mux.HandleFunc(types.TypeRegulationRelations, params.KnowledgeRegulation.Handle)
+		mux.HandleFunc(types.TypeRegulationTables, params.KnowledgeRegulation.Handle)
+	}
+	if params.KnowledgeTraining != nil {
+		mux.HandleFunc(types.TypeRegulationSynthesize, params.KnowledgeTraining.Handle)
+		mux.HandleFunc(types.TypeRegulationMineNegatives, params.KnowledgeTraining.Handle)
 	}
 	mux.HandleFunc(types.TypeKnowledgeBaseProfile, params.KnowledgeBaseProfile.Handle)
 

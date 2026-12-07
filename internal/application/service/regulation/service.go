@@ -199,6 +199,12 @@ func (s *Service) UpdateKnowledgeRegulationMetadata(
 		return nil, err
 	}
 
+	if patch.EffectiveDateSet {
+		// Best-effort re-orientation of pending new_version candidates touching this Document
+		// so updated effective_date metadata is immediately reflected in stored ordering.
+		_ = ReorientPendingSupersedeCandidatesForDoc(ctx, s.regRepo, doc.KnowledgeBaseID, doc.ID)
+	}
+
 	updated, err := s.knowledgeRepo.GetKnowledgeByIDOnly(ctx, doc.ID)
 	if err != nil {
 		return nil, err
@@ -251,6 +257,7 @@ func (s *Service) ResolveSupersedeCandidate(
 	ctx context.Context,
 	candidateID string,
 	action types.SupersedeAction,
+	oldKnowledgeID string,
 ) (*types.SupersedeCandidate, error) {
 	candidateID = strings.TrimSpace(candidateID)
 	if candidateID == "" {
@@ -287,7 +294,7 @@ func (s *Service) ResolveSupersedeCandidate(
 		return nil, apperrors.NewForbiddenError("Permission denied: resolving supersede candidates requires Editor or Space Admin role")
 	}
 
-	return ApplySupersedeResolution(ctx, s.regRepo, cand.ID, action, grant.Caller.UserID)
+	return ApplySupersedeResolution(ctx, s.regRepo, cand.ID, action, grant.Caller.UserID, oldKnowledgeID)
 }
 
 // GetRegulationClause returns a single Clause and its backing text Chunks for

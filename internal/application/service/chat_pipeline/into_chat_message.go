@@ -7,6 +7,7 @@ import (
 	"html"
 	"strings"
 
+	"github.com/Tencent/WeKnora/internal/application/service/regulation"
 	"github.com/Tencent/WeKnora/internal/reranking"
 	"github.com/Tencent/WeKnora/internal/searchutil"
 	"github.com/Tencent/WeKnora/internal/types"
@@ -46,8 +47,8 @@ func (p *PluginIntoChatMessage) OnEvent(ctx context.Context,
 		"template_len":     len(chatManage.SummaryConfig.ContextTemplate),
 	})
 
-	// Separate FAQ and document results when FAQ priority is enabled
-	var faqResults, docResults []*types.SearchResult
+	// Separate FAQ, primary document, and graph-expanded related clause results.
+	var faqResults, docResults, relatedResults []*types.SearchResult
 	var hasHighConfidenceFAQ bool
 	// exactFAQ is the position in faqResults of the FAQ that cleared the
 	// direct-answer threshold; only that entry is marked as an exact match.
@@ -55,6 +56,10 @@ func (p *PluginIntoChatMessage) OnEvent(ctx context.Context,
 
 	if chatManage.FAQPriorityEnabled {
 		for _, result := range chatManage.MergeResult {
+			if isRelatedClauseResult(result) {
+				relatedResults = append(relatedResults, result)
+				continue
+			}
 			if result.ChunkType == string(types.ChunkTypeFAQ) {
 				faqResults = append(faqResults, result)
 				// Check if this FAQ has high confidence (above direct answer
@@ -78,8 +83,17 @@ func (p *PluginIntoChatMessage) OnEvent(ctx context.Context,
 		pipelineInfo(ctx, "IntoChatMessage", "faq_separation", map[string]interface{}{
 			"faq_count":           len(faqResults),
 			"doc_count":           len(docResults),
+			"related_count":       len(relatedResults),
 			"has_high_confidence": hasHighConfidenceFAQ,
 		})
+	} else {
+		for _, result := range chatManage.MergeResult {
+			if isRelatedClauseResult(result) {
+				relatedResults = append(relatedResults, result)
+			} else {
+				docResults = append(docResults, result)
+			}
+		}
 	}
 
 	// 验证用户查询的安全性
@@ -141,7 +155,10 @@ func (p *PluginIntoChatMessage) OnEvent(ctx context.Context,
 	// Collect unique document metadata (title + description), once per knowledge
 	allResults := chatManage.MergeResult
 	if chatManage.FAQPriorityEnabled && len(faqResults) > 0 {
-		allResults = append(faqResults, docResults...)
+		allResults = make([]*types.SearchResult, 0, len(faqResults)+len(docResults)+len(relatedResults))
+		allResults = append(allResults, faqResults...)
+		allResults = append(allResults, docResults...)
+		allResults = append(allResults, relatedResults...)
 	}
 	docHeader := buildDocumentHeader(allResults)
 	if docHeader != "" {
@@ -173,7 +190,7 @@ func (p *PluginIntoChatMessage) OnEvent(ctx context.Context,
 			contextsBuilder.WriteString("</source>")
 		}
 	} else {
-		for i, result := range chatManage.MergeResult {
+		for i, result := range docResults {
 			passage := getEnrichedPassageForChat(ctx, result)
 			contextOrder = append(contextOrder, result)
 			if i > 0 {
@@ -181,6 +198,21 @@ func (p *PluginIntoChatMessage) OnEvent(ctx context.Context,
 			}
 			contextsBuilder.WriteString(fmt.Sprintf("<context id=\"%d\"%s>%s</context>", i+1, formatContextClauseAttrs(result), passage))
 		}
+	}
+
+	// Render graph-expanded Clause Relation hits under a distinct 关联条款 group.
+	if len(relatedResults) > 0 {
+		if contextsBuilder.Len() > 0 && !strings.HasSuffix(contextsBuilder.String(), "\n") {
+			contextsBuilder.WriteString("\n")
+		}
+		contextsBuilder.WriteString("<source type=\"related_clause\" label=\"关联条款\">\n")
+		for i, result := range relatedResults {
+			passage := getEnrichedPassageForChat(ctx, result)
+			contextOrder = append(contextOrder, result)
+			contextsBuilder.WriteString(fmt.Sprintf("<context id=\"REL-%d\" group=\"关联条款\"%s>%s</context>\n",
+				i+1, formatRelatedClauseAttrs(result), passage))
+		}
+		contextsBuilder.WriteString("</source>")
 	}
 
 	chatManage.RenderedContexts = contextsBuilder.String()
@@ -415,5 +447,32 @@ func formatContextClauseAttrs(result *types.SearchResult) string {
 	if result.ClauseLabel != "" {
 		fmt.Fprintf(&b, ` clause_label="%s"`, html.EscapeString(result.ClauseLabel))
 	}
+	return b.String()
+}
+
+func isRelatedClauseResult(result *types.SearchResult) bool {
+	if result == nil || result.Metadata == nil {
+		return false
+	}
+	return result.Metadata[regulation.MetadataRelationContext] == regulation.MetadataRelationContextValue
+}
+
+func formatRelatedClauseAttrs(result *types.SearchResult) string {
+	if result == nil {
+		return ""
+	}
+	var b strings.Builder
+	if result.Metadata != nil {
+		if relType := strings.TrimSpace(result.Metadata[regulation.MetadataRelationType]); relType != "" {
+			fmt.Fprintf(&b, ` relation_type="%s"`, html.EscapeString(relType))
+		}
+		if relFrom := strings.TrimSpace(result.Metadata[regulation.MetadataRelationFrom]); relFrom != "" {
+			fmt.Fprintf(&b, ` relation_from="%s"`, html.EscapeString(relFrom))
+		}
+		if relHop := strings.TrimSpace(result.Metadata[regulation.MetadataRelationHop]); relHop != "" {
+			fmt.Fprintf(&b, ` relation_hop="%s"`, html.EscapeString(relHop))
+		}
+	}
+	b.WriteString(formatContextClauseAttrs(result))
 	return b.String()
 }

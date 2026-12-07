@@ -23,6 +23,14 @@ type RegulationRepository interface {
 	// GetClauseByKey returns a single active Clause matching (knowledgeID, clauseKey).
 	GetClauseByKey(ctx context.Context, knowledgeID, clauseKey string) (*types.RegulationClause, error)
 
+	// UpdateClauseEnrichment updates scenario_tags, plain_interpretation, and
+	// enrich_status on an active RegulationClause matched by (knowledgeID, clauseKey).
+	UpdateClauseEnrichment(ctx context.Context, knowledgeID, clauseKey string, scenarioTags []string, plainInterpretation, enrichStatus string) error
+
+	// ListUnenrichedClauses returns active Clauses for knowledgeID whose
+	// enrich_status is not 'completed', ordered by ordinal ascending.
+	ListUnenrichedClauses(ctx context.Context, knowledgeID string) ([]*types.RegulationClause, error)
+
 	// ListExcludedKnowledgeIDs returns active Document IDs within kbIDs whose
 	// Effectiveness Status should be excluded from retrieval. Documents with a
 	// NULL Effectiveness Status are never excluded.
@@ -43,8 +51,16 @@ type RegulationRepository interface {
 	TransitionDueNotYetEffective(ctx context.Context, today time.Time) (int64, error)
 
 	// UpsertSupersedeCandidate inserts or updates a Supersede Candidate keyed by
-	// (new_knowledge_id, old_knowledge_id), preserving ID and resolution state on conflict.
+	// the unordered pair {new_knowledge_id, old_knowledge_id}: preserves ID and
+	// any prior human resolution on conflict, and flips a reversed pending row
+	// in-place when newer effective_date metadata refines orientation.
 	UpsertSupersedeCandidate(ctx context.Context, candidate *types.SupersedeCandidate) error
+
+	// OrientSupersedeCandidate idempotently ensures candidate id stores
+	// (newKnowledgeID, oldKnowledgeID), where both IDs must equal the candidate's
+	// existing pair. Pending rows may flip in-place (pruning any redundant
+	// reverse pending duplicate); already-resolved rows cannot be flipped.
+	OrientSupersedeCandidate(ctx context.Context, id, newKnowledgeID, oldKnowledgeID string) (*types.SupersedeCandidate, error)
 
 	// ListSupersedeCandidatesByKB lists Supersede Candidates in kbID. When state
 	// is empty, candidates in all states are returned.
@@ -64,6 +80,6 @@ type RegulationRepository interface {
 type RegulationService interface {
 	UpdateKnowledgeRegulationMetadata(ctx context.Context, knowledgeID string, patch *types.RegulationMetadataUpdate) (*types.Knowledge, error)
 	ListSupersedeCandidates(ctx context.Context, kbID string, state types.SupersedeState) ([]*types.SupersedeCandidate, error)
-	ResolveSupersedeCandidate(ctx context.Context, candidateID string, action types.SupersedeAction) (*types.SupersedeCandidate, error)
+	ResolveSupersedeCandidate(ctx context.Context, candidateID string, action types.SupersedeAction, oldKnowledgeID string) (*types.SupersedeCandidate, error)
 	GetRegulationClause(ctx context.Context, knowledgeID, clauseKey string) (*types.RegulationClauseDetail, error)
 }

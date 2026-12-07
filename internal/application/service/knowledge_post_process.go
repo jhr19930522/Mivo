@@ -224,6 +224,9 @@ func (s *KnowledgePostProcessService) Handle(ctx context.Context, task *asynq.Ta
 		kb.RegulationConfig.IsEnabled() && len(textChunks) > 0
 	enqueuedRegulationMetadata := false
 	enqueuedRegulationSupersede := false
+	enqueuedRegulationEnrich := false
+	enqueuedRegulationTables := false
+	enqueuedRegulationRelations := false
 
 	// Question generation now fans out one subtask per plain text chunk
 	// (mirroring the graph-extract per-chunk pattern) so each chunk's LLM
@@ -387,15 +390,24 @@ func (s *KnowledgePostProcessService) Handle(ctx context.Context, task *asynq.Ta
 	if willSpawnAutoTag {
 		enqueuedAutoTag = s.enqueueAutoTagTask(ctx, payload, attempt)
 	}
-	// Wave 1.4: Queue non-blocking regulatory metadata extraction & same-Space
-	// supersede detection sidecars when Regulation Mode is enabled. Neither owns
-	// a pending-subtask slot so primary completion never stalls on LLM/enrichment.
+	// Wave 1.4 & Wave 2.2-2.4: Queue non-blocking regulatory sidecars when
+	// Regulation Mode is enabled. None of them own a pending-subtask slot so
+	// primary completion never stalls on LLM/enrichment.
 	if willSpawnRegulation {
 		enqueuedRegulationMetadata = enqueueRegulationMetadataTask(
 			ctx, s.taskEnqueuer, payload.TenantID, payload.KnowledgeBaseID, payload.KnowledgeID, payload.Language, attempt,
 		)
-		enqueuedRegulationSupersede = enqueueRegulationSupersedeTask(
-			ctx, s.taskEnqueuer, payload.TenantID, payload.KnowledgeBaseID, payload.KnowledgeID, attempt,
+		// Defer regulation:supersede until handleMetadata persists effective_date / doc_number
+		// so new/old ordering does not race metadata extraction and fall back to upload time.
+		enqueuedRegulationSupersede = false
+		enqueuedRegulationTables = enqueueRegulationTablesTask(
+			ctx, s.taskEnqueuer, payload.TenantID, payload.KnowledgeBaseID, payload.KnowledgeID, payload.Language, attempt,
+		)
+		enqueuedRegulationRelations = enqueueRegulationRelationsTask(
+			ctx, s.taskEnqueuer, payload.TenantID, payload.KnowledgeBaseID, payload.KnowledgeID, payload.Language, attempt, true,
+		)
+		enqueuedRegulationEnrich = enqueueRegulationEnrichTask(
+			ctx, s.taskEnqueuer, payload.TenantID, payload.KnowledgeBaseID, payload.KnowledgeID, payload.Language, attempt,
 		)
 	}
 
@@ -527,6 +539,9 @@ func (s *KnowledgePostProcessService) Handle(ctx context.Context, task *asynq.Ta
 		"enqueued_auto_tag":             enqueuedAutoTag,
 		"enqueued_regulation_metadata":  enqueuedRegulationMetadata,
 		"enqueued_regulation_supersede": enqueuedRegulationSupersede,
+		"enqueued_regulation_enrich":    enqueuedRegulationEnrich,
+		"enqueued_regulation_tables":    enqueuedRegulationTables,
+		"enqueued_regulation_relations": enqueuedRegulationRelations,
 	}
 	s.tracker().EndSpan(ctx, postSpan, postOutput)
 	if wikiSlotOwned && wikiEnqueueErr != nil {

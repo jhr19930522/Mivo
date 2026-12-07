@@ -19,7 +19,7 @@ import (
 type stubRegulationService struct {
 	updateFn  func(ctx context.Context, knowledgeID string, patch *types.RegulationMetadataUpdate) (*types.Knowledge, error)
 	listFn    func(ctx context.Context, kbID string, state types.SupersedeState) ([]*types.SupersedeCandidate, error)
-	resolveFn func(ctx context.Context, candidateID string, action types.SupersedeAction) (*types.SupersedeCandidate, error)
+	resolveFn func(ctx context.Context, candidateID string, action types.SupersedeAction, oldKnowledgeID string) (*types.SupersedeCandidate, error)
 	clauseFn  func(ctx context.Context, knowledgeID, clauseKey string) (*types.RegulationClauseDetail, error)
 }
 
@@ -31,8 +31,8 @@ func (s *stubRegulationService) ListSupersedeCandidates(ctx context.Context, kbI
 	return s.listFn(ctx, kbID, state)
 }
 
-func (s *stubRegulationService) ResolveSupersedeCandidate(ctx context.Context, candidateID string, action types.SupersedeAction) (*types.SupersedeCandidate, error) {
-	return s.resolveFn(ctx, candidateID, action)
+func (s *stubRegulationService) ResolveSupersedeCandidate(ctx context.Context, candidateID string, action types.SupersedeAction, oldKnowledgeID string) (*types.SupersedeCandidate, error) {
+	return s.resolveFn(ctx, candidateID, action, oldKnowledgeID)
 }
 
 func (s *stubRegulationService) GetRegulationClause(ctx context.Context, knowledgeID, clauseKey string) (*types.RegulationClauseDetail, error) {
@@ -54,6 +54,7 @@ func newRegulationHandlerTestRouter(svc *stubRegulationService) *gin.Engine {
 
 func TestRegulationHandler_RequestValidationAndResponseShapes(t *testing.T) {
 	var seenNullDate bool
+	var seenOldKnowledgeID string
 	svc := &stubRegulationService{
 		updateFn: func(_ context.Context, id string, patch *types.RegulationMetadataUpdate) (*types.Knowledge, error) {
 			seenNullDate = patch.EffectiveDateSet && patch.EffectiveDate == nil
@@ -63,17 +64,22 @@ func TestRegulationHandler_RequestValidationAndResponseShapes(t *testing.T) {
 			assert.Equal(t, "kb-1", kbID)
 			assert.Equal(t, types.SupersedeStatePending, state)
 			return []*types.SupersedeCandidate{{
-				ID:              "cand-1",
-				KnowledgeBaseID: kbID,
-				NewKnowledgeID:  "doc-new",
-				OldKnowledgeID:  "doc-old",
-				NewTitle:        "新规",
-				OldTitle:        "旧规",
-				Kind:            types.SupersedeKindNewVersion,
-				State:           types.SupersedeStatePending,
+				ID:                        "cand-1",
+				KnowledgeBaseID:           kbID,
+				NewKnowledgeID:            "doc-new",
+				OldKnowledgeID:            "doc-old",
+				NewTitle:                  "新规",
+				OldTitle:                  "旧规",
+				NewEffectiveDate:          "2025-05-01",
+				OldEffectiveDate:          "2021-01-01",
+				RecommendedNewKnowledgeID: "doc-new",
+				RecommendationReason:      types.SupersedeRecommendationReasonEffectiveDate,
+				Kind:                      types.SupersedeKindNewVersion,
+				State:                     types.SupersedeStatePending,
 			}}, nil
 		},
-		resolveFn: func(_ context.Context, id string, action types.SupersedeAction) (*types.SupersedeCandidate, error) {
+		resolveFn: func(_ context.Context, id string, action types.SupersedeAction, oldKnowledgeID string) (*types.SupersedeCandidate, error) {
+			seenOldKnowledgeID = oldKnowledgeID
 			if action == types.SupersedeActionMarkRepealed && id == "dup-1" {
 				return nil, apperrors.NewBadRequestError("duplicate cannot mark repealed")
 			}
@@ -130,14 +136,25 @@ func TestRegulationHandler_RequestValidationAndResponseShapes(t *testing.T) {
 	assert.True(t, listResp.Success)
 	require.Len(t, listResp.Data, 1)
 	assert.Equal(t, "新规", listResp.Data[0].NewTitle)
+	assert.Equal(t, "2025-05-01", listResp.Data[0].NewEffectiveDate)
+	assert.Equal(t, "2021-01-01", listResp.Data[0].OldEffectiveDate)
+	assert.Equal(t, "doc-new", listResp.Data[0].RecommendedNewKnowledgeID)
 
-	// 4. POST resolve duplicate -> 400 propagated from AppError; missing action -> 400
+	// 4. POST resolve duplicate -> 400 propagated from AppError; missing action -> 400; old_knowledge_id forwarded
 	reqDup := httptest.NewRequest(http.MethodPost, "/api/v1/supersede-candidates/dup-1/resolve",
 		bytes.NewBufferString(`{"action":"mark_repealed"}`))
 	reqDup.Header.Set("Content-Type", "application/json")
 	recDup := httptest.NewRecorder()
 	r.ServeHTTP(recDup, reqDup)
 	assert.Equal(t, http.StatusBadRequest, recDup.Code)
+
+	reqSwap := httptest.NewRequest(http.MethodPost, "/api/v1/supersede-candidates/cand-1/resolve",
+		bytes.NewBufferString(`{"action":"mark_repealed","old_knowledge_id":"doc-new"}`))
+	reqSwap.Header.Set("Content-Type", "application/json")
+	recSwap := httptest.NewRecorder()
+	r.ServeHTTP(recSwap, reqSwap)
+	assert.Equal(t, http.StatusOK, recSwap.Code)
+	assert.Equal(t, "doc-new", seenOldKnowledgeID)
 
 	reqEmpty := httptest.NewRequest(http.MethodPost, "/api/v1/supersede-candidates/cand-1/resolve",
 		bytes.NewBufferString(`{}`))

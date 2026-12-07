@@ -10,9 +10,11 @@ import (
 
 	"github.com/Tencent/WeKnora/internal/application/access"
 	"github.com/Tencent/WeKnora/internal/application/service/regulation"
+	"github.com/Tencent/WeKnora/internal/application/service/retriever"
 	"github.com/Tencent/WeKnora/internal/infrastructure/chunker"
 	"github.com/Tencent/WeKnora/internal/logger"
 	"github.com/Tencent/WeKnora/internal/models/chat"
+	"github.com/Tencent/WeKnora/internal/models/embedding"
 	"github.com/Tencent/WeKnora/internal/tracing/langfuse"
 	"github.com/Tencent/WeKnora/internal/types"
 	"github.com/Tencent/WeKnora/internal/types/interfaces"
@@ -20,9 +22,12 @@ import (
 )
 
 const (
-	regulationBackfillPageSize = 200
-	regulationMetadataSpanName = "postprocess.regulation_metadata"
-	regulationSupersedeSpan    = "postprocess.regulation_supersede"
+	regulationBackfillPageSize  = 200
+	regulationMetadataSpanName  = "postprocess.regulation_metadata"
+	regulationSupersedeSpan     = "postprocess.regulation_supersede"
+	regulationEnrichSpanName    = "postprocess.regulation_enrich"
+	regulationTablesSpanName    = "postprocess.regulation_tables"
+	regulationRelationsSpanName = "postprocess.regulation_relations"
 )
 
 // enqueueRegulationBackfill dispatches an async Space-wide regulation backfill
@@ -138,19 +143,172 @@ func enqueueRegulationSupersedeTask(
 	return true
 }
 
+// enqueueRegulationEnrichTask dispatches a non-blocking Clause semantic
+// enrichment task (`regulation:enrich`) for a single regulation Document.
+func enqueueRegulationEnrichTask(
+	ctx context.Context,
+	enqueuer interfaces.TaskEnqueuer,
+	tenantID uint64,
+	kbID, knowledgeID, language string,
+	attempt int,
+) bool {
+	if enqueuer == nil || strings.TrimSpace(knowledgeID) == "" || strings.TrimSpace(kbID) == "" {
+		return false
+	}
+	payload := types.RegulationEnrichPayload{
+		TenantID:        tenantID,
+		KnowledgeBaseID: kbID,
+		KnowledgeID:     knowledgeID,
+		Language:        language,
+		Attempt:         attempt,
+	}
+	langfuse.InjectTracing(ctx, &payload)
+	body, err := json.Marshal(payload)
+	if err != nil {
+		logger.Warnf(ctx, "[RegulationEnrich] Failed to marshal enrich payload for %s: %v", knowledgeID, err)
+		return false
+	}
+	task := asynq.NewTask(
+		types.TypeRegulationEnrich,
+		body,
+		asynq.Queue(types.QueueSummary),
+		asynq.MaxRetry(2),
+		asynq.Timeout(10*time.Minute),
+	)
+	if _, err := enqueuer.Enqueue(task); err != nil {
+		logger.Warnf(ctx, "[RegulationEnrich] Failed to enqueue clause enrichment for %s: %v", knowledgeID, err)
+		return false
+	}
+	return true
+}
+
+// enqueueRegulationTablesTask dispatches a non-blocking attachment table
+// dual-layer storage & summarization task (`regulation:tables`) for a Document.
+func enqueueRegulationTablesTask(
+	ctx context.Context,
+	enqueuer interfaces.TaskEnqueuer,
+	tenantID uint64,
+	kbID, knowledgeID, language string,
+	attempt int,
+) bool {
+	if enqueuer == nil || strings.TrimSpace(knowledgeID) == "" || strings.TrimSpace(kbID) == "" {
+		return false
+	}
+	payload := types.RegulationTablesPayload{
+		TenantID:        tenantID,
+		KnowledgeBaseID: kbID,
+		KnowledgeID:     knowledgeID,
+		Language:        language,
+		Attempt:         attempt,
+	}
+	langfuse.InjectTracing(ctx, &payload)
+	body, err := json.Marshal(payload)
+	if err != nil {
+		logger.Warnf(ctx, "[RegulationTables] Failed to marshal tables payload for %s: %v", knowledgeID, err)
+		return false
+	}
+	task := asynq.NewTask(
+		types.TypeRegulationTables,
+		body,
+		asynq.Queue(types.QueueSummary),
+		asynq.MaxRetry(2),
+		asynq.Timeout(5*time.Minute),
+	)
+	if _, err := enqueuer.Enqueue(task); err != nil {
+		logger.Warnf(ctx, "[RegulationTables] Failed to enqueue attachment table task for %s: %v", knowledgeID, err)
+		return false
+	}
+	return true
+}
+
+// enqueueRegulationRelationsTask dispatches a non-blocking Clause Relation
+// extraction task (`regulation:relations`) for a single regulation Document.
+func enqueueRegulationRelationsTask(
+	ctx context.Context,
+	enqueuer interfaces.TaskEnqueuer,
+	tenantID uint64,
+	kbID, knowledgeID, language string,
+	attempt int,
+	useLLM bool,
+) bool {
+	if enqueuer == nil || strings.TrimSpace(knowledgeID) == "" || strings.TrimSpace(kbID) == "" {
+		return false
+	}
+	payload := types.RegulationRelationsPayload{
+		TenantID:        tenantID,
+		KnowledgeBaseID: kbID,
+		KnowledgeID:     knowledgeID,
+		UseLLM:          useLLM,
+		Language:        language,
+		Attempt:         attempt,
+	}
+	langfuse.InjectTracing(ctx, &payload)
+	body, err := json.Marshal(payload)
+	if err != nil {
+		logger.Warnf(ctx, "[RegulationRelations] Failed to marshal relations payload for %s: %v", knowledgeID, err)
+		return false
+	}
+	task := asynq.NewTask(
+		types.TypeRegulationRelations,
+		body,
+		asynq.Queue(types.QueueSummary),
+		asynq.MaxRetry(2),
+		asynq.Timeout(5*time.Minute),
+	)
+	if _, err := enqueuer.Enqueue(task); err != nil {
+		logger.Warnf(ctx, "[RegulationRelations] Failed to enqueue clause relations for %s: %v", knowledgeID, err)
+		return false
+	}
+	return true
+}
+
 // KnowledgeRegulationService handles asynchronous Regulatory Compliance tasks:
 //   - regulation:backfill  (Space-wide Regulation Mode backfill)
 //   - regulation:metadata  (deterministic + optional Labeling Model metadata extraction)
 //   - regulation:supersede (same-Space Supersede Candidate detection)
+//   - regulation:enrich    (async Clause semantic enrichment via Labeling Model)
+//   - regulation:tables    (attachment table dual-layer storage + table_summary indexing)
+//   - regulation:relations (Tier 1 regex + Tier 2 LLM Clause Relation extraction)
 type KnowledgeRegulationService struct {
 	kbService        interfaces.KnowledgeBaseService
 	knowledgeService interfaces.KnowledgeService
 	knowledgeRepo    interfaces.KnowledgeRepository
 	chunkRepo        interfaces.ChunkRepository
 	regRepo          interfaces.RegulationRepository
+	clauseRelRepo    interfaces.ClauseRelationRepository
 	modelService     interfaces.ModelService
 	taskEnqueuer     interfaces.TaskEnqueuer
 	spanTracker      SpanTracker
+	retrieveEngine   interfaces.RetrieveEngineRegistry
+	ownership        retriever.TenantStoreOwnership
+	tenantRepo       interfaces.TenantRepository
+	tableIndexer     regulation.TableChunkIndexer
+}
+
+// SetClauseRelationRepository wires the optional ClauseRelationRepository used
+// by `regulation:relations` tasks. Nil-safe for DI container wiring and tests.
+func (s *KnowledgeRegulationService) SetClauseRelationRepository(repo interfaces.ClauseRelationRepository) {
+	if s == nil {
+		return
+	}
+	s.clauseRelRepo = repo
+}
+
+// SetTableIndexDependencies wires optional retrieval engine dependencies used
+// to index `table_summary` chunks during `regulation:tables` tasks. When unset,
+// the handler falls back to resolving them from the sibling KnowledgeBaseService
+// or KnowledgeService instance automatically.
+func (s *KnowledgeRegulationService) SetTableIndexDependencies(
+	registry interfaces.RetrieveEngineRegistry,
+	ownership retriever.TenantStoreOwnership,
+	tenantRepo interfaces.TenantRepository,
+) {
+	if s == nil {
+		return
+	}
+	s.retrieveEngine = registry
+	s.ownership = ownership
+	s.tenantRepo = tenantRepo
 }
 
 // NewKnowledgeRegulationService constructs the unified Regulation Mode task handler.
@@ -195,6 +353,12 @@ func (s *KnowledgeRegulationService) Handle(ctx context.Context, task *asynq.Tas
 		return s.handleMetadata(ctx, task)
 	case types.TypeRegulationSupersede:
 		return s.handleSupersede(ctx, task)
+	case types.TypeRegulationEnrich:
+		return s.handleEnrich(ctx, task)
+	case types.TypeRegulationTables:
+		return s.handleTables(ctx, task)
+	case types.TypeRegulationRelations:
+		return s.handleRelations(ctx, task)
 	default:
 		return fmt.Errorf("unexpected regulation task type: %s", task.Type())
 	}
@@ -269,9 +433,11 @@ func (s *KnowledgeRegulationService) handleBackfill(ctx context.Context, task *a
 				reparsedCount++
 			}
 
-			// 3. Fan out non-blocking metadata extraction and supersede detection tasks.
+			// 3. Fan out non-blocking regulatory sidecar tasks (metadata chains supersede after extraction).
 			enqueueRegulationMetadataTask(ctx, s.taskEnqueuer, payload.TenantID, payload.KnowledgeBaseID, doc.ID, payload.Language, 0)
-			enqueueRegulationSupersedeTask(ctx, s.taskEnqueuer, payload.TenantID, payload.KnowledgeBaseID, doc.ID, 0)
+			enqueueRegulationTablesTask(ctx, s.taskEnqueuer, payload.TenantID, payload.KnowledgeBaseID, doc.ID, payload.Language, 0)
+			enqueueRegulationRelationsTask(ctx, s.taskEnqueuer, payload.TenantID, payload.KnowledgeBaseID, doc.ID, payload.Language, 0, true)
+			enqueueRegulationEnrichTask(ctx, s.taskEnqueuer, payload.TenantID, payload.KnowledgeBaseID, doc.ID, payload.Language, 0)
 			processedCount++
 		}
 
@@ -432,9 +598,17 @@ func (s *KnowledgeRegulationService) handleMetadata(ctx context.Context, task *a
 		return fmt.Errorf("extract regulation metadata for %s: %w", doc.ID, err)
 	}
 
+	// Chain supersede detection strictly after metadata extraction persists
+	// effective_date and doc_number so new/old orientation uses legal dates
+	// rather than racing against upload timestamps.
+	enqueuedSupersede := enqueueRegulationSupersedeTask(
+		ctx, s.taskEnqueuer, payload.TenantID, payload.KnowledgeBaseID, doc.ID, payload.Attempt,
+	)
+
 	s.tracker().EndSpan(ctx, span, types.JSONMap{
-		"used_llm":       res.UsedLLM,
-		"updated_fields": res.UpdatedFields,
+		"used_llm":           res.UsedLLM,
+		"updated_fields":     res.UpdatedFields,
+		"enqueued_supersede": enqueuedSupersede,
 	})
 	return nil
 }
@@ -492,6 +666,362 @@ func (s *KnowledgeRegulationService) handleSupersede(ctx context.Context, task *
 		"detected_count": len(cands),
 	})
 	return nil
+}
+
+func (s *KnowledgeRegulationService) handleEnrich(ctx context.Context, task *asynq.Task) error {
+	var payload types.RegulationEnrichPayload
+	if err := json.Unmarshal(task.Payload(), &payload); err != nil {
+		return fmt.Errorf("unmarshal regulation enrich payload: %w", err)
+	}
+	ctx = types.WithExecutionTenant(ctx, payload.TenantID)
+	if payload.Language != "" {
+		ctx = context.WithValue(ctx, types.LanguageContextKey, payload.Language)
+	}
+
+	parent := s.tracker().LookupStage(ctx, payload.KnowledgeID, payload.Attempt, types.StagePostProcess)
+	span := s.tracker().BeginSubSpan(ctx, parent, regulationEnrichSpanName, types.SpanKindSubSpan, types.JSONMap{
+		"knowledge_base_id": payload.KnowledgeBaseID,
+	})
+	skip := func(reason string) error {
+		s.tracker().EndSpan(ctx, span, types.JSONMap{"skipped": reason})
+		return nil
+	}
+
+	if s.regRepo == nil {
+		return skip("regulation_repo_unwired")
+	}
+
+	doc, kb, skipReason, err := s.loadActiveRegulationDocAndKB(ctx, payload.TenantID, payload.KnowledgeBaseID, payload.KnowledgeID)
+	if err != nil {
+		s.tracker().FailSpan(ctx, span, "REG_ENRICH_LOAD_FAILED", err.Error(), err)
+		return fmt.Errorf("load doc/space for regulation enrich: %w", err)
+	}
+	if skipReason != "" {
+		return skip(skipReason)
+	}
+
+	labelingModel := s.resolveLabelingModel(ctx, kb, doc.ID, "RegulationEnrich")
+	if labelingModel == nil {
+		return skip("no_labeling_model")
+	}
+
+	res, err := regulation.EnrichDocumentClauses(ctx, s.regRepo, s.chunkRepo, doc, labelingModel, regulation.EnrichOptions{
+		ClauseKeys: payload.ClauseKeys,
+		Force:      payload.Force,
+	})
+	if err != nil {
+		s.tracker().FailSpan(ctx, span, "REG_ENRICH_FAILED", err.Error(), err)
+		return fmt.Errorf("enrich regulation clauses for %s: %w", doc.ID, err)
+	}
+
+	s.tracker().EndSpan(ctx, span, types.JSONMap{
+		"total_clauses":  res.TotalClauses,
+		"processed":      res.Processed,
+		"succeeded":      res.Succeeded,
+		"failed":         res.Failed,
+		"skipped":        res.Skipped,
+		"skipped_reason": res.SkippedReason,
+	})
+	return nil
+}
+
+func (s *KnowledgeRegulationService) handleTables(ctx context.Context, task *asynq.Task) error {
+	var payload types.RegulationTablesPayload
+	if err := json.Unmarshal(task.Payload(), &payload); err != nil {
+		return fmt.Errorf("unmarshal regulation tables payload: %w", err)
+	}
+	ctx = types.WithExecutionTenant(ctx, payload.TenantID)
+	if payload.Language != "" {
+		ctx = context.WithValue(ctx, types.LanguageContextKey, payload.Language)
+	}
+
+	parent := s.tracker().LookupStage(ctx, payload.KnowledgeID, payload.Attempt, types.StagePostProcess)
+	span := s.tracker().BeginSubSpan(ctx, parent, regulationTablesSpanName, types.SpanKindSubSpan, types.JSONMap{
+		"knowledge_base_id": payload.KnowledgeBaseID,
+	})
+	skip := func(reason string) error {
+		s.tracker().EndSpan(ctx, span, types.JSONMap{"skipped": reason})
+		return nil
+	}
+
+	if s.chunkRepo == nil {
+		return skip("chunk_repo_unwired")
+	}
+
+	doc, kb, skipReason, err := s.loadActiveRegulationDocAndKB(ctx, payload.TenantID, payload.KnowledgeBaseID, payload.KnowledgeID)
+	if err != nil {
+		s.tracker().FailSpan(ctx, span, "REG_TABLES_LOAD_FAILED", err.Error(), err)
+		return fmt.Errorf("load doc/space for regulation tables: %w", err)
+	}
+	if skipReason != "" {
+		return skip(skipReason)
+	}
+
+	labelingModel := s.resolveLabelingModel(ctx, kb, doc.ID, "RegulationTables")
+	indexer := s.resolveTableIndexer(ctx, kb)
+
+	res, err := regulation.ExtractAndIndexAttachmentTables(ctx, s.chunkRepo, doc, labelingModel, indexer)
+	if err != nil {
+		s.tracker().FailSpan(ctx, span, "REG_TABLES_FAILED", err.Error(), err)
+		return fmt.Errorf("extract regulation attachment tables for %s: %w", doc.ID, err)
+	}
+
+	s.tracker().EndSpan(ctx, span, types.JSONMap{
+		"tables_found":      res.TablesFound,
+		"raw_chunks_saved":  res.RawChunksSaved,
+		"summary_chunks":    res.SummaryChunks,
+		"summary_indexed":   res.SummaryIndexed,
+		"used_llm_count":    res.UsedLLMCount,
+		"fallback_count":    res.FallbackCount,
+		"replaced_old_rows": res.ReplacedOldRows,
+	})
+	return nil
+}
+
+func (s *KnowledgeRegulationService) handleRelations(ctx context.Context, task *asynq.Task) error {
+	var payload types.RegulationRelationsPayload
+	if err := json.Unmarshal(task.Payload(), &payload); err != nil {
+		return fmt.Errorf("unmarshal regulation relations payload: %w", err)
+	}
+	ctx = types.WithExecutionTenant(ctx, payload.TenantID)
+	if payload.Language != "" {
+		ctx = context.WithValue(ctx, types.LanguageContextKey, payload.Language)
+	}
+
+	parent := s.tracker().LookupStage(ctx, payload.KnowledgeID, payload.Attempt, types.StagePostProcess)
+	span := s.tracker().BeginSubSpan(ctx, parent, regulationRelationsSpanName, types.SpanKindSubSpan, types.JSONMap{
+		"knowledge_base_id": payload.KnowledgeBaseID,
+	})
+	skip := func(reason string) error {
+		s.tracker().EndSpan(ctx, span, types.JSONMap{"skipped": reason})
+		return nil
+	}
+
+	if s.clauseRelRepo == nil {
+		return skip("clause_relation_repo_unwired")
+	}
+	if s.chunkRepo == nil {
+		return skip("chunk_repo_unwired")
+	}
+
+	doc, kb, skipReason, err := s.loadActiveRegulationDocAndKB(ctx, payload.TenantID, payload.KnowledgeBaseID, payload.KnowledgeID)
+	if err != nil {
+		s.tracker().FailSpan(ctx, span, "REG_RELATIONS_LOAD_FAILED", err.Error(), err)
+		return fmt.Errorf("load doc/space for regulation relations: %w", err)
+	}
+	if skipReason != "" {
+		return skip(skipReason)
+	}
+
+	tenantPeers := s.listTenantDocumentPeers(ctx, payload.TenantID, kb)
+	var labelingModel chat.Chat
+	if payload.UseLLM {
+		labelingModel = s.resolveLabelingModel(ctx, kb, doc.ID, "RegulationRelations")
+	}
+
+	res, err := regulation.ExtractAndPersistClauseRelations(
+		ctx, s.clauseRelRepo, s.regRepo, s.chunkRepo, doc, tenantPeers, labelingModel,
+	)
+	if err != nil {
+		s.tracker().FailSpan(ctx, span, "REG_RELATIONS_FAILED", err.Error(), err)
+		return fmt.Errorf("extract clause relations for %s: %w", doc.ID, err)
+	}
+
+	s.tracker().EndSpan(ctx, span, types.JSONMap{
+		"regex_edges": res.RegexEdges,
+		"llm_edges":   res.LLMEdges,
+		"used_llm":    res.UsedLLM,
+	})
+	return nil
+}
+
+func (s *KnowledgeRegulationService) loadActiveRegulationDocAndKB(
+	ctx context.Context,
+	tenantID uint64,
+	kbID, knowledgeID string,
+) (*types.Knowledge, *types.KnowledgeBase, string, error) {
+	if s.knowledgeRepo == nil || s.kbService == nil {
+		return nil, nil, "dependencies_unwired", nil
+	}
+	doc, err := s.knowledgeRepo.GetKnowledgeByIDOnly(ctx, knowledgeID)
+	if err != nil {
+		return nil, nil, "", err
+	}
+	if doc == nil || doc.TenantID != tenantID || doc.KnowledgeBaseID != kbID {
+		return nil, nil, "knowledge_not_in_scope", nil
+	}
+	if doc.ParseStatus == types.ParseStatusCancelled ||
+		doc.ParseStatus == types.ParseStatusDeleting ||
+		types.IsFailedParseStatus(doc.ParseStatus) {
+		return nil, nil, "knowledge_not_active", nil
+	}
+
+	kb, err := s.kbService.GetKnowledgeBaseByIDOnly(ctx, kbID)
+	if err != nil {
+		return nil, nil, "", err
+	}
+	if kb == nil || kb.TenantID != tenantID || kb.Type != types.KnowledgeBaseTypeDocument || !kb.IsRegulationModeEnabled() {
+		return nil, nil, "regulation_mode_disabled", nil
+	}
+	return doc, kb, "", nil
+}
+
+func (s *KnowledgeRegulationService) resolveLabelingModel(
+	ctx context.Context,
+	kb *types.KnowledgeBase,
+	docID string,
+	logTag string,
+) chat.Chat {
+	if s.modelService == nil || kb == nil || strings.TrimSpace(kb.SummaryModelID) == "" {
+		return nil
+	}
+	m, err := s.modelService.GetChatModel(ctx, strings.TrimSpace(kb.SummaryModelID))
+	if err != nil {
+		logger.Warnf(ctx, "[%s] Labeling model %s unavailable for %s, continuing without LLM: %v",
+			logTag, kb.SummaryModelID, docID, err)
+		return nil
+	}
+	return m
+}
+
+func (s *KnowledgeRegulationService) listTenantDocumentPeers(
+	ctx context.Context,
+	tenantID uint64,
+	currentKB *types.KnowledgeBase,
+) []*types.Knowledge {
+	if s.knowledgeRepo == nil {
+		return nil
+	}
+	var kbIDs []string
+	seenKB := make(map[string]struct{})
+	if s.kbService != nil {
+		if kbs, err := s.kbService.ListKnowledgeBasesByTenantID(ctx, tenantID); err == nil {
+			for _, kb := range kbs {
+				if kb == nil || kb.Type != types.KnowledgeBaseTypeDocument || kb.ID == "" {
+					continue
+				}
+				if _, ok := seenKB[kb.ID]; !ok {
+					seenKB[kb.ID] = struct{}{}
+					kbIDs = append(kbIDs, kb.ID)
+				}
+			}
+		}
+	}
+	if currentKB != nil && currentKB.ID != "" {
+		if _, ok := seenKB[currentKB.ID]; !ok {
+			kbIDs = append(kbIDs, currentKB.ID)
+		}
+	}
+
+	var peers []*types.Knowledge
+	for _, kbID := range kbIDs {
+		docs, err := s.knowledgeRepo.ListKnowledgeByKnowledgeBaseID(ctx, tenantID, kbID)
+		if err != nil {
+			logger.Warnf(ctx, "[RegulationRelations] Failed to list peer documents in space %s: %v", kbID, err)
+			continue
+		}
+		peers = append(peers, docs...)
+	}
+	return peers
+}
+
+type compositeTableIndexer struct {
+	engine   *retriever.CompositeRetrieveEngine
+	embedder embedding.Embedder
+	kbType   string
+}
+
+func (c *compositeTableIndexer) BatchIndex(ctx context.Context, indexInfoList []*types.IndexInfo) error {
+	if c == nil || c.engine == nil || len(indexInfoList) == 0 {
+		return nil
+	}
+	return c.engine.BatchIndex(ctx, c.embedder, indexInfoList)
+}
+
+func (c *compositeTableIndexer) DeleteByChunkIDList(ctx context.Context, chunkIDs []string) error {
+	if c == nil || c.engine == nil || len(chunkIDs) == 0 {
+		return nil
+	}
+	dim := 0
+	if c.embedder != nil {
+		dim = c.embedder.GetDimensions()
+	}
+	return c.engine.DeleteByChunkIDList(ctx, chunkIDs, dim, c.kbType)
+}
+
+func (s *KnowledgeRegulationService) resolveTableIndexer(
+	ctx context.Context,
+	kb *types.KnowledgeBase,
+) regulation.TableChunkIndexer {
+	if s.tableIndexer != nil {
+		return s.tableIndexer
+	}
+	if kb == nil || (!kb.IsVectorEnabled() && !kb.IsKeywordEnabled()) {
+		return nil
+	}
+
+	registry, ownership, tenantRepo := s.retrieveEngine, s.ownership, s.tenantRepo
+	if registry == nil || tenantRepo == nil {
+		if kbs, ok := s.kbService.(*knowledgeBaseService); ok && kbs != nil {
+			if registry == nil {
+				registry = kbs.retrieveEngine
+			}
+			if ownership == nil {
+				ownership = kbs.ownership
+			}
+			if tenantRepo == nil {
+				tenantRepo = kbs.tenantRepo
+			}
+		}
+	}
+	if registry == nil || tenantRepo == nil {
+		if ks, ok := s.knowledgeService.(*knowledgeService); ok && ks != nil {
+			if registry == nil {
+				registry = ks.retrieveEngine
+			}
+			if ownership == nil {
+				ownership = ks.ownership
+			}
+			if tenantRepo == nil {
+				tenantRepo = ks.tenantRepo
+			}
+		}
+	}
+	if registry == nil {
+		return nil
+	}
+
+	var embedder embedding.Embedder
+	if kb.NeedsEmbeddingModel() {
+		if s.modelService == nil || strings.TrimSpace(kb.EmbeddingModelID) == "" {
+			return nil
+		}
+		var err error
+		embedder, err = s.modelService.GetEmbeddingModel(ctx, strings.TrimSpace(kb.EmbeddingModelID))
+		if err != nil {
+			logger.Warnf(ctx, "[RegulationTables] Embedding model %s unavailable for space %s, saving table chunks without vector index: %v",
+				kb.EmbeddingModelID, kb.ID, err)
+			return nil
+		}
+	}
+
+	indexCtx := ctx
+	if tenantRepo != nil {
+		if tenantInfo, err := tenantRepo.GetTenantByID(ctx, kb.TenantID); err == nil && tenantInfo != nil {
+			indexCtx = context.WithValue(indexCtx, types.TenantInfoContextKey, tenantInfo)
+		}
+	}
+	engine, err := retriever.CreateRetrieveEngineForKB(indexCtx, registry, ownership, kb.TenantID, kb.VectorStoreID)
+	if err != nil {
+		logger.Warnf(ctx, "[RegulationTables] Failed to resolve retrieve engine for space %s, saving table chunks without index: %v",
+			kb.ID, err)
+		return nil
+	}
+	return &compositeTableIndexer{
+		engine:   engine,
+		embedder: embedder,
+		kbType:   kb.Type,
+	}
 }
 
 func joinOrderedChunkContent(chunks []*types.Chunk) string {

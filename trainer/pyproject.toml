@@ -1,0 +1,28 @@
+[build-system]
+requires = ["setuptools>=69.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "mivo-reranker-trainer"
+version = "0.1.0"
+description = "Cloud GPU FlagEmbedding reranker fine-tuning package for Mivo (ADR-0007)"
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = [
+    "torch>=2.5.1,<2.8.0",
+    "FlagEmbedding==1.3.4",
+    "transformers>=4.44.2,<4.52.0",
+    "datasets>=2.21.0,<3.6.0",
+    "accelerate>=0.34.2,<1.7.0",
+    "safetensors>=0.4.5,<0.6.0",
+    "sentencepiece>=0.2.0,<0.3.0",
+    "protobuf>=4.25.0,<6.0.0",
+    "peft>=0.13.2,<0.16.0",
+]
+
+[project.scripts]
+mivo-train-reranker = "train_reranker:main"
+mivo-package-weights = "package_weights:main"
+
+[tool.setuptools]
+py-modules = ["dataset", "package_weights", "train_reranker"]

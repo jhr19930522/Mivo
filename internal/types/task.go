@@ -75,6 +75,8 @@ var queueDefinitions = []QueueDefinition{
 	{Name: QueueSummary, Pool: WorkerPoolEnrichment, Weight: 2, SharedWeight: 2, TaskTypes: []string{
 		TypeSummaryGeneration, TypeDataTableSummary, TypeKnowledgeAutoTag, TypeSpaceAutoTagBackfill, TypeKnowledgeBaseProfile,
 		TypeRegulationBackfill, TypeRegulationMetadata, TypeRegulationSupersede,
+		TypeRegulationEnrich, TypeRegulationRelations, TypeRegulationTables,
+		TypeRegulationSynthesize, TypeRegulationMineNegatives,
 	}},
 	{Name: QueueMultimodal, Pool: WorkerPoolEnrichment, Weight: 1, SharedWeight: 1, TaskTypes: []string{TypeImageMultimodal}},
 	{Name: QueueGraph, Pool: WorkerPoolEnrichment, Weight: 1, SharedWeight: 1, TaskTypes: []string{TypeChunkExtract}},
@@ -263,6 +265,16 @@ const (
 	TypeRegulationMetadata = "regulation:metadata"
 	// TypeRegulationSupersede detects Supersede Candidates comparing a newly parsed regulation Document against peers.
 	TypeRegulationSupersede = "regulation:supersede"
+	// TypeRegulationEnrich enriches regulation Clauses with scenario tags and plain-language interpretations via the Labeling Model.
+	TypeRegulationEnrich = "regulation:enrich"
+	// TypeRegulationRelations extracts directed Clause Relations (regex + optional LLM) for a regulation Document.
+	TypeRegulationRelations = "regulation:relations"
+	// TypeRegulationTables summarizes non-vector-indexed regulation attachment tables into searchable table_summary Chunks.
+	TypeRegulationTables = "regulation:tables"
+	// TypeRegulationSynthesize synthesizes reranker training queries for regulation Clauses via the Teacher Model.
+	TypeRegulationSynthesize = "regulation:synthesize"
+	// TypeRegulationMineNegatives mines hard negative Clauses for active training samples.
+	TypeRegulationMineNegatives = "regulation:mine_negatives"
 )
 
 // MemoryExtractPayload carries everything the background distillation task
@@ -633,6 +645,65 @@ type RegulationSupersedePayload struct {
 	KnowledgeBaseID string `json:"knowledge_base_id"`
 	KnowledgeID     string `json:"knowledge_id"`
 	Attempt         int    `json:"attempt,omitempty"`
+}
+
+// RegulationEnrichPayload identifies a regulation Document whose unenriched
+// Clauses should be annotated with scenario tags and plain interpretations.
+type RegulationEnrichPayload struct {
+	TracingContext
+	TenantID        uint64   `json:"tenant_id"`
+	KnowledgeBaseID string   `json:"knowledge_base_id"`
+	KnowledgeID     string   `json:"knowledge_id"`
+	ClauseKeys      []string `json:"clause_keys,omitempty"`
+	Force           bool     `json:"force,omitempty"`
+	Language        string   `json:"language,omitempty"`
+	Attempt         int      `json:"attempt,omitempty"`
+}
+
+// RegulationRelationsPayload identifies a regulation Document whose outgoing
+// Clause Relations should be extracted and persisted.
+type RegulationRelationsPayload struct {
+	TracingContext
+	TenantID        uint64 `json:"tenant_id"`
+	KnowledgeBaseID string `json:"knowledge_base_id"`
+	KnowledgeID     string `json:"knowledge_id"`
+	UseLLM          bool   `json:"use_llm,omitempty"`
+	Language        string `json:"language,omitempty"`
+	Attempt         int    `json:"attempt,omitempty"`
+}
+
+// RegulationTablesPayload identifies a regulation Document whose raw
+// regulation_table Chunks should be summarized into searchable table_summary Chunks.
+type RegulationTablesPayload struct {
+	TracingContext
+	TenantID        uint64 `json:"tenant_id"`
+	KnowledgeBaseID string `json:"knowledge_base_id"`
+	KnowledgeID     string `json:"knowledge_id"`
+	Language        string `json:"language,omitempty"`
+	Attempt         int    `json:"attempt,omitempty"`
+}
+
+// RegulationSynthesizePayload triggers Teacher Model query synthesis for
+// Clauses in a regulation Document (or Space).
+type RegulationSynthesizePayload struct {
+	TracingContext
+	TenantID        uint64   `json:"tenant_id"`
+	KnowledgeBaseID string   `json:"knowledge_base_id,omitempty"`
+	KnowledgeID     string   `json:"knowledge_id"`
+	ClauseKeys      []string `json:"clause_keys,omitempty"`
+	TeacherModelID  string   `json:"teacher_model_id,omitempty"`
+	MaxClauses      int      `json:"max_clauses,omitempty"`
+	Language        string   `json:"language,omitempty"`
+}
+
+// RegulationMineNegativesPayload triggers hard-negative mining for one or more
+// active Training Samples.
+type RegulationMineNegativesPayload struct {
+	TracingContext
+	TenantID  uint64   `json:"tenant_id"`
+	SampleID  string   `json:"sample_id,omitempty"`
+	SampleIDs []string `json:"sample_ids,omitempty"`
+	TopK      int      `json:"top_k,omitempty"`
 }
 
 // KnowledgeBaseProfilePayload asks the worker to rebuild the generated

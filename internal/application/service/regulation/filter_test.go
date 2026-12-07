@@ -94,6 +94,10 @@ func (s *stubRegulationRepo) UpsertSupersedeCandidate(context.Context, *types.Su
 	return nil
 }
 
+func (s *stubRegulationRepo) OrientSupersedeCandidate(context.Context, string, string, string) (*types.SupersedeCandidate, error) {
+	return nil, nil
+}
+
 func (s *stubRegulationRepo) ListSupersedeCandidatesByKB(context.Context, string, types.SupersedeState) ([]*types.SupersedeCandidate, error) {
 	return nil, nil
 }
@@ -104,6 +108,14 @@ func (s *stubRegulationRepo) GetSupersedeCandidate(context.Context, string) (*ty
 
 func (s *stubRegulationRepo) ResolveSupersedeCandidate(context.Context, string, types.SupersedeState, string) error {
 	return nil
+}
+
+func (s *stubRegulationRepo) UpdateClauseEnrichment(context.Context, string, string, []string, string, string) error {
+	return nil
+}
+
+func (s *stubRegulationRepo) ListUnenrichedClauses(context.Context, string) ([]*types.RegulationClause, error) {
+	return nil, nil
 }
 
 func TestResolveSearchFilter_NilRepoSafe(t *testing.T) {

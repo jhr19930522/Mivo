@@ -19,6 +19,12 @@ var (
 	ErrRegulationClauseNotFound = fmt.Errorf("regulation clause not found: %w", gorm.ErrRecordNotFound)
 	// ErrSupersedeCandidateNotFound indicates no SupersedeCandidate matched the lookup.
 	ErrSupersedeCandidateNotFound = fmt.Errorf("supersede candidate not found: %w", gorm.ErrRecordNotFound)
+	// ErrSupersedeCandidateAlreadyResolved indicates a resolved candidate cannot be flipped.
+	ErrSupersedeCandidateAlreadyResolved = errors.New("supersede candidate is already resolved and cannot be swapped")
+	// ErrSupersedeCandidateConflict indicates flipping would collide with an already-resolved reverse row.
+	ErrSupersedeCandidateConflict = errors.New("reverse supersede candidate pair is already resolved")
+	// ErrSupersedeCandidateMemberMismatch indicates requested IDs do not match the candidate pair.
+	ErrSupersedeCandidateMemberMismatch = errors.New("requested documents do not match supersede candidate pair")
 )
 
 const regulationDateLayout = "2006-01-02"
@@ -232,6 +238,60 @@ func (r *regulationRepository) GetClauseByKey(
 	return &clause, nil
 }
 
+func (r *regulationRepository) UpdateClauseEnrichment(
+	ctx context.Context,
+	knowledgeID, clauseKey string,
+	scenarioTags []string,
+	plainInterpretation, enrichStatus string,
+) error {
+	knowledgeID = strings.TrimSpace(knowledgeID)
+	clauseKey = strings.TrimSpace(clauseKey)
+	if knowledgeID == "" || clauseKey == "" {
+		return errors.New("knowledge_id and clause_key are required")
+	}
+	enrichStatus = strings.TrimSpace(enrichStatus)
+	if !types.IsValidRegulationClauseEnrichStatus(enrichStatus) {
+		return fmt.Errorf("invalid clause enrich_status %q", enrichStatus)
+	}
+
+	cleanedTags := types.StringSliceJSON(cleanNonEmptyStrings(scenarioTags))
+	res := r.db.WithContext(ctx).
+		Model(&types.RegulationClause{}).
+		Where("knowledge_id = ? AND clause_key = ?", knowledgeID, clauseKey).
+		Updates(map[string]any{
+			"scenario_tags":        cleanedTags,
+			"plain_interpretation": strings.TrimSpace(plainInterpretation),
+			"enrich_status":        enrichStatus,
+			"updated_at":           time.Now().UTC(),
+		})
+	if res.Error != nil {
+		return res.Error
+	}
+	if res.RowsAffected == 0 {
+		return ErrRegulationClauseNotFound
+	}
+	return nil
+}
+
+func (r *regulationRepository) ListUnenrichedClauses(
+	ctx context.Context,
+	knowledgeID string,
+) ([]*types.RegulationClause, error) {
+	knowledgeID = strings.TrimSpace(knowledgeID)
+	if knowledgeID == "" {
+		return nil, errors.New("knowledge_id is required")
+	}
+	var clauses []*types.RegulationClause
+	err := r.db.WithContext(ctx).
+		Where("knowledge_id = ? AND enrich_status <> ?", knowledgeID, types.RegulationClauseEnrichCompleted).
+		Order("ordinal ASC, clause_key ASC").
+		Find(&clauses).Error
+	if err != nil {
+		return nil, err
+	}
+	return clauses, nil
+}
+
 func (r *regulationRepository) ListExcludedKnowledgeIDs(
 	ctx context.Context,
 	kbIDs []string,
@@ -422,34 +482,148 @@ func (r *regulationRepository) UpsertSupersedeCandidate(
 			"new_knowledge_id = ? AND old_knowledge_id = ?",
 			candidate.NewKnowledgeID, candidate.OldKnowledgeID,
 		).First(&existing).Error
-		if errors.Is(err, gorm.ErrRecordNotFound) {
-			if candidate.ID == "" {
-				candidate.ID = uuid.NewString()
+		if err == nil {
+			// Preserve existing ID, creation timestamp, and any prior human resolution.
+			candidate.ID = existing.ID
+			candidate.State = existing.State
+			candidate.ResolvedBy = existing.ResolvedBy
+			candidate.ResolvedAt = existing.ResolvedAt
+			candidate.CreatedAt = existing.CreatedAt
+
+			if updateErr := tx.Model(&types.SupersedeCandidate{}).
+				Where("id = ?", existing.ID).
+				Updates(map[string]any{
+					"kind":             candidate.Kind,
+					"title_similarity": candidate.TitleSimilarity,
+					"clause_overlap":   candidate.ClauseOverlap,
+				}).Error; updateErr != nil {
+				return updateErr
 			}
-			if candidate.CreatedAt.IsZero() {
-				candidate.CreatedAt = time.Now().UTC()
-			}
-			return tx.Create(candidate).Error
+			// Prune any redundant reverse pending duplicate created before metadata completed.
+			return tx.Where(
+				"new_knowledge_id = ? AND old_knowledge_id = ? AND id <> ? AND state = ?",
+				candidate.OldKnowledgeID, candidate.NewKnowledgeID, existing.ID, types.SupersedeStatePending,
+			).Delete(&types.SupersedeCandidate{}).Error
 		}
-		if err != nil {
+		if !errors.Is(err, gorm.ErrRecordNotFound) {
 			return err
 		}
 
-		// Preserve existing ID, creation timestamp, and any prior human resolution.
-		candidate.ID = existing.ID
-		candidate.State = existing.State
-		candidate.ResolvedBy = existing.ResolvedBy
-		candidate.ResolvedAt = existing.ResolvedAt
-		candidate.CreatedAt = existing.CreatedAt
+		// Check whether the reverse orientation (old, new) already exists so bulk/out-of-order
+		// metadata completion never leaves duplicate or reversed pairs behind.
+		var reverse types.SupersedeCandidate
+		revErr := tx.Where(
+			"new_knowledge_id = ? AND old_knowledge_id = ?",
+			candidate.OldKnowledgeID, candidate.NewKnowledgeID,
+		).First(&reverse).Error
+		if revErr == nil {
+			// Preserve resolved human decisions verbatim without creating a mirrored pending row.
+			if reverse.State != types.SupersedeStatePending {
+				candidate.ID = reverse.ID
+				candidate.NewKnowledgeID = reverse.NewKnowledgeID
+				candidate.OldKnowledgeID = reverse.OldKnowledgeID
+				candidate.Kind = reverse.Kind
+				candidate.State = reverse.State
+				candidate.ResolvedBy = reverse.ResolvedBy
+				candidate.ResolvedAt = reverse.ResolvedAt
+				candidate.CreatedAt = reverse.CreatedAt
+				return nil
+			}
+			// Re-orient pending row in-place to the refined (new, old) ordering.
+			candidate.ID = reverse.ID
+			candidate.State = reverse.State
+			candidate.ResolvedBy = reverse.ResolvedBy
+			candidate.ResolvedAt = reverse.ResolvedAt
+			candidate.CreatedAt = reverse.CreatedAt
+			return tx.Model(&types.SupersedeCandidate{}).
+				Where("id = ?", reverse.ID).
+				Updates(map[string]any{
+					"new_knowledge_id": candidate.NewKnowledgeID,
+					"old_knowledge_id": candidate.OldKnowledgeID,
+					"kind":             candidate.Kind,
+					"title_similarity": candidate.TitleSimilarity,
+					"clause_overlap":   candidate.ClauseOverlap,
+				}).Error
+		}
+		if !errors.Is(revErr, gorm.ErrRecordNotFound) {
+			return revErr
+		}
+
+		if candidate.ID == "" {
+			candidate.ID = uuid.NewString()
+		}
+		if candidate.CreatedAt.IsZero() {
+			candidate.CreatedAt = time.Now().UTC()
+		}
+		return tx.Create(candidate).Error
+	})
+}
+
+func (r *regulationRepository) OrientSupersedeCandidate(
+	ctx context.Context,
+	id, newKnowledgeID, oldKnowledgeID string,
+) (*types.SupersedeCandidate, error) {
+	id = strings.TrimSpace(id)
+	newKnowledgeID = strings.TrimSpace(newKnowledgeID)
+	oldKnowledgeID = strings.TrimSpace(oldKnowledgeID)
+	if id == "" || newKnowledgeID == "" || oldKnowledgeID == "" {
+		return nil, errors.New("candidate id, new_knowledge_id, and old_knowledge_id are required")
+	}
+
+	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		var cand types.SupersedeCandidate
+		if err := tx.Where("id = ?", id).First(&cand).Error; err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return ErrSupersedeCandidateNotFound
+			}
+			return err
+		}
+
+		sameOrder := cand.NewKnowledgeID == newKnowledgeID && cand.OldKnowledgeID == oldKnowledgeID
+		swappedOrder := cand.NewKnowledgeID == oldKnowledgeID && cand.OldKnowledgeID == newKnowledgeID
+		if !sameOrder && !swappedOrder {
+			return ErrSupersedeCandidateMemberMismatch
+		}
+
+		if sameOrder {
+			// Idempotent no-op; also clean up any stale reverse pending duplicate.
+			return tx.Where(
+				"new_knowledge_id = ? AND old_knowledge_id = ? AND id <> ? AND state = ?",
+				oldKnowledgeID, newKnowledgeID, cand.ID, types.SupersedeStatePending,
+			).Delete(&types.SupersedeCandidate{}).Error
+		}
+
+		if cand.State != types.SupersedeStatePending {
+			return ErrSupersedeCandidateAlreadyResolved
+		}
+
+		var reverse types.SupersedeCandidate
+		revErr := tx.Where(
+			"new_knowledge_id = ? AND old_knowledge_id = ? AND id <> ?",
+			newKnowledgeID, oldKnowledgeID, cand.ID,
+		).First(&reverse).Error
+		if revErr == nil {
+			if reverse.State != types.SupersedeStatePending {
+				return ErrSupersedeCandidateConflict
+			}
+			if delErr := tx.Where("id = ?", reverse.ID).Delete(&types.SupersedeCandidate{}).Error; delErr != nil {
+				return delErr
+			}
+		} else if !errors.Is(revErr, gorm.ErrRecordNotFound) {
+			return revErr
+		}
 
 		return tx.Model(&types.SupersedeCandidate{}).
-			Where("id = ?", existing.ID).
+			Where("id = ?", cand.ID).
 			Updates(map[string]any{
-				"kind":             candidate.Kind,
-				"title_similarity": candidate.TitleSimilarity,
-				"clause_overlap":   candidate.ClauseOverlap,
+				"new_knowledge_id": newKnowledgeID,
+				"old_knowledge_id": oldKnowledgeID,
 			}).Error
 	})
+	if err != nil {
+		return nil, err
+	}
+	return r.GetSupersedeCandidate(ctx, id)
 }
 
 func (r *regulationRepository) ListSupersedeCandidatesByKB(
@@ -467,7 +641,7 @@ func (r *regulationRepository) ListSupersedeCandidatesByKB(
 	if err := query.Order("created_at DESC, id ASC").Find(&candidates).Error; err != nil {
 		return nil, err
 	}
-	if err := r.hydrateSupersedeTitles(ctx, candidates); err != nil {
+	if err := r.hydrateSupersedeDocuments(ctx, candidates); err != nil {
 		return nil, err
 	}
 	return candidates, nil
@@ -485,7 +659,7 @@ func (r *regulationRepository) GetSupersedeCandidate(
 	if err != nil {
 		return nil, err
 	}
-	if err := r.hydrateSupersedeTitles(ctx, []*types.SupersedeCandidate{&candidate}); err != nil {
+	if err := r.hydrateSupersedeDocuments(ctx, []*types.SupersedeCandidate{&candidate}); err != nil {
 		return nil, err
 	}
 	return &candidate, nil
@@ -528,7 +702,7 @@ func (r *regulationRepository) ResolveSupersedeCandidate(
 	return nil
 }
 
-func (r *regulationRepository) hydrateSupersedeTitles(
+func (r *regulationRepository) hydrateSupersedeDocuments(
 	ctx context.Context,
 	candidates []*types.SupersedeCandidate,
 ) error {
@@ -555,37 +729,62 @@ func (r *regulationRepository) hydrateSupersedeTitles(
 		return nil
 	}
 
-	type knowledgeTitleRow struct {
-		ID       string `gorm:"column:id"`
-		Title    string `gorm:"column:title"`
-		FileName string `gorm:"column:file_name"`
-	}
-	var rows []knowledgeTitleRow
+	var docs []types.Knowledge
 	if err := r.db.WithContext(ctx).
 		Unscoped().
 		Model(&types.Knowledge{}).
-		Select("id, title, file_name").
+		Select("id, title, file_name, doc_number, effective_date").
 		Where("id IN ?", ids).
-		Scan(&rows).Error; err != nil {
+		Find(&docs).Error; err != nil {
 		return err
 	}
-	titleByID := make(map[string]string, len(rows))
-	for _, row := range rows {
-		label := strings.TrimSpace(row.Title)
+
+	type docSummary struct {
+		title         string
+		docNumber     string
+		effectiveDate string
+	}
+	summaryByID := make(map[string]docSummary, len(docs))
+	for _, doc := range docs {
+		label := strings.TrimSpace(doc.Title)
 		if label == "" {
-			label = strings.TrimSpace(row.FileName)
+			label = strings.TrimSpace(doc.FileName)
 		}
-		titleByID[row.ID] = label
+		effDate := ""
+		if doc.EffectiveDate != nil && !doc.EffectiveDate.IsZero() {
+			effDate = doc.EffectiveDate.Format(regulationDateLayout)
+		}
+		summaryByID[doc.ID] = docSummary{
+			title:         label,
+			docNumber:     strings.TrimSpace(doc.DocNumber),
+			effectiveDate: effDate,
+		}
 	}
 	for _, c := range candidates {
 		if c == nil {
 			continue
 		}
-		if t, ok := titleByID[c.NewKnowledgeID]; ok {
-			c.NewTitle = t
+		if s, ok := summaryByID[c.NewKnowledgeID]; ok {
+			c.NewTitle = s.title
+			c.NewDocNumber = s.docNumber
+			c.NewEffectiveDate = s.effectiveDate
 		}
-		if t, ok := titleByID[c.OldKnowledgeID]; ok {
-			c.OldTitle = t
+		if s, ok := summaryByID[c.OldKnowledgeID]; ok {
+			c.OldTitle = s.title
+			c.OldDocNumber = s.docNumber
+			c.OldEffectiveDate = s.effectiveDate
+		}
+		c.RecommendedNewKnowledgeID = ""
+		c.RecommendationReason = ""
+		if c.Kind == types.SupersedeKindNewVersion && c.NewEffectiveDate != "" && c.OldEffectiveDate != "" {
+			switch {
+			case c.NewEffectiveDate > c.OldEffectiveDate:
+				c.RecommendedNewKnowledgeID = c.NewKnowledgeID
+				c.RecommendationReason = types.SupersedeRecommendationReasonEffectiveDate
+			case c.OldEffectiveDate > c.NewEffectiveDate:
+				c.RecommendedNewKnowledgeID = c.OldKnowledgeID
+				c.RecommendationReason = types.SupersedeRecommendationReasonEffectiveDate
+			}
 		}
 	}
 	return nil

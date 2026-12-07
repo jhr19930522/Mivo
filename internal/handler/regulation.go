@@ -25,7 +25,8 @@ func NewRegulationHandler(service interfaces.RegulationService) *RegulationHandl
 }
 
 type resolveSupersedeCandidateRequest struct {
-	Action types.SupersedeAction `json:"action" binding:"required"`
+	Action         types.SupersedeAction `json:"action" binding:"required"`
+	OldKnowledgeID string                `json:"old_knowledge_id,omitempty"`
 }
 
 // UpdateKnowledgeRegulationMetadata handles PATCH /api/v1/knowledge/:id/regulation-metadata.
@@ -82,7 +83,7 @@ func (h *RegulationHandler) ResolveSupersedeCandidate(c *gin.Context) {
 		_ = c.Error(apperrors.NewBadRequestError("invalid resolve payload").WithDetails(err.Error()))
 		return
 	}
-	resolved, err := h.service.ResolveSupersedeCandidate(c.Request.Context(), candidateID, req.Action)
+	resolved, err := h.service.ResolveSupersedeCandidate(c.Request.Context(), candidateID, req.Action, req.OldKnowledgeID)
 	if err != nil {
 		writeRegulationHandlerError(c, err)
 		return

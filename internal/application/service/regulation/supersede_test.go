@@ -175,7 +175,7 @@ func TestApplySupersedeResolution_RulesAndDuplicateGuard(t *testing.T) {
 	}
 
 	// mark_repealed on new_version
-	res1, err := ApplySupersedeResolution(ctx, regRepo, candRepeal.ID, types.SupersedeActionMarkRepealed, "editor-1")
+	res1, err := ApplySupersedeResolution(ctx, regRepo, candRepeal.ID, types.SupersedeActionMarkRepealed, "editor-1", "")
 	require.NoError(t, err)
 	assert.Equal(t, types.SupersedeStateMarkedRepealed, res1.State)
 	var d1 types.Knowledge
@@ -184,7 +184,7 @@ func TestApplySupersedeResolution_RulesAndDuplicateGuard(t *testing.T) {
 	assert.Equal(t, types.EffectivenessSourceManual, *d1.EffectivenessSource)
 
 	// mark_partial on new_version
-	res2, err := ApplySupersedeResolution(ctx, regRepo, candPartial.ID, types.SupersedeActionMarkPartial, "editor-1")
+	res2, err := ApplySupersedeResolution(ctx, regRepo, candPartial.ID, types.SupersedeActionMarkPartial, "editor-1", "")
 	require.NoError(t, err)
 	assert.Equal(t, types.SupersedeStateMarkedPartial, res2.State)
 	var d2 types.Knowledge
@@ -193,17 +193,17 @@ func TestApplySupersedeResolution_RulesAndDuplicateGuard(t *testing.T) {
 	assert.Equal(t, types.EffectivenessSourceManual, *d2.EffectivenessSource)
 
 	// Reject mark_repealed / mark_partial on duplicate!
-	_, err = ApplySupersedeResolution(ctx, regRepo, candDup.ID, types.SupersedeActionMarkRepealed, "editor-1")
+	_, err = ApplySupersedeResolution(ctx, regRepo, candDup.ID, types.SupersedeActionMarkRepealed, "editor-1", "")
 	require.Error(t, err)
 	appErr, ok := apperrors.IsAppError(err)
 	require.True(t, ok)
 	assert.Equal(t, 400, appErr.HTTPCode)
 
-	_, err = ApplySupersedeResolution(ctx, regRepo, candDup.ID, types.SupersedeActionMarkPartial, "editor-1")
+	_, err = ApplySupersedeResolution(ctx, regRepo, candDup.ID, types.SupersedeActionMarkPartial, "editor-1", "")
 	require.Error(t, err)
 
 	// dismiss on duplicate succeeds and leaves oldDoc3 unchanged.
-	res3, err := ApplySupersedeResolution(ctx, regRepo, candDup.ID, types.SupersedeActionDismiss, "editor-1")
+	res3, err := ApplySupersedeResolution(ctx, regRepo, candDup.ID, types.SupersedeActionDismiss, "editor-1", "")
 	require.NoError(t, err)
 	assert.Equal(t, types.SupersedeStateDismissed, res3.State)
 	var d3 types.Knowledge
@@ -254,4 +254,94 @@ func TestDetectSupersedeCandidates_AgencyRenameSameTitleClauseKeyOverlap(t *test
 	assert.Equal(t, types.SupersedeKindNewVersion, cands[0].Kind)
 	assert.Equal(t, oldDoc.ID, cands[0].OldKnowledgeID)
 	assert.Equal(t, newDoc.ID, cands[0].NewKnowledgeID)
+	assert.Equal(t, "2019-12-18", cands[0].NewEffectiveDate)
+	assert.Equal(t, "2015-09-01", cands[0].OldEffectiveDate)
+	assert.Equal(t, newDoc.ID, cands[0].RecommendedNewKnowledgeID)
+}
+
+func TestDetectSupersedeCandidates_ReverseUploadSelfHealsAfterMetadataAndSwappedResolve(t *testing.T) {
+	ctx := context.Background()
+	db := newTestRegulationDB(t)
+	regRepo := repository.NewRegulationRepository(db)
+	kRepo := repository.NewKnowledgeRepository(db)
+
+	eff := types.EffectivenessEffective
+	defSrc := types.EffectivenessSourceDefault
+	// 2024 doc uploaded FIRST, without effective_date yet (simulating pending metadata extraction).
+	doc2024 := &types.Knowledge{
+		ID: "doc-2024", TenantID: 1, KnowledgeBaseID: "kb-rev",
+		Title: "商业银行流动性风险管理办法（2024修订）", DocNumber: "金发〔2024〕10号",
+		ParseStatus: types.ParseStatusCompleted, EnableStatus: "enabled",
+		EffectivenessStatus: &eff, EffectivenessSource: &defSrc,
+		CreatedAt: time.Date(2026, 5, 1, 10, 0, 0, 0, time.UTC),
+	}
+	// 2018 doc uploaded SECOND, metadata finishes FIRST with effective_date=2018-07-01.
+	eff2018 := time.Date(2018, 7, 1, 0, 0, 0, 0, time.UTC)
+	doc2018 := &types.Knowledge{
+		ID: "doc-2018", TenantID: 1, KnowledgeBaseID: "kb-rev",
+		Title: "商业银行流动性风险管理办法（2018版）", DocNumber: "银保监会令2018年第3号",
+		ParseStatus: types.ParseStatusCompleted, EnableStatus: "enabled",
+		EffectiveDate: &eff2018, EffectivenessStatus: &eff, EffectivenessSource: &defSrc,
+		CreatedAt: time.Date(2026, 5, 1, 10, 5, 0, 0, time.UTC),
+	}
+	require.NoError(t, db.Create(doc2024).Error)
+	require.NoError(t, db.Create(doc2018).Error)
+
+	// Step 1: 2018 finishes before 2024 has effective_date -> temporary upload-order pair (2018, 2024).
+	firstCands, err := DetectSupersedeCandidates(ctx, regRepo, kRepo, doc2018)
+	require.NoError(t, err)
+	require.Len(t, firstCands, 1)
+	candID := firstCands[0].ID
+	assert.Equal(t, doc2018.ID, firstCands[0].NewKnowledgeID)
+	assert.Equal(t, doc2024.ID, firstCands[0].OldKnowledgeID)
+	assert.Empty(t, firstCands[0].RecommendedNewKnowledgeID, "must not recommend when one effective_date is missing")
+
+	// Step 2: 2024 completes metadata extraction with 2024-09-01; supersede detection runs and flips row in-place!
+	eff2024 := time.Date(2024, 9, 1, 0, 0, 0, 0, time.UTC)
+	require.NoError(t, regRepo.UpdateKnowledgeRegulationMeta(ctx, doc2024.ID, map[string]any{"effective_date": eff2024}))
+	doc2024.EffectiveDate = &eff2024
+
+	// Even when triggered on the OLDER doc (doc2018), symmetric ordering selects doc2024 as newer!
+	healed, err := DetectSupersedeCandidates(ctx, regRepo, kRepo, doc2018)
+	require.NoError(t, err)
+	require.Len(t, healed, 1)
+	assert.Equal(t, candID, healed[0].ID, "should flip existing pending candidate in-place")
+	assert.Equal(t, doc2024.ID, healed[0].NewKnowledgeID)
+	assert.Equal(t, doc2018.ID, healed[0].OldKnowledgeID)
+	assert.Equal(t, "2024-09-01", healed[0].NewEffectiveDate)
+	assert.Equal(t, "2018-07-01", healed[0].OldEffectiveDate)
+	assert.Equal(t, doc2024.ID, healed[0].RecommendedNewKnowledgeID)
+	assert.Equal(t, types.SupersedeRecommendationReasonEffectiveDate, healed[0].RecommendationReason)
+
+	pending, err := regRepo.ListSupersedeCandidatesByKB(ctx, "kb-rev", types.SupersedeStatePending)
+	require.NoError(t, err)
+	require.Len(t, pending, 1, "must never leave duplicate mirrored pending rows")
+
+	// Step 3: Resolve rejects unrelated old_knowledge_id (400).
+	_, err = ApplySupersedeResolution(ctx, regRepo, candID, types.SupersedeActionMarkRepealed, "editor-1", "unrelated-doc")
+	require.Error(t, err)
+	appErr, ok := apperrors.IsAppError(err)
+	require.True(t, ok)
+	assert.Equal(t, 400, appErr.HTTPCode)
+
+	// Step 4: Operator manually swaps and marks doc2024 as partially_amended (overriding orientation).
+	resolved, err := ApplySupersedeResolution(ctx, regRepo, candID, types.SupersedeActionMarkPartial, "editor-1", doc2024.ID)
+	require.NoError(t, err)
+	assert.Equal(t, types.SupersedeStateMarkedPartial, resolved.State)
+	assert.Equal(t, doc2018.ID, resolved.NewKnowledgeID)
+	assert.Equal(t, doc2024.ID, resolved.OldKnowledgeID)
+
+	var reloaded2024, reloaded2018 types.Knowledge
+	require.NoError(t, db.First(&reloaded2024, "id = ?", doc2024.ID).Error)
+	require.NoError(t, db.First(&reloaded2018, "id = ?", doc2018.ID).Error)
+	assert.Equal(t, types.EffectivenessPartiallyAmended, *reloaded2024.EffectivenessStatus)
+	assert.Equal(t, types.EffectivenessSourceManual, *reloaded2024.EffectivenessSource)
+	assert.Equal(t, types.EffectivenessEffective, *reloaded2018.EffectivenessStatus)
+
+	// Step 5: Re-running detection afterwards preserves the resolved pair and creates zero new pending rows.
+	_, err = DetectSupersedeCandidates(ctx, regRepo, kRepo, doc2024)
+	require.NoError(t, err)
+	pendingAfter, err := regRepo.ListSupersedeCandidatesByKB(ctx, "kb-rev", types.SupersedeStatePending)
+	require.NoError(t, err)
+	assert.Empty(t, pendingAfter)
 }

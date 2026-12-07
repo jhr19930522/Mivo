@@ -30,6 +30,7 @@ services:
       - "${FRONTEND_PORT:-80}:80"
     environment:
       - MAX_FILE_SIZE_MB=${MAX_FILE_SIZE_MB:-50}
+      - MAX_MODEL_ARCHIVE_SIZE=${MAX_MODEL_ARCHIVE_SIZE:-4096M}
       - DEFAULT_LOCALE=${DEFAULT_LOCALE:-zh-CN}
       - VITE_MIVO_WORKBENCH_ONLY=${VITE_MIVO_WORKBENCH_ONLY:-true}
       - APP_HOST=${APP_HOST:-app}
@@ -59,6 +60,7 @@ services:
     volumes:
       - data-files:/data/files
       - docreader-tmp:/tmp/docreader:ro
+      - ${MIVO_RERANKER_MODELS_DIR:-./models/reranker}:/models/reranker
       - ./config/config.yaml:/app/config/config.yaml:ro
       - ${MIVO_BUILTIN_MODELS_FILE:-./config/builtin_models.mivo.yaml.example}:/app/config/builtin_models.yaml:ro
     healthcheck:
@@ -104,6 +106,8 @@ services:
       - EMBEDDING_API_KEY=${EMBEDDING_API_KEY:-local-tei}
       - RERANK_BASE_URL=${RERANK_BASE_URL:-http://bge-reranker:80}
       - RERANK_API_KEY=${RERANK_API_KEY:-}
+      - MIVO_RERANKER_MODELS_DIR=/models/reranker
+      - MIVO_RERANKER_INTERNAL_TOKEN=${MIVO_RERANKER_INTERNAL_TOKEN:-}
       # Keep embedding request batch small so RTX 5060 8GB never OOMs during bulk ingestion
       - BATCH_EMBED_SIZE=${BATCH_EMBED_SIZE:-8}
       # Cap Asynq ingestion/enrichment worker concurrency to 1-2 for local CPU & 8GB VRAM stability
@@ -227,9 +231,16 @@ services:
       - mivo-network
     restart: unless-stopped
 
-  # Resident GPU Rerank Service: BAAI/bge-reranker-v2-m3 (FP16) on RTX 5060 8GB (Blackwell sm_120, CUDA 12.8+)
+  # Hot-Reloadable TEI-Compatible GPU Rerank Service: BAAI/bge-reranker-v2-m3 (FP16) on RTX 5060 8GB (ADR-0006 & ADR-0008)
   bge-reranker:
-    image: ${MIVO_TEI_IMAGE:-ghcr.io/huggingface/text-embeddings-inference:120-1.10}
+    image: mivo/reranker:${MIVO_IMAGE_TAG:-local}
+    build:
+      context: ./mivo-reranker
+      dockerfile: Dockerfile
+      args:
+        - APT_MIRROR=${APT_MIRROR:-}
+        - PIP_INDEX_URL=${PIP_INDEX_URL:-}
+        - TORCH_INDEX_URL=${TORCH_INDEX_URL:-https://download.pytorch.org/whl/cu128}
     container_name: Mivo-bge-reranker
     expose:
       - "80"
@@ -237,23 +248,20 @@ services:
       - "127.0.0.1:${BGE_RERANKER_PORT:-8092}:80"
     volumes:
       - hf-cache:/data
+      - ${MIVO_RERANKER_MODELS_DIR:-./models/reranker}:/models/reranker
     environment:
+      - HF_HOME=/data
       - HF_ENDPOINT=${HF_ENDPOINT:-https://huggingface.co}
       - HUGGING_FACE_HUB_TOKEN=${HUGGING_FACE_HUB_TOKEN:-}
-    command:
-      - --model-id
-      - BAAI/bge-reranker-v2-m3
-      - --dtype
-      - float16
-      - --auto-truncate
-      - --max-batch-tokens
-      - ${BGE_RERANKER_MAX_BATCH_TOKENS:-2048}
-      - --max-client-batch-size
-      - ${BGE_RERANKER_MAX_CLIENT_BATCH_SIZE:-32}
-      - --max-batch-requests
-      - ${BGE_RERANKER_MAX_BATCH_REQUESTS:-4}
-      - --max-concurrent-requests
-      - ${BGE_RERANKER_MAX_CONCURRENT_REQUESTS:-16}
+      - MIVO_RERANKER_MODEL_ID=${BGE_RERANKER_MODEL_ID:-BAAI/bge-reranker-v2-m3}
+      - MIVO_RERANKER_MODELS_DIR=/models/reranker
+      - MIVO_RERANKER_INTERNAL_TOKEN=${MIVO_RERANKER_INTERNAL_TOKEN:-}
+      - MIVO_RERANKER_DTYPE=${BGE_RERANKER_DTYPE:-float16}
+      - MAX_BATCH_TOKENS=${BGE_RERANKER_MAX_BATCH_TOKENS:-2048}
+      - MAX_CLIENT_BATCH_SIZE=${BGE_RERANKER_MAX_CLIENT_BATCH_SIZE:-32}
+      - MAX_LENGTH=${BGE_RERANKER_MAX_LENGTH:-512}
+      - RERANK_API_KEY=${RERANK_API_KEY:-}
+      - PORT=80
     deploy:
       resources:
         reservations:

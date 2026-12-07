@@ -607,6 +607,44 @@ export default {
       sourcePanePlaceholderTitle: '条項の引用をクリックして原文を確認',
       sourcePanePlaceholderDesc: '左側の回答内の規程または条項バッジをクリックすると、該当するPDFページまたは表の行にジャンプして強調表示します。',
       closeSplitPane: 'レビューモードを終了'
+    },
+    citationCorrection: {
+      actionLabel: '引用補正',
+      actionShort: '引用補正',
+      dialogTitle: '引用補正',
+      dialogDesc: 'この引用条項を誤検索として記録し、必要に応じて正しい条項を紐づけて共有検索モデルの学習根拠とします。',
+      misRetrievedBadge: '誤検索',
+      unknownDocument: '引用ドキュメント',
+      wrongDocumentIdLabel: 'ドキュメント ID:',
+      wrongClauseLabel: '引用条項:',
+      wrongChunkFallbackLabel: '引用チャンク:',
+      queryLabel: '検索クエリ',
+      queryPlaceholder: 'この引用を発生させた質問を入力または補完してください…',
+      bindCorrectTitle: '正しい条項を紐づけ（任意）',
+      bindCorrectHint: '空欄のままなら誤検索のみを記録します。正しいドキュメント ID と条項キーの両方を入力すると学習サンプルが生成されます。',
+      useSameDocument: '現在のドキュメントを使用',
+      correctDocumentLabel: '正しいドキュメント ID',
+      correctDocumentPlaceholder: '正しいドキュメント ID を入力',
+      correctClauseLabel: '正しい条項キー',
+      correctClausePlaceholder: '例: art_20_p2',
+      previewClause: '条項をプレビュー',
+      clausePreviewNotFound: '該当する条項が見つかりません。',
+      clausePreviewFailed: '条項のプレビューに失敗しました。',
+      trapCandidateLabel: 'ゴールデンデータセットのトラップ問題候補に推薦',
+      trapCandidateHint: '混同しやすいクエリとしてシステム管理者のローカル評価用ゴールデンデータセット候補に記録します。',
+      submit: '引用補正を送信',
+      submitSuccess: '引用補正を記録しました。',
+      submitSuccessWithSample: '引用補正を記録し、学習サンプルに追加しました。',
+      submitFailed: '引用補正の送信に失敗しました。',
+      errors: {
+        queryRequired: '検索クエリを入力してください。',
+        wrongDocumentRequired: '引用ドキュメント ID が不足しています。',
+        wrongClauseRequired: '引用条項キーが不足しています。',
+        correctPairRequired: '正しいドキュメント ID と条項キーは両方入力するか、両方空欄にしてください。',
+        sameAsWrong: '正しい条項には誤検索された条項と同じものを指定できません。',
+        forbiddenTitle: '編集者以上の権限が必要です',
+        forbiddenEditorRequired: '引用補正を送信するには、このスペースの編集者（Editor）またはスペース管理者の権限が必要です。'
+      }
     }
   }
 }

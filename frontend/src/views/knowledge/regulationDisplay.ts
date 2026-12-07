@@ -148,6 +148,93 @@ export function isDuplicateCandidate(candidate: Pick<SupersedeCandidate, 'kind'>
   return candidate.kind === 'duplicate'
 }
 
+export interface ResolvedSupersedePair {
+  newKnowledgeId: string
+  oldKnowledgeId: string
+  newTitle: string
+  oldTitle: string
+  newDocNumber: string
+  oldDocNumber: string
+  newEffectiveDate: string
+  oldEffectiveDate: string
+  recommendedNewKnowledgeId: string | null
+  isSwappedFromStored: boolean
+  autoRecommendedSwapped: boolean
+  matchesRecommendation: boolean | null
+}
+
+function normalizeCalendarDate(raw?: string | null): string {
+  if (typeof raw !== 'string') return ''
+  const match = raw.trim().match(/^(\d{4}-\d{2}-\d{2})/)
+  return match ? match[1] : ''
+}
+
+/**
+ * Resolves the displayed (new, old) pairing and effective-date recommendation for
+ * a Supersede Candidate. When both Documents have distinct effective dates, the
+ * strictly later effective date is recommended as the newer Document and used as
+ * the default top slot on pending `new_version` candidates (even for legacy rows
+ * saved before metadata extraction completed). An explicit user swap override
+ * always takes precedence for display and resolution.
+ */
+export function resolveSupersedeCandidatePair(
+  candidate: SupersedeCandidate,
+  userSwappedOverride?: boolean,
+): ResolvedSupersedePair {
+  const storedNewDate = normalizeCalendarDate(candidate.new_effective_date)
+  const storedOldDate = normalizeCalendarDate(candidate.old_effective_date)
+  const storedNewTitle = candidate.new_title?.trim() || candidate.new_knowledge_id
+  const storedOldTitle = candidate.old_title?.trim() || candidate.old_knowledge_id
+  const storedNewDocNumber = candidate.new_doc_number?.trim() || ''
+  const storedOldDocNumber = candidate.old_doc_number?.trim() || ''
+
+  let recommendedNewKnowledgeId: string | null = null
+  if (!isDuplicateCandidate(candidate)) {
+    const serverRec = candidate.recommended_new_knowledge_id?.trim()
+    if (serverRec === candidate.new_knowledge_id || serverRec === candidate.old_knowledge_id) {
+      recommendedNewKnowledgeId = serverRec
+    } else if (storedNewDate && storedOldDate && storedNewDate !== storedOldDate) {
+      recommendedNewKnowledgeId =
+        storedNewDate > storedOldDate ? candidate.new_knowledge_id : candidate.old_knowledge_id
+    }
+  }
+
+  const defaultSwapped =
+    !isDuplicateCandidate(candidate) &&
+    candidate.state === 'pending' &&
+    recommendedNewKnowledgeId === candidate.old_knowledge_id
+
+  const isSwappedFromStored = isDuplicateCandidate(candidate)
+    ? false
+    : typeof userSwappedOverride === 'boolean'
+      ? userSwappedOverride
+      : defaultSwapped
+
+  const newKnowledgeId = isSwappedFromStored
+    ? candidate.old_knowledge_id
+    : candidate.new_knowledge_id
+  const oldKnowledgeId = isSwappedFromStored
+    ? candidate.new_knowledge_id
+    : candidate.old_knowledge_id
+
+  return {
+    newKnowledgeId,
+    oldKnowledgeId,
+    newTitle: isSwappedFromStored ? storedOldTitle : storedNewTitle,
+    oldTitle: isSwappedFromStored ? storedNewTitle : storedOldTitle,
+    newDocNumber: isSwappedFromStored ? storedOldDocNumber : storedNewDocNumber,
+    oldDocNumber: isSwappedFromStored ? storedNewDocNumber : storedOldDocNumber,
+    newEffectiveDate: isSwappedFromStored ? storedOldDate : storedNewDate,
+    oldEffectiveDate: isSwappedFromStored ? storedNewDate : storedOldDate,
+    recommendedNewKnowledgeId,
+    isSwappedFromStored,
+    autoRecommendedSwapped:
+      isSwappedFromStored && defaultSwapped && typeof userSwappedOverride !== 'boolean',
+    matchesRecommendation:
+      recommendedNewKnowledgeId === null ? null : newKnowledgeId === recommendedNewKnowledgeId,
+  }
+}
+
 export function canResolveSupersedeCandidates(
   role?: string | null,
   fallbackCanEdit = false,

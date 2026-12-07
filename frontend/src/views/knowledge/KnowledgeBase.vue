@@ -2890,14 +2890,26 @@ const syncDocumentSummaryState = (state: { id?: string; summary_status?: string;
 const syncDocumentRegulationMetadata = (state: { id?: string } & RegulationMetadataSnapshot) => {
   if (!state?.id) return;
   const card = (cardList.value || []).find((item: any) => item.id === state.id) as any;
-  if (!card) return;
-  card.doc_number = state.doc_number || '';
-  card.issuing_authority = state.issuing_authority || '';
-  card.effective_date = state.effective_date ?? null;
-  card.effectiveness_status = state.effectiveness_status ?? null;
-  card.effectiveness_source = state.effectiveness_source ?? null;
-  card.business_lines = Array.isArray(state.business_lines) ? [...state.business_lines] : [];
-  card.regulation_meta_source = state.regulation_meta_source ? { ...state.regulation_meta_source } : {};
+  const prevDocNumber = card ? (card.doc_number || '') : '';
+  const prevEffectiveDate = card ? (card.effective_date ?? null) : null;
+  const nextDocNumber = state.doc_number || '';
+  const nextEffectiveDate = state.effective_date ?? null;
+  if (card) {
+    card.doc_number = nextDocNumber;
+    card.issuing_authority = state.issuing_authority || '';
+    card.effective_date = nextEffectiveDate;
+    card.effectiveness_status = state.effectiveness_status ?? null;
+    card.effectiveness_source = state.effectiveness_source ?? null;
+    card.business_lines = Array.isArray(state.business_lines) ? [...state.business_lines] : [];
+    card.regulation_meta_source = state.regulation_meta_source ? { ...state.regulation_meta_source } : {};
+  }
+  if (
+    isRegulationMode.value
+    && kbId.value
+    && (prevEffectiveDate !== nextEffectiveDate || prevDocNumber !== nextDocNumber)
+  ) {
+    void loadSupersedeCandidates(kbId.value);
+  }
 };
 
 const handleSupersedeResolved = async (payload: {
@@ -2913,7 +2925,10 @@ const handleSupersedeResolved = async (payload: {
   if (
     isCardDetails.value
     && details.id
-    && payload?.candidate?.old_knowledge_id === details.id
+    && (
+      payload?.candidate?.old_knowledge_id === details.id
+      || payload?.candidate?.new_knowledge_id === details.id
+    )
   ) {
     getCardDetails({ id: details.id });
   }
