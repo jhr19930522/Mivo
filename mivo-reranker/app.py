@@ -29,6 +29,17 @@ from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 from typing import Any, Mapping
 
+# Module-level optional FastAPI import ensures stringified PEP 563 annotations
+# (`request: Request`, `-> JSONResponse`) resolve in `typing.get_type_hints()`
+# instead of being treated by FastAPI as required query parameters.
+try:
+    from fastapi import FastAPI, Request
+    from fastapi.responses import JSONResponse
+except ImportError:  # pragma: no cover - offline stdlib test environment
+    FastAPI = None  # type: ignore[assignment,misc]
+    Request = None  # type: ignore[assignment,misc]
+    JSONResponse = None  # type: ignore[assignment,misc]
+
 try:
     from model_manager import (
         BatchLimitExceededError,
@@ -468,8 +479,8 @@ class RerankerASGIApp:
 
 
 def _create_fastapi_app(service: RerankerHTTPService, *, auto_load_on_startup: bool = True) -> Any:
-    from fastapi import FastAPI, Request
-    from fastapi.responses import JSONResponse
+    if FastAPI is None or Request is None or JSONResponse is None:
+        raise ImportError("fastapi is required for _create_fastapi_app")
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI):
