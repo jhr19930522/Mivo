@@ -30,6 +30,7 @@ from model_manager import (
     TokenizationError,
     plan_micro_batches,
     release_vram,
+    resolve_cached_hf_snapshot,
     sigmoid,
 )
 
@@ -769,6 +770,47 @@ class MivoRerankerTests(unittest.TestCase):
         status, _ = _req(asgi_app, "GET", "/health")
         self.assertEqual(status, 503)
         self.assertTrue(all(b.closed for b in self.loaded_backends))
+
+    def test_resolve_cached_hf_snapshot_supports_tei_and_hub_layouts(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            # 1. Local directory always returns local_files_only=True.
+            local_dir = root / "local-ckpt"
+            local_dir.mkdir()
+            self.assertEqual(
+                resolve_cached_hf_snapshot(str(local_dir), env={}),
+                (str(local_dir), True),
+            )
+
+            # 2. TEI direct root layout ($HF_HOME/models--org--repo/snapshots/<rev>).
+            tei_snap = root / "models--BAAI--bge-reranker-v2-m3" / "snapshots" / "rev123"
+            tei_snap.mkdir(parents=True)
+            (tei_snap / "config.json").write_text('{"model_type":"xlm-roberta"}', encoding="utf-8")
+            # Incomplete without weights/tokenizer -> falls back to Hub repo ID.
+            self.assertEqual(
+                resolve_cached_hf_snapshot("BAAI/bge-reranker-v2-m3", env={"HF_HOME": str(root)}),
+                ("BAAI/bge-reranker-v2-m3", False),
+            )
+            (tei_snap / "model.safetensors").write_bytes(b"stub")
+            (tei_snap / "tokenizer.json").write_text("{}", encoding="utf-8")
+            self.assertEqual(
+                resolve_cached_hf_snapshot("BAAI/bge-reranker-v2-m3", env={"HF_HOME": str(root)}),
+                (str(tei_snap), True),
+            )
+
+            # 3. Standard $HF_HOME/hub layout takes precedence over direct TEI root.
+            hub_snap = root / "hub" / "models--BAAI--bge-reranker-v2-m3" / "snapshots" / "rev456"
+            hub_snap.mkdir(parents=True)
+            (hub_snap / "config.json").write_text('{"model_type":"xlm-roberta"}', encoding="utf-8")
+            (hub_snap / "model.safetensors").write_bytes(b"stub")
+            (hub_snap / "tokenizer.json").write_text("{}", encoding="utf-8")
+            refs_dir = root / "hub" / "models--BAAI--bge-reranker-v2-m3" / "refs"
+            refs_dir.mkdir(parents=True)
+            (refs_dir / "main").write_text("rev456\n", encoding="utf-8")
+            self.assertEqual(
+                resolve_cached_hf_snapshot("BAAI/bge-reranker-v2-m3", env={"HF_HOME": str(root)}),
+                (str(hub_snap), True),
+            )
 
 
 if __name__ == "__main__":

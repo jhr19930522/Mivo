@@ -222,10 +222,21 @@ class TransformersRerankerBackend:
         self.device = resolved_device
         self.dtype = str(resolved_dtype)
         self.max_length = max_length
-        self._tokenizer = AutoTokenizer.from_pretrained(model_source)
+        resolved_source, local_only = resolve_cached_hf_snapshot(model_source)
+        if resolved_source != model_source:
+            logger.info(
+                "Resolved HuggingFace model %s to cached local snapshot %s (local_files_only=True)",
+                model_source,
+                resolved_source,
+            )
+        self._tokenizer = AutoTokenizer.from_pretrained(
+            resolved_source,
+            local_files_only=local_only,
+        )
         self._model = AutoModelForSequenceClassification.from_pretrained(
-            model_source,
+            resolved_source,
             torch_dtype=resolved_dtype,
+            local_files_only=local_only,
         )
         self._model.to(resolved_device)
         self._model.eval()
@@ -299,6 +310,103 @@ class TransformersRerankerBackend:
     def close(self) -> None:
         self._model = None
         self._tokenizer = None
+
+
+_WEIGHT_FILENAMES = (
+    "model.safetensors",
+    "model.safetensors.index.json",
+    "pytorch_model.bin",
+    "pytorch_model.bin.index.json",
+)
+_TOKENIZER_FILENAMES = (
+    "tokenizer.json",
+    "sentencepiece.bpe.model",
+    "tokenizer_config.json",
+)
+
+
+def _is_complete_snapshot_dir(path: Path) -> bool:
+    if not path.is_dir():
+        return False
+    if not (path / "config.json").is_file():
+        return False
+    has_weights = any((path / name).is_file() for name in _WEIGHT_FILENAMES)
+    has_tokenizer = any((path / name).is_file() for name in _TOKENIZER_FILENAMES)
+    return has_weights and has_tokenizer
+
+
+def resolve_cached_hf_snapshot(
+    model_source: str,
+    env: dict[str, str] | None = None,
+) -> tuple[str, bool]:
+    """Resolve ``model_source`` to a read-only local snapshot directory when cached.
+
+    Supports both standard ``huggingface_hub`` cache layouts (``$HF_HOME/hub/models--*``)
+    and TEI's direct root layout (``$HF_HOME/models--*``) so non-root ``USER mivo``
+    can load pre-cached weights from a shared root-owned ``hf-cache`` volume without
+    creating ``.locks`` directories or re-downloading from HuggingFace Hub.
+    """
+    src = model_source.strip()
+    if not src:
+        return model_source, False
+    local_path = Path(src)
+    if local_path.is_dir():
+        return str(local_path), True
+
+    # Only probe Hub caches for simple `org/repo` or `repo` identifiers.
+    if os.path.isabs(src) or ".." in Path(src).parts:
+        return model_source, False
+
+    environ = os.environ if env is None else env
+    roots: list[Path] = []
+    seen: set[str] = set()
+    for raw in (
+        environ.get("HF_HUB_CACHE", ""),
+        environ.get("HUGGINGFACE_HUB_CACHE", ""),
+    ):
+        trimmed = raw.strip()
+        if trimmed and trimmed not in seen:
+            seen.add(trimmed)
+            roots.append(Path(trimmed))
+    hf_home = environ.get("HF_HOME", "").strip()
+    if hf_home:
+        for candidate_root in (str(Path(hf_home) / "hub"), hf_home):
+            if candidate_root not in seen:
+                seen.add(candidate_root)
+                roots.append(Path(candidate_root))
+
+    repo_folder = f"models--{src.replace('/', '--')}"
+    for root in roots:
+        repo_dir = root / repo_folder
+        snapshots_dir = repo_dir / "snapshots"
+        if not snapshots_dir.is_dir():
+            continue
+
+        # Prefer revision pinned by refs/main when present and complete.
+        ref_main = repo_dir / "refs" / "main"
+        if ref_main.is_file():
+            try:
+                rev = ref_main.read_text(encoding="utf-8").strip()
+            except OSError:
+                rev = ""
+            if rev and "/" not in rev and "\\" not in rev and rev not in (".", ".."):
+                pinned = snapshots_dir / rev
+                if _is_complete_snapshot_dir(pinned):
+                    return str(pinned), True
+
+        try:
+            candidates = sorted(
+                (p for p in snapshots_dir.iterdir() if p.is_dir()),
+                key=lambda p: p.stat().st_mtime,
+                reverse=True,
+            )
+        except OSError:
+            continue
+        for snap in candidates:
+            if _is_complete_snapshot_dir(snap):
+                return str(snap), True
+
+    return model_source, False
 
 
 def load_transformers_backend(
