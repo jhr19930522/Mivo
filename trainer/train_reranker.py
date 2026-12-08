@@ -14,10 +14,13 @@ from __future__ import annotations
 import argparse
 import importlib.util
 import json
+import os
 import shlex
+import shutil
 import subprocess
 import sys
 import tempfile
+from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -38,6 +41,38 @@ except ImportError:
         validate_version_tag,
         verify_weights_archive,
     )
+
+
+# Disable TensorFlow/Flax auto-imports inside transformers so pre-installed
+# cloud image TensorFlow packages (e.g. protobuf 6.x on Google Colab) do not
+# collide with trainer/requirements.txt's protobuf<6 constraint.
+DEFAULT_TRAINING_ENV: dict[str, str] = {
+    "USE_TF": "0",
+    "USE_FLAX": "0",
+    "USE_TORCH": "1",
+    "TRANSFORMERS_NO_TF": "1",
+    "TRANSFORMERS_NO_FLAX": "1",
+}
+
+
+def build_training_env(base_env: Mapping[str, str] | None = None) -> dict[str, str]:
+    """Build subprocess environment variables for FlagEmbedding PyTorch runs."""
+    env = dict(os.environ if base_env is None else base_env)
+    for key, value in DEFAULT_TRAINING_ENV.items():
+        env.setdefault(key, value)
+    return env
+
+
+def _resolve_torchrun_executable(python_executable: str | None = None) -> str:
+    """Resolve ``torchrun`` from PATH or alongside the active Python binary."""
+    if shutil.which("torchrun"):
+        return "torchrun"
+    py_dir = Path(python_executable or sys.executable).parent
+    for candidate_name in ("torchrun", "torchrun.exe"):
+        candidate = py_dir / candidate_name
+        if candidate.is_file():
+            return str(candidate)
+    return "torchrun"
 
 
 @dataclass(frozen=True)
@@ -70,22 +105,21 @@ def build_flagembedding_command(
     train_samples: int,
     python_executable: str | None = None,
 ) -> list[str]:
-    """Build the FlagEmbedding encoder-only reranker fine-tuning CLI command."""
-    py = python_executable or sys.executable
-    if config.nproc_per_node > 1:
-        cmd: list[str] = [
-            "torchrun",
-            "--nproc_per_node",
-            str(config.nproc_per_node),
-            "-m",
-            "FlagEmbedding.finetune.reranker.encoder_only.base",
-        ]
-    else:
-        cmd = [
-            py,
-            "-m",
-            "FlagEmbedding.finetune.reranker.encoder_only.base",
-        ]
+    """Build the FlagEmbedding encoder-only reranker fine-tuning CLI command.
+
+    Always launches via ``torchrun --standalone`` (even when ``nproc_per_node == 1``)
+    because ``FlagEmbedding==1.3.4`` calls ``torch.distributed.get_rank()``
+    unconditionally inside ``AbsDataset``.
+    """
+    _ = python_executable  # Retained for signature compatibility.
+    cmd: list[str] = [
+        "torchrun",
+        "--standalone",
+        "--nproc_per_node",
+        str(config.nproc_per_node),
+        "-m",
+        "FlagEmbedding.finetune.reranker.encoder_only.base",
+    ]
 
     query_max_len = min(256, config.max_len)
     effective_batch = config.batch_size * config.grad_accum * max(1, config.nproc_per_node)
@@ -125,6 +159,10 @@ def build_flagembedding_command(
             "--warmup_ratio",
             "0.1",
             "--gradient_checkpointing",
+            "--gradient_checkpointing_kwargs",
+            '{"use_reentrant": false}',
+            "--ddp_find_unused_parameters",
+            "False",
             "--weight_decay",
             "0.01",
             "--logging_steps",
@@ -254,6 +292,7 @@ def run_training(config: TrainConfig) -> dict[str, Any]:
         "dataset_stats": prepared.stats.to_dict(),
         "command": cmd,
         "command_shell": " ".join(shlex.quote(part) for part in cmd),
+        "env_overrides": dict(DEFAULT_TRAINING_ENV),
     }
 
     if config.dry_run:
@@ -275,7 +314,8 @@ def run_training(config: TrainConfig) -> dict[str, Any]:
         )
 
     checkpoint_dir.mkdir(parents=True, exist_ok=True)
-    subprocess.run(cmd, check=True)
+    launch_cmd = [_resolve_torchrun_executable(), *cmd[1:]]
+    subprocess.run(launch_cmd, check=True, env=build_training_env())
 
     metrics = _extract_trainer_metrics(checkpoint_dir)
     metrics.update(
@@ -335,7 +375,12 @@ def build_arg_parser() -> argparse.ArgumentParser:
     parser.add_argument("--val-ratio", type=float, default=0.0, help="Optional holdout validation ratio in [0, 1) (default: 0.0).")
     parser.add_argument("--seed", type=int, default=42, help="Random seed (default: 42).")
     parser.add_argument("--no-dedup", action="store_true", help="Disable query+positive deduplication.")
-    parser.add_argument("--nproc-per-node", type=int, default=1, help="Number of GPUs per node (uses torchrun when > 1).")
+    parser.add_argument(
+        "--nproc-per-node",
+        type=int,
+        default=1,
+        help="Number of GPUs per node (always launched via torchrun --standalone for FlagEmbedding 1.3.4).",
+    )
     parser.add_argument("--deepspeed", default=None, help="Optional DeepSpeed config JSON path.")
     parser.add_argument(
         "--dry-run",

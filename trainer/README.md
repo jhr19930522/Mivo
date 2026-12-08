@@ -85,7 +85,8 @@ python -m trainer.train_reranker \
 
 Notes:
 - Use `--fp16` instead of `--bf16` on older Turing/Volta GPUs without BF16 support.
-- For multi-GPU nodes, pass `--nproc-per-node <N>` (launches via `torchrun`).
+- `train_reranker.py` always launches via `torchrun --standalone --nproc_per_node <N>` (including single-GPU runs, as `FlagEmbedding==1.3.4` calls `torch.distributed.get_rank()` unconditionally in `AbsDataset`), passes `--gradient_checkpointing_kwargs '{"use_reentrant": false}'` and `--ddp_find_unused_parameters False` for DDP compatibility, and defaults `USE_TF=0` / `TRANSFORMERS_NO_TF=1` / `USE_FLAX=0` / `TRANSFORMERS_NO_FLAX=1` / `USE_TORCH=1` so pre-installed TensorFlow packages (e.g. protobuf `6.x` on Colab) do not break `transformers` imports.
+- Pass `--nproc-per-node <N>` to scale across multi-GPU nodes.
 - When training completes, `train_reranker.py` automatically packages the flat HuggingFace checkpoint + `manifest.json` into:
   - `./out/run1/weights.tar.gz`
   - `./out/run1/weights.tar.gz.sha256`

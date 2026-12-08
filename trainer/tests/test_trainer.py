@@ -39,7 +39,10 @@ from trainer.package_weights import (
     verify_weights_archive,
 )
 from trainer.train_reranker import (
+    DEFAULT_TRAINING_ENV,
+    _resolve_torchrun_executable,
     build_flagembedding_command,
+    build_training_env,
     main as train_main,
     parse_config,
     run_training,
@@ -466,12 +469,46 @@ class TrainRerankerCLITests(unittest.TestCase):
         self.assertEqual(output["export_id"], "exp-dryrun-99")
         self.assertTrue(output["packager_check"]["packager_verified"])
         self.assertIn("--fp16", output["command"])
+        self.assertEqual(output["command"][:4], ["torchrun", "--standalone", "--nproc_per_node", "1"])
         self.assertIn("FlagEmbedding.finetune.reranker.encoder_only.base", output["command"])
         self.assertIn("--max_len", output["command"])
+        self.assertEqual(
+            output["command"][output["command"].index("--gradient_checkpointing_kwargs") + 1],
+            '{"use_reentrant": false}',
+        )
+        self.assertEqual(
+            output["command"][output["command"].index("--ddp_find_unused_parameters") + 1],
+            "False",
+        )
+        self.assertEqual(output["env_overrides"], DEFAULT_TRAINING_ENV)
         self.assertTrue((out_dir / "dataset" / "train.jsonl").is_file())
         self.assertTrue((out_dir / "train_plan.json").is_file())
 
-    def test_command_builder_multi_gpu_and_bf16(self) -> None:
+    def test_command_builder_single_and_multi_gpu_ddp_flags(self) -> None:
+        cfg_single = parse_config(
+            [
+                "--bundle",
+                str(self.root / "b.zip"),
+                "--output-dir",
+                str(self.root / "o1"),
+                "--version",
+                "reranker-v20261206-155900",
+                "--bf16",
+            ]
+        )
+        cmd_single = build_flagembedding_command(
+            cfg_single, self.root / "train.jsonl", self.root / "ckpt", train_samples=100
+        )
+        self.assertEqual(cmd_single[:4], ["torchrun", "--standalone", "--nproc_per_node", "1"])
+        self.assertEqual(
+            cmd_single[cmd_single.index("--gradient_checkpointing_kwargs") + 1],
+            '{"use_reentrant": false}',
+        )
+        self.assertEqual(
+            cmd_single[cmd_single.index("--ddp_find_unused_parameters") + 1],
+            "False",
+        )
+
         cfg = parse_config(
             [
                 "--bundle",
@@ -490,12 +527,77 @@ class TrainRerankerCLITests(unittest.TestCase):
             ]
         )
         cmd = build_flagembedding_command(cfg, self.root / "train.jsonl", self.root / "ckpt", train_samples=100)
-        self.assertEqual(cmd[0], "torchrun")
+        self.assertEqual(cmd[:4], ["torchrun", "--standalone", "--nproc_per_node", "2"])
         self.assertIn("--bf16", cmd)
         self.assertEqual(cmd[cmd.index("--dataloader_drop_last") + 1], "True")
 
         cmd_small = build_flagembedding_command(cfg, self.root / "train.jsonl", self.root / "ckpt", train_samples=3)
         self.assertEqual(cmd_small[cmd_small.index("--dataloader_drop_last") + 1], "False")
+
+    def test_training_env_disables_tf_and_flax_without_overwriting_explicit_values(self) -> None:
+        env = build_training_env({"PATH": "/usr/bin", "USE_TF": "1"})
+        self.assertEqual(env["PATH"], "/usr/bin")
+        self.assertEqual(env["USE_TF"], "1")
+        self.assertEqual(env["TRANSFORMERS_NO_TF"], "1")
+        self.assertEqual(env["USE_FLAX"], "0")
+        self.assertEqual(env["TRANSFORMERS_NO_FLAX"], "1")
+        self.assertEqual(env["USE_TORCH"], "1")
+
+    def test_resolve_torchrun_falls_back_to_python_sibling_binary(self) -> None:
+        fake_bin = self.root / "venv" / "bin"
+        fake_bin.mkdir(parents=True)
+        fake_py = fake_bin / "python"
+        fake_py.write_text("", encoding="utf-8")
+        fake_torchrun = fake_bin / "torchrun"
+        fake_torchrun.write_text("", encoding="utf-8")
+
+        with mock.patch("shutil.which", return_value=None):
+            self.assertEqual(_resolve_torchrun_executable(str(fake_py)), str(fake_torchrun))
+
+    def test_run_training_passes_compat_env_and_torchrun_command(self) -> None:
+        bundle = _create_export_bundle(
+            self.root / "export_run.zip",
+            [{"id": "1", "query": "q", "pos": ["p"], "neg": ["n"], "origin": "synthetic"}],
+        )
+        out_dir = self.root / "mock_run_out"
+        cfg = parse_config(
+            [
+                "--bundle",
+                str(bundle),
+                "--output-dir",
+                str(out_dir),
+                "--version",
+                "reranker-v20261208-090000",
+                "--epochs",
+                "2",
+                "--train-group-size",
+                "4",
+            ]
+        )
+        captured: dict[str, object] = {}
+
+        def fake_run(cmd: list[str], *, check: bool, env: dict[str, str]) -> mock.Mock:
+            captured["cmd"] = cmd
+            captured["check"] = check
+            captured["env"] = env
+            _create_mock_checkpoint(out_dir / "checkpoint")
+            return mock.Mock(returncode=0)
+
+        with (
+            mock.patch("importlib.util.find_spec", return_value=object()),
+            mock.patch("shutil.which", return_value="/usr/local/bin/torchrun"),
+            mock.patch("subprocess.run", side_effect=fake_run),
+            mock.patch.dict(os.environ, {}, clear=True),
+        ):
+            plan = run_training(cfg)
+
+        self.assertTrue(captured["check"])
+        self.assertEqual(captured["cmd"][:4], ["torchrun", "--standalone", "--nproc_per_node", "1"])  # type: ignore[index]
+        sub_env = captured["env"]
+        assert isinstance(sub_env, dict)
+        for key, value in DEFAULT_TRAINING_ENV.items():
+            self.assertEqual(sub_env.get(key), value)
+        self.assertTrue(Path(plan["artifact"]["weights_archive"]).is_file())
 
     def test_non_dry_run_raises_clear_error_without_gpu_deps(self) -> None:
         bundle = _create_export_bundle(
