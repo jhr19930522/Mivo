@@ -22,6 +22,7 @@ func TestReviewModePromptContainsRequiredSectionsAndCitationRules(t *testing.T) 
 
 	assert.Contains(t, prompt, `<ref id="chunk://N"/>`)
 	assert.Contains(t, prompt, "严禁编造引用")
+	assert.Contains(t, prompt, "最小充分检索原则")
 	assert.Contains(t, prompt, "不要直接输出 <kb")
 }
 

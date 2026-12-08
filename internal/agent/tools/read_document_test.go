@@ -588,6 +588,44 @@ func TestReadDocumentQueryWithoutMatchesKeepsHeader(t *testing.T) {
 	}
 }
 
+func TestReadDocumentQueryRespectsExplicitLimit(t *testing.T) {
+	tool, repo := newReadDocumentFixture(12)
+	for i := range repo.ordered {
+		if i%2 == 0 {
+			repo.ordered[i].Content = fmt.Sprintf("section %d mentions C0013 code table", i)
+		} else {
+			repo.ordered[i].Content = fmt.Sprintf("filler %d", i)
+		}
+	}
+
+	res, err := tool.Execute(context.Background(), json.RawMessage(`{"id":"doc-1","query":"C0013","limit":2}`))
+	if err != nil || !res.Success {
+		t.Fatalf("res=%+v err=%v", res, err)
+	}
+	if res.Data["match_count"] != 2 {
+		t.Fatalf("match_count = %v, want 2 (explicit limit must cap query matches)", res.Data["match_count"])
+	}
+	if res.Data["truncated"] != true {
+		t.Fatalf("truncated = %v, want true", res.Data["truncated"])
+	}
+	if res.Data["next_offset"] != 4 {
+		t.Fatalf("next_offset = %v, want 4", res.Data["next_offset"])
+	}
+
+	// Larger explicit limit stays capped by readDocumentMaxMatches.
+	toolBig, repoBig := newReadDocumentFixture(25)
+	for i := range repoBig.ordered {
+		repoBig.ordered[i].Content = fmt.Sprintf("C0013 row %d", i)
+	}
+	resBig, err := toolBig.Execute(context.Background(), json.RawMessage(`{"id":"doc-1","query":"C0013","limit":50}`))
+	if err != nil || !resBig.Success {
+		t.Fatalf("resBig=%+v err=%v", resBig, err)
+	}
+	if resBig.Data["match_count"] != readDocumentMaxMatches {
+		t.Fatalf("match_count = %v, want %d", resBig.Data["match_count"], readDocumentMaxMatches)
+	}
+}
+
 func TestReadDocumentRejectsUnknownIDAndOutOfScopeDocument(t *testing.T) {
 	tool, _ := newReadDocumentFixture(3)
 	res, err := tool.Execute(context.Background(), json.RawMessage(`{"id":"nope"}`))

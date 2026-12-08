@@ -54,7 +54,7 @@ var readDocumentTool = BaseTool{
     },
     "limit": {
       "type": "integer",
-      "description": "Chunks per page (default 20, max 100)",
+      "description": "Chunks per page (default 20, max 100), or max matching chunks when query is set (capped at 20)",
       "minimum": 1,
       "maximum": 100
     },
@@ -184,7 +184,11 @@ func (t *ReadDocumentTool) Execute(ctx context.Context, args json.RawMessage) (*
 	// chunk: silently returning the single chunk would read as "no match".
 	switch {
 	case len(matchers) > 0:
-		return t.readByQuery(ctx, knowledge, query, matchers, offset)
+		maxMatches := readDocumentMaxMatches
+		if input.Limit > 0 && input.Limit < maxMatches {
+			maxMatches = input.Limit
+		}
+		return t.readByQuery(ctx, knowledge, query, matchers, offset, maxMatches)
 	case chunk != nil:
 		return t.readAroundChunk(ctx, knowledge, chunk, contextChunks)
 	default:
@@ -403,13 +407,16 @@ func (t *ReadDocumentTool) readAroundChunk(
 
 // readByQuery scans the document in order from offset and returns chunks
 // matched by every matcher, with one chunk of context on each side, capped at
-// readDocumentMaxMatches and the output budget. A truncated result carries
-// next_offset, the reading-order position of the first match it left out;
-// without it matches past the cap could only be reached by paging the whole
-// document.
+// maxMatches (caller limit bounded by readDocumentMaxMatches) and the output
+// budget. A truncated result carries next_offset, the reading-order position of
+// the first match it left out; without it matches past the cap could only be
+// reached by paging the whole document.
 func (t *ReadDocumentTool) readByQuery(
-	ctx context.Context, knowledge *types.Knowledge, query string, matchers []*regexp.Regexp, offset int,
+	ctx context.Context, knowledge *types.Knowledge, query string, matchers []*regexp.Regexp, offset, maxMatches int,
 ) (*types.ToolResult, error) {
+	if maxMatches <= 0 || maxMatches > readDocumentMaxMatches {
+		maxMatches = readDocumentMaxMatches
+	}
 	var rows []readChunkRow
 	emitted := make(map[string]bool)
 	matchCount := 0
@@ -464,7 +471,7 @@ scan:
 				snippet := extractChunkMatchSnippet(c, matchers)
 				cost := readDocumentRowCost(c, content) + escapedRunes(snippet)
 				// Keep the first match even if it is oversized so the cursor advances.
-				if matchCount >= readDocumentMaxMatches || (matchCount > 0 && used+cost > budget) {
+				if matchCount >= maxMatches || (matchCount > 0 && used+cost > budget) {
 					truncated = true
 					nextOffset = position
 					break scan

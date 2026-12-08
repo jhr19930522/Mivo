@@ -114,3 +114,80 @@ func TestSearchResultsEnrichOnlySelectedChunks(t *testing.T) {
 		})
 	}
 }
+
+func TestSearchResultsPerDocDiversityQuotaPreventsFlooding(t *testing.T) {
+	svc, db := newKnowledgeSharedAccessService(t, nil)
+	require.NoError(t, db.AutoMigrate(&types.Chunk{}))
+	search := &knowledgeBaseService{kgRepo: svc.repo, chunkRepo: repository.NewChunkRepository(db)}
+
+	for _, docID := range []string{"faq-doc", "notice-doc"} {
+		seedKnowledge(t, db, &types.Knowledge{
+			ID: docID, TenantID: 1, KnowledgeBaseID: "kb", Type: "file",
+			ParseStatus: types.ParseStatusCompleted,
+		})
+	}
+
+	var hits []*types.IndexWithScore
+	for i := 0; i < 8; i++ {
+		cid := fmt.Sprintf("faq-%d", i)
+		require.NoError(t, db.Create(&types.Chunk{
+			ID: cid, TenantID: 1, KnowledgeBaseID: "kb", KnowledgeID: "faq-doc",
+			Content: cid, ChunkType: types.ChunkTypeText, IsEnabled: true, IndexStatus: "ready",
+		}).Error)
+		hits = append(hits, &types.IndexWithScore{
+			ChunkID: cid, KnowledgeID: "faq-doc", Score: 0.95 - float64(i)*0.01,
+		})
+	}
+	for i := 0; i < 2; i++ {
+		cid := fmt.Sprintf("notice-%d", i)
+		require.NoError(t, db.Create(&types.Chunk{
+			ID: cid, TenantID: 1, KnowledgeBaseID: "kb", KnowledgeID: "notice-doc",
+			Content: cid, ChunkType: types.ChunkTypeText, IsEnabled: true, IndexStatus: "ready",
+		}).Error)
+		hits = append(hits, &types.IndexWithScore{
+			ChunkID: cid, KnowledgeID: "notice-doc", Score: 0.55 - float64(i)*0.01,
+		})
+	}
+
+	results, err := search.processSearchResults(newSharedAccessContext(), hits, 6, true)
+	require.NoError(t, err)
+	require.Len(t, results, 6)
+	ids := make([]string, 0, len(results))
+	for _, r := range results {
+		ids = append(ids, r.ID)
+	}
+	require.Equal(t, []string{"faq-0", "faq-1", "faq-2", "faq-3", "notice-0", "notice-1"}, ids,
+		"single high-scoring document must not crowd out relevant chunks from other documents")
+}
+
+func TestSearchResultsPerDocDiversityQuotaBackfillsSingleDoc(t *testing.T) {
+	svc, db := newKnowledgeSharedAccessService(t, nil)
+	require.NoError(t, db.AutoMigrate(&types.Chunk{}))
+	search := &knowledgeBaseService{kgRepo: svc.repo, chunkRepo: repository.NewChunkRepository(db)}
+
+	seedKnowledge(t, db, &types.Knowledge{
+		ID: "only-doc", TenantID: 1, KnowledgeBaseID: "kb", Type: "file",
+		ParseStatus: types.ParseStatusCompleted,
+	})
+
+	var hits []*types.IndexWithScore
+	for i := 0; i < 8; i++ {
+		cid := fmt.Sprintf("c-%d", i)
+		require.NoError(t, db.Create(&types.Chunk{
+			ID: cid, TenantID: 1, KnowledgeBaseID: "kb", KnowledgeID: "only-doc",
+			Content: cid, ChunkType: types.ChunkTypeText, IsEnabled: true, IndexStatus: "ready",
+		}).Error)
+		hits = append(hits, &types.IndexWithScore{
+			ChunkID: cid, KnowledgeID: "only-doc", Score: 0.9 - float64(i)*0.02,
+		})
+	}
+
+	results, err := search.processSearchResults(newSharedAccessContext(), hits, 6, true)
+	require.NoError(t, err)
+	require.Len(t, results, 6, "overflow chunks must backfill remaining slots when few documents match")
+	ids := make([]string, 0, len(results))
+	for _, r := range results {
+		ids = append(ids, r.ID)
+	}
+	require.Equal(t, []string{"c-0", "c-1", "c-2", "c-3", "c-4", "c-5"}, ids)
+}

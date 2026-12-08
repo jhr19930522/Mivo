@@ -95,14 +95,16 @@ func (s *sessionService) KnowledgeQA(
 		logger.Infof(ctx, "Fallback strategy not set, using default: %v", fallbackStrategy)
 	}
 
-	// Resolve chat model vision capability and VLM model ID for image routing
+	// Resolve chat model vision capability, output limit, and VLM model ID for image routing
 	var chatModelSupportsVision bool
+	var chatModelMaxOutputTokens int
 	var vlmModelID string
 	if chatModelID != "" {
 		modelCtx := types.WithExecutionTenant(ctx, chatModelTenantID)
 		chatModelInfo, err := s.modelService.GetModelByID(modelCtx, chatModelID)
 		if err == nil && chatModelInfo != nil {
 			chatModelSupportsVision = chatModelInfo.Parameters.SupportsVision
+			chatModelMaxOutputTokens = modelMaxOutputTokens(chatModelInfo)
 		}
 	}
 	if req.CustomAgent != nil {
@@ -183,6 +185,12 @@ func (s *sessionService) KnowledgeQA(
 	s.applyAgentOverridesToChatManage(ctx, req.CustomAgent, chatManage)
 	applyRequestReasoningEffort(
 		req.ReasoningEffort, &chatManage.SummaryConfig.Thinking, &chatManage.SummaryConfig.ReasoningEffort,
+	)
+	chatManage.SummaryConfig.MaxCompletionTokens = resolveQuickAnswerMaxCompletionTokens(
+		req.CustomAgent,
+		s.cfg.Conversation.Summary.MaxCompletionTokens,
+		chatManage,
+		chatModelMaxOutputTokens,
 	)
 
 	// Fill the rerank model the same way the retrieval API path does when the

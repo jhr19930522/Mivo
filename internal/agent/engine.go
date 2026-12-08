@@ -558,9 +558,19 @@ func (e *AgentEngine) withinIterationBudget(round int) bool {
 	return round < e.config.MaxIterations
 }
 
+const (
+	// maxConsecutiveEmptyRetrievals nudges the model to stop probing when
+	// consecutive tool rounds return only zero-match retrieval results.
+	maxConsecutiveEmptyRetrievals = 3
+	// iterationWrapUpThreshold triggers a single wrap-up notice when at most
+	// this many tool-calling rounds remain in a bounded ReAct loop.
+	iterationWrapUpThreshold = 2
+)
+
 // loopGuards is the per-turn state the ReAct loop uses to notice it is not
 // making progress. The counters cover empty answers, repeated answers,
-// completion-token cutoffs, and identical failed tool calls.
+// completion-token cutoffs, identical failed tool calls, consecutive empty
+// retrieval rounds, and remaining iteration budget wrap-up.
 type loopGuards struct {
 	// emptyRetries counts nudges sent after a stop with no content.
 	emptyRetries         int
@@ -582,6 +592,12 @@ type loopGuards struct {
 	failedToolCallSignature    string
 	consecutiveFailedToolCalls int
 	failedToolCallNudged       bool
+	// consecutiveEmptyRetrievals counts consecutive rounds whose tool calls
+	// were all successful retrieval calls returning zero matches/chunks.
+	consecutiveEmptyRetrievals int
+	emptyRetrievalNudged       bool
+	// budgetWrapUpNudged ensures the low-remaining-rounds notice fires once.
+	budgetWrapUpNudged bool
 }
 
 // recordFailedToolCall tracks consecutive failures of the same model-facing
@@ -619,6 +635,82 @@ func (g *loopGuards) resetFailedToolCallStreak() {
 	g.failedToolCallSignature = ""
 	g.consecutiveFailedToolCalls = 0
 	g.failedToolCallNudged = false
+}
+
+// recordRetrievalRound tracks consecutive rounds where every tool call was a
+// successful read_document or search_knowledge call that yielded zero matches.
+// Any non-empty retrieval call or non-retrieval tool call resets the streak.
+func (g *loopGuards) recordRetrievalRound(calls []types.ToolCall) (int, bool) {
+	if len(calls) == 0 {
+		return 0, false
+	}
+	for _, call := range calls {
+		if !isEmptyRetrievalToolCall(call) {
+			g.consecutiveEmptyRetrievals = 0
+			g.emptyRetrievalNudged = false
+			return 0, false
+		}
+	}
+	g.consecutiveEmptyRetrievals++
+	if g.consecutiveEmptyRetrievals >= maxConsecutiveEmptyRetrievals && !g.emptyRetrievalNudged {
+		g.emptyRetrievalNudged = true
+		return g.consecutiveEmptyRetrievals, true
+	}
+	return g.consecutiveEmptyRetrievals, false
+}
+
+// shouldNudgeBudgetWrapUp returns true once per turn when a bounded ReAct loop
+// (MaxIterations >= 4) reaches its final iterationWrapUpThreshold rounds.
+func (g *loopGuards) shouldNudgeBudgetWrapUp(round, maxIterations int, unlimited bool) (int, bool) {
+	if unlimited || maxIterations < 4 || g.budgetWrapUpNudged {
+		return 0, false
+	}
+	remaining := maxIterations - round
+	if remaining > 0 && remaining <= iterationWrapUpThreshold {
+		g.budgetWrapUpNudged = true
+		return remaining, true
+	}
+	return 0, false
+}
+
+func isEmptyRetrievalToolCall(call types.ToolCall) bool {
+	if call.Result == nil || !call.Result.Success || call.Result.Data == nil {
+		return false
+	}
+	switch call.Name {
+	case agenttools.ToolReadDocument:
+		if _, hasQuery := call.Result.Data["query"]; hasQuery {
+			if n, ok := dataIntValue(call.Result.Data["match_count"]); ok {
+				return n == 0
+			}
+		}
+		if n, ok := dataIntValue(call.Result.Data["fetched_chunks"]); ok {
+			return n == 0
+		}
+	case agenttools.ToolSearchKnowledge:
+		if n, ok := dataIntValue(call.Result.Data["count"]); ok {
+			return n == 0
+		}
+	}
+	return false
+}
+
+func dataIntValue(v interface{}) (int, bool) {
+	switch n := v.(type) {
+	case int:
+		return n, true
+	case int64:
+		return int(n), true
+	case int32:
+		return int(n), true
+	case float64:
+		return int(n), true
+	case json.Number:
+		if i, err := n.Int64(); err == nil {
+			return int(i), true
+		}
+	}
+	return 0, false
 }
 
 // closeAnswerStream emits the Done:true marker for an answer that is actually
@@ -1409,6 +1501,33 @@ func (e *AgentEngine) runReActIteration(
 				"Do not call it again with those arguments. Switch to a different tool "+
 				"or use another approach to complete the task.",
 			failedToolName, failedToolAttempts,
+		)
+		*messagesPtr = append(*messagesPtr, chat.Message{Role: "user", Content: guidance})
+	}
+	if emptyStreak, shouldNudge := guards.recordRetrievalRound(step.ToolCalls); shouldNudge {
+		logger.Warnf(ctx, "[Agent][Round-%d] %d consecutive empty retrieval rounds; "+
+			"nudging model to converge", round, emptyStreak)
+		guidance := fmt.Sprintf(
+			"The last %d consecutive retrieval calls returned 0 matches. "+
+				"Note that read_document(query=...) requires all whitespace-separated words "+
+				"to appear in the same chunk. Stop probing with minor keyword variations on "+
+				"the same document—answer directly from the evidence already gathered, "+
+				"or briefly state what is not covered in the knowledge base.",
+			emptyStreak,
+		)
+		*messagesPtr = append(*messagesPtr, chat.Message{Role: "user", Content: guidance})
+	}
+	if remaining, shouldNudge := guards.shouldNudgeBudgetWrapUp(
+		round, e.config.MaxIterations, e.config.UnlimitedIterations(),
+	); shouldNudge {
+		logger.Infof(ctx, "[Agent][Round-%d] %d iteration(s) remaining (max=%d); "+
+			"nudging model to wrap up", round, remaining, e.config.MaxIterations)
+		guidance := fmt.Sprintf(
+			"You have only %d tool-calling round(s) remaining before the iteration limit. "+
+				"Synthesize and output your complete final answer now using the evidence "+
+				"already retrieved; only make one final targeted call if an essential fact "+
+				"directly requested by the user is still missing.",
+			remaining,
 		)
 		*messagesPtr = append(*messagesPtr, chat.Message{Role: "user", Content: guidance})
 	}

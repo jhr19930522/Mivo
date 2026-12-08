@@ -11,6 +11,73 @@ import (
 	"github.com/Tencent/WeKnora/internal/types"
 )
 
+// defaultPrimaryPerDocCap bounds how many chunks a single Document may claim
+// in the first pass of primary candidate selection when primaryLimit exceeds
+// the cap. Excess hits are retained in score order and backfilled in pass 2 if
+// distinct documents do not fill primaryLimit, so single-document searches lose
+// zero recall while broad multi-document searches avoid one verbose FAQ or
+// spreadsheet crowding out concise notices before reranking.
+const defaultPrimaryPerDocCap = 4
+
+func selectPrimarySearchCandidates(
+	candidates []*types.IndexWithScore,
+	candidateMap map[string]*types.Chunk,
+	primaryLimit int,
+	expectedRevisions map[string]int,
+	isSearchable func(*types.Chunk) bool,
+) ([]*types.IndexWithScore, []*types.Chunk) {
+	if primaryLimit <= 0 || len(candidates) == 0 {
+		return nil, nil
+	}
+	type pair struct {
+		hit   *types.IndexWithScore
+		chunk *types.Chunk
+	}
+	capLimit := min(primaryLimit, len(candidates))
+	selected := make([]*types.IndexWithScore, 0, capLimit)
+	chunks := make([]*types.Chunk, 0, capLimit)
+	var overflow []pair
+	seen := make(map[string]bool, len(candidates))
+	docCounts := make(map[string]int)
+	applyPerDocCap := primaryLimit > defaultPrimaryPerDocCap
+
+	for _, candidate := range candidates {
+		if seen[candidate.ChunkID] {
+			continue
+		}
+		chunk := candidateMap[candidate.ChunkID]
+		if !isSearchable(chunk) {
+			continue
+		}
+		// A rerank score describes the scored revision. A changed chunk must
+		// neither consume a primary slot nor seed context enrichment.
+		if expected, ok := expectedRevisions[chunk.ID]; ok && expected != chunk.ContentRevision {
+			continue
+		}
+		seen[candidate.ChunkID] = true
+		if applyPerDocCap && docCounts[candidate.KnowledgeID] >= defaultPrimaryPerDocCap {
+			if len(overflow) < primaryLimit {
+				overflow = append(overflow, pair{hit: candidate, chunk: chunk})
+			}
+			continue
+		}
+		docCounts[candidate.KnowledgeID]++
+		selected = append(selected, candidate)
+		chunks = append(chunks, chunk)
+		if len(selected) == primaryLimit {
+			return selected, chunks
+		}
+	}
+	for _, extra := range overflow {
+		if len(selected) == primaryLimit {
+			break
+		}
+		selected = append(selected, extra.hit)
+		chunks = append(chunks, extra.chunk)
+	}
+	return selected, chunks
+}
+
 // processSearchResults handles the processing of search results, optimizing database queries.
 func (s *knowledgeBaseService) processSearchResults(ctx context.Context,
 	chunks []*types.IndexWithScore,
@@ -84,27 +151,14 @@ func (s *knowledgeBaseService) processSearchResultsAtRevisions(
 	for _, chunk := range allChunks {
 		candidateMap[chunk.ID] = chunk
 	}
-	selected := make([]*types.IndexWithScore, 0, min(primaryLimit, len(candidates)))
-	selectedKnowledge := make(map[string]*types.Knowledge)
-	chunkMap := make(map[string]*types.Chunk)
-	allChunks = nil
-	for _, candidate := range candidates {
-		chunk := candidateMap[candidate.ChunkID]
-		if !s.isSearchableChunk(chunk) || chunkMap[candidate.ChunkID] != nil {
-			continue
-		}
-		// A rerank score describes the scored revision. A changed chunk must
-		// neither consume a primary slot nor seed context enrichment.
-		if expected, ok := expectedRevisions[chunk.ID]; ok && expected != chunk.ContentRevision {
-			continue
-		}
-		selected = append(selected, candidate)
+	selected, allChunks := selectPrimarySearchCandidates(
+		candidates, candidateMap, primaryLimit, expectedRevisions, s.isSearchableChunk,
+	)
+	selectedKnowledge := make(map[string]*types.Knowledge, len(selected))
+	chunkMap := make(map[string]*types.Chunk, len(selected))
+	for i, candidate := range selected {
 		selectedKnowledge[candidate.KnowledgeID] = knowledgeMap[candidate.KnowledgeID]
-		chunkMap[chunk.ID] = chunk
-		allChunks = append(allChunks, chunk)
-		if len(selected) == primaryLimit {
-			break
-		}
+		chunkMap[allChunks[i].ID] = allChunks[i]
 	}
 	index := s.buildChunkIndex(selected)
 

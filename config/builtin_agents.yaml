@@ -37,14 +37,15 @@ builtin_agents:
       faq_priority_enabled: true
       faq_direct_answer_threshold: 0.9
       faq_score_boost: 1.2
-      embedding_top_k: 10
+      embedding_top_k: 64
       keyword_threshold: 0.3
       vector_threshold: 0.5
       rerank_top_k: 10
-      rerank_threshold: 0.3
+      rerank_threshold: 0.001
       enable_query_expansion: true
       enable_rewrite: true
-      fallback_strategy: "model"
+      fallback_strategy: "fixed"
+      fallback_response: "当前知识库中未检索到与该问题直接相关的有效条款依据，请尝试补充关键词、调整检索范围或人工核验原始制度文档。"
 
   - id: "builtin-smart-reasoning"
     avatar: ""
@@ -71,7 +72,7 @@ builtin_agents:
       system_prompt: ""
       temperature: 0.7
       max_completion_tokens: 0
-      max_iterations: 50
+      max_iterations: 12
       kb_selection_mode: "all"
       retrieve_kb_only_when_mentioned: false
       allowed_tools:
@@ -87,11 +88,11 @@ builtin_agents:
       faq_priority_enabled: true
       faq_direct_answer_threshold: 0.9
       faq_score_boost: 1.2
-      embedding_top_k: 10
+      embedding_top_k: 64
       keyword_threshold: 0.3
       vector_threshold: 0.5
       rerank_top_k: 10
-      rerank_threshold: 0.3
+      rerank_threshold: 0.01
 
   - id: "builtin-data-analyst"
     avatar: "📊"

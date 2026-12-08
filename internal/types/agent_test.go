@@ -124,3 +124,27 @@ func TestAgentRoundMaxCompletionTokens(t *testing.T) {
 		t.Fatalf("explicit high value = %d, want 64000", got)
 	}
 }
+
+func TestQuickAnswerMaxCompletionTokensFor(t *testing.T) {
+	if got := QuickAnswerMaxCompletionTokensFor(0, 1024, false, false, 0); got != DefaultQuickAnswerMaxCompletionTokens {
+		t.Fatalf("plain unset with 1024 summary cap = %d, want %d", got, DefaultQuickAnswerMaxCompletionTokens)
+	}
+	if got := QuickAnswerMaxCompletionTokensFor(0, 1024, true, false, 262144); got != MinQuickAnswerStructuredCompletionTokens {
+		t.Fatalf("review mode unset = %d, want %d", got, MinQuickAnswerStructuredCompletionTokens)
+	}
+	if got := QuickAnswerMaxCompletionTokensFor(0, 1024, false, true, 262144); got != MinQuickAnswerStructuredCompletionTokens {
+		t.Fatalf("thinking unset = %d, want %d", got, MinQuickAnswerStructuredCompletionTokens)
+	}
+	if got := QuickAnswerMaxCompletionTokensFor(0, 1024, true, true, 8192); got != 8192 {
+		t.Fatalf("clamped to model limit = %d, want 8192", got)
+	}
+	if got := QuickAnswerMaxCompletionTokensFor(0, 20000, true, false, 262144); got != 20000 {
+		t.Fatalf("operator config above floor = %d, want 20000", got)
+	}
+	if got := QuickAnswerMaxCompletionTokensFor(1500, 1024, true, true, 262144); got != 1500 {
+		t.Fatalf("explicit agent override = %d, want 1500", got)
+	}
+	if got := QuickAnswerMaxCompletionTokensFor(12000, 1024, false, false, 4096); got != 4096 {
+		t.Fatalf("explicit override clamped = %d, want 4096", got)
+	}
+}

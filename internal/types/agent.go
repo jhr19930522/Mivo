@@ -40,8 +40,17 @@ const DefaultSmartReasoningMaxCompletionTokens = 24576
 // JSON; a 4096 cap truncates mid-stream (finish_reason=length).
 const DefaultAgentMaxCompletionTokens = 24576
 
-// DefaultQuickAnswerMaxCompletionTokens is the RAG answer budget.
-const DefaultQuickAnswerMaxCompletionTokens = 2048
+// DefaultQuickAnswerMaxCompletionTokens is the default RAG answer budget when
+// neither thinking nor Regulatory Review Mode is active.
+const DefaultQuickAnswerMaxCompletionTokens = 4096
+
+// MinQuickAnswerStructuredCompletionTokens is the completion-token budget floor
+// for unset Quick Answer agents when thinking/reasoning or Regulatory Review
+// Mode is active. Providers count reasoning and answer tokens against the same
+// max_completion_tokens cap, so config.yaml's 1024 document-summary cap (or
+// 2048/4096) truncates five-section reports mid-stream (finish_reason=length)
+// before reaching the conclusion section.
+const MinQuickAnswerStructuredCompletionTokens = 16384
 
 // NeedsSandboxWriteCompletionBudget reports whether this agent may register
 // write_sandbox_file / edit_sandbox_file. Those tools follow the bound
@@ -51,7 +60,9 @@ func NeedsSandboxWriteCompletionBudget(sandboxConfigID string) bool {
 }
 
 // DefaultMaxCompletionTokens is the unset-config default for one agent:
-// quick-answer 2048, smart-reasoning 24576 with or without a sandbox.
+// quick-answer 4096 (raised to 16384 for thinking or Review Mode via
+// QuickAnswerMaxCompletionTokensFor), smart-reasoning 24576 with or without a
+// sandbox.
 func DefaultMaxCompletionTokens(agentMode, sandboxConfigID string) int {
 	if agentMode == AgentModeSmartReasoning {
 		if NeedsSandboxWriteCompletionBudget(sandboxConfigID) {
@@ -60,6 +71,32 @@ func DefaultMaxCompletionTokens(agentMode, sandboxConfigID string) int {
 		return DefaultSmartReasoningMaxCompletionTokens
 	}
 	return DefaultQuickAnswerMaxCompletionTokens
+}
+
+// QuickAnswerMaxCompletionTokensFor returns the completion-token budget for one
+// Quick Answer LLM call. An explicit positive agent override is honored as-is;
+// when unset (<= 0), it starts from max(configDefault,
+// DefaultQuickAnswerMaxCompletionTokens) so config.yaml's compact document
+// summary cap (1024) never starves RAG answers, and expands to at least
+// MinQuickAnswerStructuredCompletionTokens when reviewMode or thinkingEnabled
+// is active. When modelLimit > 0, the final budget is clamped so providers do
+// not reject requests above the model's declared output limit.
+func QuickAnswerMaxCompletionTokensFor(
+	explicitConfigured, configDefault int,
+	reviewMode, thinkingEnabled bool,
+	modelLimit int,
+) int {
+	budget := explicitConfigured
+	if budget <= 0 {
+		budget = max(configDefault, DefaultQuickAnswerMaxCompletionTokens)
+		if (reviewMode || thinkingEnabled) && budget < MinQuickAnswerStructuredCompletionTokens {
+			budget = MinQuickAnswerStructuredCompletionTokens
+		}
+	}
+	if modelLimit > 0 {
+		budget = min(budget, modelLimit)
+	}
+	return budget
 }
 
 // AgentRoundMaxCompletionTokens returns the completion-token budget for one

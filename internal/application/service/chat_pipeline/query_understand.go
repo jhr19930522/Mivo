@@ -23,7 +23,21 @@ type PluginQueryUnderstand struct {
 	config         *config.Config
 }
 
-var rewriteImageSepPattern = regexp.MustCompile(`(?s)^(.*?)\s*\n?---\n(.*)$`)
+const (
+	// defaultQueryRewriteMaxTokens leaves headroom for adaptive/always-on
+	// reasoning models (e.g. minimax-m4 where thinking cannot be disabled) while
+	// non-thinking models still stop naturally after the short JSON payload.
+	defaultQueryRewriteMaxTokens = 1024
+	// maxRewriteHistoryAnswerRunes bounds each prior assistant answer included
+	// in query-rewrite context so verbose multi-section reports do not inflate
+	// rewrite prompt tokens or latency.
+	maxRewriteHistoryAnswerRunes = 500
+)
+
+var (
+	rewriteImageSepPattern    = regexp.MustCompile(`(?s)^(.*?)\s*\n?---\n(.*)$`)
+	rewriteInlineKBTagPattern = regexp.MustCompile(`<kb\b[^>]*/>`)
+)
 
 type queryUnderstandOutput struct {
 	RewriteQuery     string            `json:"rewrite_query"`
@@ -110,7 +124,7 @@ func (p *PluginQueryUnderstand) OnEvent(ctx context.Context,
 		userMsg.Images = chatManage.Images
 	}
 
-	maxTokens := 150
+	maxTokens := defaultQueryRewriteMaxTokens
 	if useImages {
 		// The image prompt asks for the full OCR text in image_description.
 		// At 500 tokens a text-heavy screenshot cut the JSON off, the parse
@@ -557,8 +571,17 @@ func formatConversationHistory(historyList []*types.History) string {
 		builder.WriteString("User question: ")
 		builder.WriteString(h.Query)
 		builder.WriteString("\nAssistant answer: ")
-		builder.WriteString(h.Answer)
+		builder.WriteString(compactRewriteHistoryAnswer(h.Answer))
 		builder.WriteString("\n------END------\n")
 	}
 	return builder.String()
+}
+
+func compactRewriteHistoryAnswer(answer string) string {
+	cleaned := strings.TrimSpace(rewriteInlineKBTagPattern.ReplaceAllString(answer, ""))
+	runes := []rune(cleaned)
+	if len(runes) <= maxRewriteHistoryAnswerRunes {
+		return cleaned
+	}
+	return strings.TrimSpace(string(runes[:maxRewriteHistoryAnswerRunes])) + "..."
 }

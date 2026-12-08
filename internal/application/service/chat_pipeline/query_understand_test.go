@@ -1,8 +1,13 @@
 package chatpipeline
 
 import (
+	"context"
+	"strings"
 	"testing"
+	"unicode/utf8"
 
+	"github.com/Tencent/WeKnora/internal/config"
+	"github.com/Tencent/WeKnora/internal/models/chat"
 	"github.com/Tencent/WeKnora/internal/types"
 )
 
@@ -222,5 +227,90 @@ func TestParseOutputNormalizesIntent(t *testing.T) {
 	}
 	if !(&types.ChatManage{PipelineState: types.PipelineState{Intent: ""}}).NeedsRetrieval() {
 		t.Fatal("an unknown intent must still retrieve")
+	}
+}
+
+type captureRewriteChat struct {
+	lastOpts *chat.ChatOptions
+	lastMsgs []chat.Message
+}
+
+func (c *captureRewriteChat) Chat(_ context.Context, msgs []chat.Message, opts *chat.ChatOptions) (*types.ChatResponse, error) {
+	c.lastMsgs = append([]chat.Message(nil), msgs...)
+	if opts != nil {
+		cp := *opts
+		c.lastOpts = &cp
+	}
+	return &types.ChatResponse{Content: `{"rewrite_query":"金融基础数据存量专项贷款二批是否绿色贷款是否终止报送","intent":"kb_search"}`}, nil
+}
+
+func (c *captureRewriteChat) ChatStream(context.Context, []chat.Message, *chat.ChatOptions) (<-chan types.StreamResponse, error) {
+	return nil, nil
+}
+func (c *captureRewriteChat) GetModelName() string { return "capture-rewrite" }
+func (c *captureRewriteChat) GetModelID() string   { return "capture-rewrite" }
+
+func TestFormatConversationHistoryStripsKBTagsAndCapsLongAnswers(t *testing.T) {
+	short := formatConversationHistory([]*types.History{
+		{Query: "简短问题", Answer: `利率互换属于掉期<kb doc="办法.docx" chunk_id="123" kb_id="456" clause_key="a3" />。`},
+	})
+	if strings.Contains(short, "<kb ") {
+		t.Fatalf("inline <kb/> tags should be stripped from rewrite history: %q", short)
+	}
+	if !strings.Contains(short, "利率互换属于掉期。") {
+		t.Fatalf("short answer text should remain intact: %q", short)
+	}
+
+	longAns := strings.Repeat("监管条文分析内容", 800) // 6400 Chinese runes
+	out := formatConversationHistory([]*types.History{
+		{Query: "上一轮问题", Answer: longAns},
+	})
+	if !utf8.ValidString(out) {
+		t.Fatal("truncated history must stay valid UTF-8")
+	}
+	if utf8.RuneCountInString(out) >= 700 {
+		t.Fatalf("expected long history answer to be capped, got %d runes", utf8.RuneCountInString(out))
+	}
+	if !strings.Contains(out, "上一轮问题") {
+		t.Fatalf("user question should be preserved: %q", out)
+	}
+}
+
+func TestQueryUnderstandTextMaxTokensAllowsAdaptiveThinking(t *testing.T) {
+	capChat := &captureRewriteChat{}
+	p := &PluginQueryUnderstand{
+		modelService: &stubModelService{model: capChat},
+		config: &config.Config{Conversation: &config.ConversationConfig{
+			RewritePromptSystem: "rewrite sys",
+			RewritePromptUser:   "history={{conversation}}\nquery={{query}}",
+		}},
+	}
+	cm := &types.ChatManage{
+		PipelineRequest: types.PipelineRequest{
+			SessionID:     "s1",
+			Query:         "金数存量专项贷款二批是否绿色贷款还要报吗",
+			EnableRewrite: true,
+			ChatModelID:   "m1",
+		},
+		PipelineState: types.PipelineState{
+			HistoryLoaded: true,
+			History: []*types.History{
+				{Query: "利率互换是什么", Answer: strings.Repeat("详细审查报告", 1000)},
+			},
+		},
+	}
+
+	if err := p.OnEvent(context.Background(), types.QUERY_UNDERSTAND, cm, func() *PluginError { return nil }); err != nil {
+		t.Fatalf("unexpected plugin error: %v", err)
+	}
+	if capChat.lastOpts == nil {
+		t.Fatal("expected Chat to be called")
+	}
+	if capChat.lastOpts.MaxCompletionTokens < 1024 {
+		t.Fatalf("text query_rewrite MaxCompletionTokens = %d, want >= 1024 for adaptive thinking models",
+			capChat.lastOpts.MaxCompletionTokens)
+	}
+	if capChat.lastOpts.Thinking == nil || *capChat.lastOpts.Thinking {
+		t.Fatalf("expected Thinking=false request hint, got %v", capChat.lastOpts.Thinking)
 	}
 }

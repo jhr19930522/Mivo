@@ -24,6 +24,32 @@ func applyRequestReasoningEffort(override string, thinking **bool, effort *strin
 	*effort = string(level)
 }
 
+func effectiveThinkingEnabled(thinking *bool, effort string) bool {
+	if level, ok := api.ParseReasoningEffort(effort); ok && level != "" {
+		return level.Enabled()
+	}
+	return thinking != nil && *thinking
+}
+
+func resolveQuickAnswerMaxCompletionTokens(
+	customAgent *types.CustomAgent,
+	configDefault int,
+	cm *types.ChatManage,
+	modelLimit int,
+) int {
+	explicit := 0
+	if customAgent != nil {
+		explicit = customAgent.Config.MaxCompletionTokens
+	}
+	return types.QuickAnswerMaxCompletionTokensFor(
+		explicit,
+		configDefault,
+		cm.ReviewMode,
+		effectiveThinkingEnabled(cm.SummaryConfig.Thinking, cm.SummaryConfig.ReasoningEffort),
+		modelLimit,
+	)
+}
+
 // ---------------------------------------------------------------------------
 // Shared QA helpers: KB resolution, model resolution, retrieval tenant
 // ---------------------------------------------------------------------------
