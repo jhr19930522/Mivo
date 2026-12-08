@@ -26,6 +26,19 @@ type tenantService struct {
 	repo        interfaces.TenantRepository // Repository for tenant data operations
 	storageRepo interfaces.StorageBackendRepository
 	settings    interfaces.SystemSettingService
+	modelRepo   interfaces.ModelRepository
+}
+
+// TenantServiceOption configures optional dependencies on TenantService.
+type TenantServiceOption func(*tenantService)
+
+// WithTenantModelRepository injects ModelRepository so newly created workspaces
+// inherit active built-in Embedding and Rerank model defaults while leaving the
+// chat model slot open for dropdown selection.
+func WithTenantModelRepository(modelRepo interfaces.ModelRepository) TenantServiceOption {
+	return func(s *tenantService) {
+		s.modelRepo = modelRepo
+	}
 }
 
 // NewTenantService creates a new tenant service instance
@@ -33,8 +46,15 @@ func NewTenantService(
 	repo interfaces.TenantRepository,
 	storageRepo interfaces.StorageBackendRepository,
 	settings interfaces.SystemSettingService,
+	opts ...TenantServiceOption,
 ) interfaces.TenantService {
-	return &tenantService{repo: repo, storageRepo: storageRepo, settings: settings}
+	svc := &tenantService{repo: repo, storageRepo: storageRepo, settings: settings}
+	for _, opt := range opts {
+		if opt != nil {
+			opt(svc)
+		}
+	}
+	return svc
 }
 
 // CreateTenant creates a new tenant
@@ -66,6 +86,8 @@ func (s *tenantService) CreateTenant(ctx context.Context, tenant *types.Tenant) 
 		return nil, err
 	}
 
+	s.applyBuiltinDefaultSettings(ctx, tenant)
+
 	logger.Info(ctx, "Saving tenant information to database")
 	if err := s.repo.CreateTenant(ctx, tenant); err != nil {
 		logger.ErrorWithFields(ctx, err, map[string]interface{}{
@@ -82,6 +104,56 @@ func (s *tenantService) CreateTenant(ctx context.Context, tenant *types.Tenant) 
 
 	logger.Infof(ctx, "Tenant created successfully, ID: %d, name: %s", tenant.ID, tenant.Name)
 	return tenant, nil
+}
+
+// applyBuiltinDefaultSettings seeds empty Embedding and Rerank slots on a new
+// workspace's DefaultSettings from active built-in models (preferring deployment
+// is_default=true rows). ChatModelID is intentionally left untouched so members
+// continue choosing their chat model from the composer dropdown.
+func (s *tenantService) applyBuiltinDefaultSettings(ctx context.Context, tenant *types.Tenant) {
+	if s.modelRepo == nil || tenant == nil {
+		return
+	}
+	var current types.DefaultSettings
+	if tenant.DefaultSettings != nil {
+		current = *tenant.DefaultSettings
+		current.Normalize()
+	}
+	if current.EmbeddingModelID != "" && current.RerankModelID != "" {
+		return
+	}
+
+	allModels, err := s.modelRepo.List(ctx, 0, "", "")
+	if err != nil {
+		logger.Warnf(ctx, "Failed to list built-in models for default_settings seeding: %v", err)
+		return
+	}
+	builtinModels := make([]*types.Model, 0, len(allModels))
+	for _, m := range allModels {
+		if m != nil && m.IsBuiltin && m.Status == types.ModelStatusActive {
+			builtinModels = append(builtinModels, m)
+		}
+	}
+	if len(builtinModels) == 0 {
+		return
+	}
+
+	changed := false
+	if current.EmbeddingModelID == "" {
+		if emb := types.PickDefaultModel(builtinModels, types.ModelTypeEmbedding); emb != nil {
+			current.EmbeddingModelID = emb.ID
+			changed = true
+		}
+	}
+	if current.RerankModelID == "" {
+		if rr := types.PickDefaultModel(builtinModels, types.ModelTypeRerank); rr != nil {
+			current.RerankModelID = rr.ID
+			changed = true
+		}
+	}
+	if changed {
+		tenant.DefaultSettings = &current
+	}
 }
 
 func (s *tenantService) createDefaultStorageBackend(ctx context.Context, tenant *types.Tenant) error {

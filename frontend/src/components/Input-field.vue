@@ -2800,6 +2800,7 @@ const collectAgentNotReadyReasons = (
   const keys = getAgentNotReadyReasonKeys(agent.config, allModels.value, {
     isAgentMode,
     isSharedAgent,
+    allowDropdownChatModel: !!agent.is_builtin && !isSharedAgent,
   });
   return {
     keys,

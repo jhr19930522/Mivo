@@ -267,7 +267,14 @@ func BuildContainer(container *dig.Container) *dig.Container {
 
 	// Business service layer
 	logger.Debugf(ctx, "[Container] Registering business services...")
-	must(container.Provide(service.NewTenantService))
+	must(container.Provide(func(
+		repo interfaces.TenantRepository,
+		storageRepo interfaces.StorageBackendRepository,
+		settings interfaces.SystemSettingService,
+		modelRepo interfaces.ModelRepository,
+	) interfaces.TenantService {
+		return service.NewTenantService(repo, storageRepo, settings, service.WithTenantModelRepository(modelRepo))
+	}))
 	must(container.Provide(service.NewTenantAPIKeyService))
 	must(container.Provide(service.NewTenantMemberService))
 	must(container.Provide(service.NewTenantInvitationService))
@@ -401,7 +408,22 @@ func BuildContainer(container *dig.Container) *dig.Container {
 	must(container.Provide(service.NewMessageSuggestionService))
 	must(container.Provide(service.NewMCPServiceService))
 	must(container.Provide(service.NewMCPToolApprovalService))
-	must(container.Provide(service.NewCustomAgentService))
+	must(container.Provide(func(
+		repo interfaces.CustomAgentRepository,
+		chunkRepo interfaces.ChunkRepository,
+		kbService interfaces.KnowledgeBaseService,
+		kbShareService interfaces.KBShareService,
+		wikiPageRepo interfaces.WikiPageRepository,
+		tagRepo interfaces.KnowledgeTagRepository,
+		knowledgeRepo interfaces.KnowledgeRepository,
+		agentShareRepo interfaces.AgentShareRepository,
+		modelService interfaces.ModelService,
+	) interfaces.CustomAgentService {
+		return service.NewCustomAgentService(
+			repo, chunkRepo, kbService, kbShareService, wikiPageRepo, tagRepo, knowledgeRepo, agentShareRepo,
+			service.WithCustomAgentModelService(modelService),
+		)
+	}))
 	must(container.Provide(service.NewUserResourceFavoriteService))
 	must(container.Provide(func(
 		repo interfaces.WikiPageRepository,

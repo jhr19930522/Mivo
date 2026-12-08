@@ -155,7 +155,7 @@ func (s *sessionService) resolveChatModelID(
 
 	if customAgent != nil {
 		configuredAgentModelID = strings.TrimSpace(customAgent.Config.ModelID)
-		if configuredAgentModelID == "" && !types.UsesWorkspaceModelFallback(customAgent) {
+		if configuredAgentModelID == "" && !customAgent.IsBuiltin && !types.UsesWorkspaceModelFallback(customAgent) {
 			return "", 0, fmt.Errorf("chat model is not configured: please set model_id on agent %s", customAgent.ID)
 		}
 		if configuredAgentModelID != "" {
@@ -166,10 +166,10 @@ func (s *sessionService) resolveChatModelID(
 				)
 			}
 		} else {
-			// Internal built-in agents are omitted from the agent-management
-			// list, so they cannot receive a user-configured model_id; resolve
-			// it from the current KB or the system KnowledgeQA fallback below.
-			logger.Infof(ctx, "No model_id configured for internal agent %s, using KB/system fallback", customAgent.ID)
+			// Built-in agents without a pinned model_id defer to the caller's
+			// chat model selector override (req.SummaryModelID) or the KB /
+			// workspace KnowledgeQA fallback below.
+			logger.Infof(ctx, "No model_id configured for built-in agent %s, using request/KB/system fallback", customAgent.ID)
 		}
 	}
 

@@ -44,6 +44,18 @@ type customAgentService struct {
 	tagRepo        interfaces.KnowledgeTagRepository
 	knowledgeRepo  interfaces.KnowledgeRepository
 	agentShareRepo interfaces.AgentShareRepository
+	modelService   interfaces.ModelService
+}
+
+// CustomAgentServiceOption configures optional dependencies on CustomAgentService.
+type CustomAgentServiceOption func(*customAgentService)
+
+// WithCustomAgentModelService injects ModelService so built-in agents with an
+// unset rerank_model_id inherit the workspace's active default Rerank model.
+func WithCustomAgentModelService(modelService interfaces.ModelService) CustomAgentServiceOption {
+	return func(s *customAgentService) {
+		s.modelService = modelService
+	}
 }
 
 // NewCustomAgentService creates a new custom agent service
@@ -56,8 +68,9 @@ func NewCustomAgentService(
 	tagRepo interfaces.KnowledgeTagRepository,
 	knowledgeRepo interfaces.KnowledgeRepository,
 	agentShareRepo interfaces.AgentShareRepository,
+	opts ...CustomAgentServiceOption,
 ) interfaces.CustomAgentService {
-	return &customAgentService{
+	svc := &customAgentService{
 		repo:           repo,
 		chunkRepo:      chunkRepo,
 		kbService:      kbService,
@@ -67,6 +80,12 @@ func NewCustomAgentService(
 		knowledgeRepo:  knowledgeRepo,
 		agentShareRepo: agentShareRepo,
 	}
+	for _, opt := range opts {
+		if opt != nil {
+			opt(svc)
+		}
+	}
+	return svc
 }
 
 // CreateAgent creates a new custom agent
@@ -146,10 +165,12 @@ func (s *customAgentService) GetAgentByID(ctx context.Context, id string) (*type
 			// Found in database, overlay locale-specific name/description/avatar
 			agent.EnsureDefaults()
 			types.ApplyBuiltinAgentLocalization(ctx, agent)
+			s.applyBuiltinAgentModelDefaults(ctx, agent)
 			return agent, nil
 		}
 		// Not in database, return default built-in agent from registry (i18n-aware)
 		if builtinAgent := types.GetBuiltinAgentWithContext(ctx, id, tenantID); builtinAgent != nil {
+			s.applyBuiltinAgentModelDefaults(ctx, builtinAgent)
 			return builtinAgent, nil
 		}
 	}
@@ -242,7 +263,43 @@ func (s *customAgentService) ListAgents(ctx context.Context) ([]*types.CustomAge
 		}
 	}
 
+	s.applyBuiltinAgentModelDefaults(ctx, result...)
 	return result, nil
+}
+
+// applyBuiltinAgentModelDefaults fills an empty RerankModelID on KB-capable
+// built-in agents from the workspace's active default Rerank model (which
+// honors tenant default_settings first, then deployment built-in is_default).
+// ModelID is intentionally left empty unless explicitly customized so members
+// select their chat model freely from the composer dropdown.
+func (s *customAgentService) applyBuiltinAgentModelDefaults(ctx context.Context, agents ...*types.CustomAgent) {
+	if s.modelService == nil || len(agents) == 0 {
+		return
+	}
+	needsRerank := false
+	for _, agent := range agents {
+		if agent != nil && agent.IsBuiltin && agent.Config.KBSelectionMode != "none" && strings.TrimSpace(agent.Config.RerankModelID) == "" {
+			needsRerank = true
+			break
+		}
+	}
+	if !needsRerank {
+		return
+	}
+	models, err := s.modelService.ListModels(ctx)
+	if err != nil {
+		logger.Warnf(ctx, "Failed to list models for built-in agent rerank default: %v", err)
+		return
+	}
+	defaultRerank := types.PickDefaultModel(models, types.ModelTypeRerank)
+	if defaultRerank == nil {
+		return
+	}
+	for _, agent := range agents {
+		if agent != nil && agent.IsBuiltin && agent.Config.KBSelectionMode != "none" && strings.TrimSpace(agent.Config.RerankModelID) == "" {
+			agent.Config.RerankModelID = defaultRerank.ID
+		}
+	}
 }
 
 // UpdateAgent updates an agent's information.

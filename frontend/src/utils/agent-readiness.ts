@@ -50,12 +50,18 @@ export function getAgentNotReadyReasonKeys(
     CustomAgentConfig,
     'model_id' | 'rerank_model_id' | 'kb_selection_mode' | 'allowed_tools' | 'agent_mode'
   > | undefined,
-  models: Pick<ModelConfig, 'id' | 'type'>[],
-  options: { isAgentMode: boolean; isSharedAgent: boolean },
+  models: Pick<ModelConfig, 'id' | 'type' | 'status'>[],
+  options: { isAgentMode: boolean; isSharedAgent: boolean; allowDropdownChatModel?: boolean },
 ): AgentNotReadyReasonKey[] {
   const reasons: AgentNotReadyReasonKey[] = []
 
-  if (!agentHasConfiguredChatModel(config, models, options.isSharedAgent)) {
+  const configuredChatModelID = config?.model_id?.trim()
+  const hasDropdownFallbackChatModel = !!options.allowDropdownChatModel
+    && !configuredChatModelID
+    && !options.isSharedAgent
+    && models.some(model => model.type === 'KnowledgeQA' && (!model.status || model.status === 'active'))
+
+  if (!hasDropdownFallbackChatModel && !agentHasConfiguredChatModel(config, models, options.isSharedAgent)) {
     reasons.push('summary_model')
   }
 

@@ -157,3 +157,46 @@ test('canLocallyConfigureAgent is false for shared agents', () => {
   assert.equal(canLocallyConfigureAgent(undefined), true)
   assert.equal(canLocallyConfigureAgent(''), true)
 })
+
+test('allowDropdownChatModel treats unpinned built-in agent as ready when active chat model exists', () => {
+  assert.deepEqual(getAgentNotReadyReasonKeys(
+    {
+      model_id: '',
+      rerank_model_id: 'mivo-bge-reranker-v2-m3',
+      kb_selection_mode: 'all',
+      allowed_tools: ['search_knowledge'],
+    },
+    [
+      { id: 'opencode-go-qwen4-max', type: 'KnowledgeQA', status: 'active' },
+      { id: 'mivo-bge-reranker-v2-m3', type: 'Rerank', status: 'active' },
+    ],
+    { isAgentMode: true, isSharedAgent: false, allowDropdownChatModel: true },
+  ), [])
+})
+
+test('allowDropdownChatModel still rejects stale explicit model_id, missing chat models, and missing rerank', () => {
+  assert.deepEqual(getAgentNotReadyReasonKeys(
+    {
+      model_id: 'deleted-chat',
+      rerank_model_id: 'mivo-bge-reranker-v2-m3',
+      kb_selection_mode: 'all',
+      allowed_tools: ['search_knowledge'],
+    },
+    [
+      { id: 'opencode-go-qwen4-max', type: 'KnowledgeQA', status: 'active' },
+      { id: 'mivo-bge-reranker-v2-m3', type: 'Rerank', status: 'active' },
+    ],
+    { isAgentMode: true, isSharedAgent: false, allowDropdownChatModel: true },
+  ), ['summary_model'])
+
+  assert.deepEqual(getAgentNotReadyReasonKeys(
+    {
+      model_id: '',
+      rerank_model_id: '',
+      kb_selection_mode: 'all',
+      allowed_tools: ['search_knowledge'],
+    },
+    [{ id: 'inactive-chat', type: 'KnowledgeQA', status: 'inactive' }],
+    { isAgentMode: true, isSharedAgent: false, allowDropdownChatModel: true },
+  ), ['summary_model', 'rerank_model'])
+})
