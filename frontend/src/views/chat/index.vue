@@ -153,7 +153,7 @@
                                     :follow-up-loading="Boolean(session.suggestionLoading && !session.suggestionSet?.questions?.length)"
                                     :can-fork="!embeddedMode && forkAffordanceOf(session.id).canFork"
                                     :can-rewind="canRewindMessage(session.id)"
-                                    :can-ask-assistant="!embeddedMode"
+                                    :can-ask-assistant="!embeddedMode && !workbenchOnly"
                                     @fork="handleFork"
                                     @rewind="handleRewind"
                                     @ask-assistant="handleAskAssistant"
@@ -226,7 +226,7 @@
                 </div>
             </div>
             <div v-if="!embeddedMode" class="chat_overlays">
-                <BrowserTaskPreview v-if="session_id" :key="session_id" :session-id="session_id" />
+                <BrowserTaskPreview v-if="session_id && !workbenchOnly" :key="session_id" :session-id="session_id" />
                 <ChatQuestionMinimap :scroll-container="scrollContainer" :messages="messagesList"
                     @jump="jumpToQuestion" />
             </div>
@@ -243,7 +243,7 @@
         @close-split="disableReviewMode"
     />
     <ChatAttachmentPreviewDrawer />
-    <SandboxSidePanel v-if="!embeddedMode" :session-id="session_id"
+    <SandboxSidePanel v-if="!embeddedMode && !workbenchOnly" :session-id="session_id"
         :agent-id="useSettingsStoreInstance.selectedAgentId"
         :agent-source-tenant-id="useSettingsStoreInstance.selectedAgentSourceTenantId"
         :shifted="referencesDrawerVisible"
@@ -329,6 +329,7 @@ import { providePromptDock } from '@/composables/usePromptDock';
 import { collectSessionArtifacts, markSessionArtifactDeleted } from '@/utils/sessionArtifacts';
 import { isCollectingSkillArtifacts } from '@/utils/skillArtifacts';
 import { isWorkbenchOnlyMode } from '@/config/mivoMode';
+const workbenchOnly = isWorkbenchOnlyMode();
 import ReviewFilterBar from './review/ReviewFilterBar.vue';
 import { createDefaultRegulationFilter } from './review/reviewFilter';
 const inheritedChildTabs = inject(childAgentTabsKey, null);
@@ -1820,7 +1821,7 @@ const sendMsg = async (value, modelId = '', mentionedItems = [], imageFiles = []
         agent_id: selectedAgentId,
         agent_source_tenant_id: selectedAgentSourceTenantId,
         web_search_enabled: webSearchEnabled,
-        local_browser_enabled: !props.embeddedMode && agentEnabled && useSettingsStoreInstance.isLocalBrowserEnabled && !useBrowserConnectionStore().knownOffline,
+        local_browser_enabled: !props.embeddedMode && agentEnabled && useSettingsStoreInstance.isLocalBrowserEnabled && !useBrowserConnectionStore().knownOffline && !workbenchOnly,
         summary_model_id: modelId,
         reasoning_effort: reasoningEffort,
         mcp_service_ids: requestMcpServiceIds,

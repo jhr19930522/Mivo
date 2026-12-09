@@ -71,10 +71,12 @@ import { useI18n } from 'vue-i18n'
 import { type ParserEngineInfo } from '@/api/system'
 import { useEditorResourcesStore } from '@/stores/editorResources'
 import { useUIStore } from '@/stores/ui'
+import { isWorkbenchHiddenWeKnoraCloud, isWorkbenchOnlyMode } from '@/config/mivoMode'
 import { storeToRefs } from 'pinia'
 
 const { t } = useI18n()
 const editorResources = useEditorResourcesStore()
+const workbenchOnly = isWorkbenchOnlyMode()
 
 function getEngineDisplayName(engineName: string): string {
   const key = `kbSettings.parser.engines.${engineName}.name`
@@ -188,6 +190,7 @@ const fileTypeGroups = computed(() => {
 function getEngineOptions(extensions: string[]): EngineOption[] {
   const raw: { name: string; desc: string; fileTypes: string[]; available: boolean; reason: string }[] = []
   for (const engine of parserEngines.value) {
+    if (isWorkbenchHiddenWeKnoraCloud(engine.Name, workbenchOnly)) continue
     const supports = extensions.some(ext => (engine.FileTypes || []).includes(ext))
     if (supports) {
       raw.push({

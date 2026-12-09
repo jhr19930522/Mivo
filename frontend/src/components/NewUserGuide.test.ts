@@ -10,6 +10,7 @@ function setup(t: TestContext, options: {
   visible?: boolean
   entry?: 'sidebar' | 'launcher' | 'palette'
   settings?: boolean
+  workbenchOnly?: boolean
 } = {}) {
   const saved = new Map<string, string>()
   const f = fixture(t, {
@@ -29,6 +30,7 @@ function setup(t: TestContext, options: {
   })
   const dependencies = {
     '@/config/contextualGuides': guides,
+    '@/config/mivoMode': { isWorkbenchOnlyMode: () => options.workbenchOnly ?? false },
     '@/stores/assistant': { useAssistantStore: () => assistant },
     '@/stores/ui': { useUIStore: () => ui },
   }
@@ -144,4 +146,27 @@ test('manual replay cancels the scheduled upgrade prompt and unmount cancels pen
   t.mock.timers.tick(1000)
   assert.equal(pending.vm.active, false)
   assert.equal(f.saved.has(f.guides.ASSISTANT_ENTRY_GUIDE_KEY), false)
+})
+
+test('workbench-only mode completes upgrade prompt automatically without showing assistant step', async t => {
+  const upgrade = setup(t, { workbenchOnly: true })
+  const upgradeMount = upgrade.mount()
+  t.mock.timers.tick(700)
+  await flush()
+  assert.equal(upgradeMount.vm.active, false)
+  assert.equal(upgrade.guides.isGlobalUserGuideDone(), true)
+  upgradeMount.close()
+})
+
+test('workbench-only mode skips hidden assistant and agent steps for new users', async t => {
+  const fresh = setup(t, { newUser: true, workbenchOnly: true })
+  const freshMount = fresh.mount()
+  t.mock.timers.tick(700)
+  await flush()
+  assert.equal(freshMount.vm.active, true)
+  assert.deepEqual(
+    Array.from(freshMount.vm.steps, (step: any) => step.key),
+    ['welcome', 'knowledge', 'chat', 'settings', 'models', 'done'],
+  )
+  freshMount.close()
 })

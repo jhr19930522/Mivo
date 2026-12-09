@@ -15,10 +15,12 @@ import {
 } from '@/config/contextualGuides'
 import { useAssistantStore } from '@/stores/assistant'
 import { useUIStore } from '@/stores/ui'
+import { isWorkbenchOnlyMode } from '@/config/mivoMode'
 import type { SpotlightGuideStep } from '@/types/spotlightGuide'
 
 const uiStore = useUIStore()
 const assistant = useAssistantStore()
+const workbenchOnly = isWorkbenchOnlyMode()
 const active = ref(false)
 const assistantOnly = ref(false)
 let openTimer: ReturnType<typeof setTimeout> | null = null
@@ -34,20 +36,20 @@ const assistantStep = computed<SpotlightGuideStep>(() => ({
 
 const steps = computed<SpotlightGuideStep[]>(() => assistantOnly.value ? [assistantStep.value] : [
   { key: 'welcome' },
-  ...(assistant.entry !== 'palette' ? [assistantStep.value] : []),
+  ...(!workbenchOnly && assistant.entry !== 'palette' ? [assistantStep.value] : []),
   {
     key: 'knowledge',
     target: '[data-guide="nav-knowledge-bases"]',
     placement: 'right',
     before: () => uiStore.expandSidebar(),
   },
-  {
+  ...(!workbenchOnly ? [{
     key: 'agents',
     target: '[data-guide="nav-agents"]',
-    placement: 'right',
+    placement: 'right' as const,
     optional: true,
     before: () => uiStore.expandSidebar(),
-  },
+  }] : []),
   {
     key: 'chat',
     target: '[data-guide="nav-creatChat"]',
@@ -104,8 +106,8 @@ const scheduleAutoGuide = () => {
   if (active.value || isGlobalUserGuideDone()) return
 
   const upgrading = localStorage.getItem(GLOBAL_USER_GUIDE_KEY) === '1'
-  if (upgrading && (assistant.visible || assistant.entry === 'palette')) {
-    // The user has already opened the assistant, or chose to hide its entry.
+  if (upgrading && (workbenchOnly || assistant.visible || assistant.entry === 'palette')) {
+    // The assistant is gated off in workbench mode, or the user already opened/hid it.
     localStorage.setItem(ASSISTANT_ENTRY_GUIDE_KEY, '1')
     return
   }

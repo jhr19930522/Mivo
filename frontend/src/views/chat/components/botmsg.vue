@@ -160,6 +160,7 @@ import AgentStreamDisplay from './AgentStreamDisplay.vue';
 import RagPipelineProgress from './RagPipelineProgress.vue';
 import ChatActionIcon from '@/components/ChatActionIcon.vue';
 import AssistantActionsButton from '@/components/assistant/AssistantActionsButton.vue';
+import { isWorkbenchOnlyMode } from '@/config/mivoMode';
 import ChatRequestInfoButton from '@/components/ChatRequestInfoButton.vue';
 import ChatCitationFloat from '@/components/ChatCitationFloat.vue';
 import picturePreview from '@/components/picture-preview.vue';
@@ -295,7 +296,8 @@ const emitRewind = () => {
     if (messageId) emit('rewind', messageId)
 }
 const assistant = useAssistantStore()
-const canAskAssistant = computed(() => props.canAskAssistant === true && !props.embeddedMode)
+const workbenchOnly = isWorkbenchOnlyMode()
+const canAskAssistant = computed(() => props.canAskAssistant === true && !props.embeddedMode && !workbenchOnly)
 const askAssistantTitle = computed(() =>
     t('assistant.askAboutAnswer', { name: assistant.displayName || t('assistant.title') }))
 const emitAskAssistant = () => {

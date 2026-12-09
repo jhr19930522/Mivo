@@ -40,6 +40,10 @@ export const WORKBENCH_HIDDEN_COMMANDS = new Set<string>([
 
 export const WORKBENCH_HIDDEN_SETTINGS_SECTIONS = new Set<string>([
   'weknoracloud',
+  'assistant',
+  'sandbox',
+  'envvars',
+  'credentialvault',
   'integration-im',
   'integration-embed',
   'integration-api',
@@ -47,6 +51,13 @@ export const WORKBENCH_HIDDEN_SETTINGS_SECTIONS = new Set<string>([
   'integration-cli',
   'integration-chrome',
   'integration-claw',
+])
+
+export const WORKBENCH_HIDDEN_BUILTIN_AGENT_IDS = new Set<string>([
+  'builtin-wiki-researcher',
+  'builtin-wiki-fixer',
+  'builtin-skill-installer',
+  'builtin-weknora-assistant',
 ])
 
 function readWorkbenchEnv(env?: Record<string, unknown>): unknown {
@@ -97,6 +108,22 @@ export function isWorkbenchHiddenSettingsSection(
 ): boolean {
   if (!workbenchOnly || typeof section !== 'string') return false
   return WORKBENCH_HIDDEN_SETTINGS_SECTIONS.has(section)
+}
+
+export function isWorkbenchHiddenBuiltinAgent(
+  agentId: unknown,
+  workbenchOnly = isWorkbenchOnlyMode(),
+): boolean {
+  if (!workbenchOnly || typeof agentId !== 'string') return false
+  return WORKBENCH_HIDDEN_BUILTIN_AGENT_IDS.has(agentId)
+}
+
+export function isWorkbenchHiddenWeKnoraCloud(
+  id: unknown,
+  workbenchOnly = isWorkbenchOnlyMode(),
+): boolean {
+  if (!workbenchOnly || typeof id !== 'string') return false
+  return id === 'weknoracloud'
 }
 
 function matchesHiddenPath(path: string): boolean {

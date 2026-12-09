@@ -771,6 +771,7 @@ import {
 } from '@/api/organization'
 import { useOrganizationStore } from '@/stores/organization'
 import { useAuthStore } from '@/stores/auth'
+import { isWorkbenchOnlyMode } from '@/config/mivoMode'
 import SpaceAvatar from '@/components/SpaceAvatar.vue'
 import agentIconSrc from '@/assets/img/agent.svg'
 import agentIconActiveSrc from '@/assets/img/agent-green.svg'
@@ -778,6 +779,7 @@ import agentIconActiveSrc from '@/assets/img/agent-green.svg'
 const router = useRouter()
 const authStore = useAuthStore()
 const { t } = useI18n()
+const workbenchOnly = isWorkbenchOnlyMode()
 
 const orgStore = useOrganizationStore()
 
@@ -951,14 +953,16 @@ const navItems = computed(() => {
       label: t('organization.share.sharedKnowledgeBase'),
       badge: sharedKnowledgeBases.value.length
     })
-    items.push({
-      key: 'sharedAgents',
-      badgeClass: 'nav-badge-count',
-      showZeroBadge: true,
-      icon: 'control-platform',
-      label: t('organization.settings.sharedAgents'),
-      badge: sharedAgents.value.length
-    })
+    if (!workbenchOnly) {
+      items.push({
+        key: 'sharedAgents',
+        badgeClass: 'nav-badge-count',
+        showZeroBadge: true,
+        icon: 'control-platform',
+        label: t('organization.settings.sharedAgents'),
+        badge: sharedAgents.value.length
+      })
+    }
   }
   return items
 })

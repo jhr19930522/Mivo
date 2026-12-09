@@ -658,6 +658,7 @@ import CredentialResource, {
 } from '@/components/credentials/CredentialResource.vue'
 import { shouldShowOllamaUnavailableTip } from '@/components/modelEditorSourceState'
 import { WEKNORA_CLOUD_PROVIDER, WKC_MODEL_KINDS, WKC_MODEL_NAME_BY_KIND } from '@/utils/weknoraCloudModels'
+import { isWorkbenchHiddenWeKnoraCloud, isWorkbenchOnlyMode } from '@/config/mivoMode'
 import { docsUrl } from '@/utils/docsUrl'
 
 interface CustomHeaderItem {
@@ -776,7 +777,12 @@ const loadProviders = async (force = false) => {
   }
 }
 
-const providerOptions = computed<ModelProviderOption[]>(() => providersStore.providersFor(activeModelType.value))
+const workbenchOnly = isWorkbenchOnlyMode()
+const providerOptions = computed<ModelProviderOption[]>(() =>
+  providersStore
+    .providersFor(activeModelType.value)
+    .filter((opt) => !isWorkbenchHiddenWeKnoraCloud(opt.value, workbenchOnly) || formData.value.provider === opt.value),
+)
 
 const selectedProvider = computed<ModelProviderOption | undefined>(() => {
   const id = formData.value.provider

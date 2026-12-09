@@ -16,7 +16,7 @@
                     ? 'modelSettings.builtinModels.descriptionAdmin'
                     : 'modelSettings.builtinModels.description') }}
                 </p>
-                <a class="doc-link" :href="docsUrl('models')" target="_blank"
+                <a v-if="!workbenchOnly" class="doc-link" :href="docsUrl('models')" target="_blank"
                   rel="noopener noreferrer">
                   {{ $t('modelSettings.builtinModels.viewGuide') }}
                   <t-icon name="link" class="link-icon" />
@@ -258,6 +258,7 @@
                   </div>
                 </div>
                 <t-button
+                  v-if="!workbenchOnly"
                   theme="primary"
                   variant="text"
                   size="small"
@@ -342,6 +343,7 @@ import { focusKbEditorSection } from '@/config/contextualGuides'
 import { useChatResourcesStore } from '@/stores/chatResources'
 import { useModelProvidersStore } from '@/stores/modelProviders'
 import { docsUrl } from '@/utils/docsUrl'
+import { isWorkbenchOnlyMode } from '@/config/mivoMode'
 import { matchesResourceQuery } from '@/utils/resourceListSearch'
 import { useAssistantDataChange } from '@/utils/assistantDataChange'
 import {
@@ -358,6 +360,7 @@ const providersStore = useModelProvidersStore()
 const router = useRouter()
 const route = useRoute()
 const assistant = useAssistantStore()
+const workbenchOnly = isWorkbenchOnlyMode()
 type ModelType = 'chat' | 'embedding' | 'rerank' | 'vllm' | 'asr'
 type FilterType = 'all' | ModelType
 
@@ -828,6 +831,9 @@ const openUsageResource = async (
   if (kind === 'knowledge_base') {
     uiStore.closeKBEditor()
     await nextTick()
+  }
+  if (kind === 'agent' && workbenchOnly) {
+    return
   }
   // Both the KB editor and global Settings can already be open underneath the
   // usage dialog. Flush their false state before reusing either component so

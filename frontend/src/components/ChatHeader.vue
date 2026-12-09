@@ -27,7 +27,7 @@
       <span ref="titleTextRef" class="chat-header__title-text">{{ displayTitle }}</span>
     </h1>
     <router-link
-      v-if="!titleEditing && automation"
+      v-if="!titleEditing && automation && !workbenchOnly"
       class="chat-header__automation"
       :to="`/platform/automations/${encodeURIComponent(automation.id)}`"
       :title="t('chatHeader.automationOpen', { name: automation.name })"
@@ -156,6 +156,7 @@ import { buildSessionMarkdown, collectAllSessionMessages } from '@/utils/session
 import { useSessionTitleMotion } from '@/composables/useSessionTitleMotion'
 import { useDeploymentCapabilitiesStore } from '@/stores/deploymentCapabilities'
 import { hostWorkspaceHeaderText, shouldRenderHostProjectSettings } from '@/utils/hostWorkspace'
+import { isWorkbenchOnlyMode } from '@/config/mivoMode'
 
 interface ChatHeaderSession {
   id: string
@@ -174,6 +175,7 @@ const props = defineProps<{
 }>()
 
 const { t } = useI18n()
+const workbenchOnly = isWorkbenchOnlyMode()
 const deploymentCapabilities = useDeploymentCapabilitiesStore()
 const busyAction = ref('')
 const menuVisible = ref(false)

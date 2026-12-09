@@ -4,7 +4,7 @@
       <div class="agent-selector-dropdown" :style="dropdownStyle" @click.stop>
         <div class="agent-selector-header">
           <span>{{ $t('agent.selectAgent') }}</span>
-          <router-link to="/platform/agents" class="agent-selector-add" @click="$emit('close')">
+          <router-link v-if="!workbenchOnly" to="/platform/agents" class="agent-selector-add" @click="$emit('close')">
             <span class="add-icon">+</span>
             <span class="add-text">{{ $t('agent.manageAgents') }}</span>
           </router-link>
@@ -201,6 +201,8 @@ import {
 } from '@/utils/agent-readiness';
 import { formatLocalizedList } from '@/utils/format-list';
 import { useChatResourcesStore } from '@/stores/chatResources';
+import { useUIStore } from '@/stores/ui';
+import { isWorkbenchHiddenBuiltinAgent, isWorkbenchOnlyMode } from '@/config/mivoMode';
 import {
   isAgentWebSearchEnabled,
   isAgentWebSearchReady,
@@ -211,6 +213,8 @@ const router = useRouter();
 const orgStore = useOrganizationStore();
 const settingsStore = useSettingsStore();
 const chatResources = useChatResourcesStore();
+const uiStore = useUIStore();
+const workbenchOnly = isWorkbenchOnlyMode();
 
 const props = defineProps<{
   visible: boolean;
@@ -251,7 +255,9 @@ const agentsList = computed(() => props.agents ?? []);
 const webSearchProviders = computed(() => chatResources.webSearchProviders);
 
 const builtinAgents = computed(() => {
-  const apiBuiltins = agentsList.value.filter(a => a.is_builtin);
+  const apiBuiltins = agentsList.value.filter(
+    a => a.is_builtin && !isWorkbenchHiddenBuiltinAgent(a.id, workbenchOnly),
+  );
   return apiBuiltins.map(agent => {
     if (agent.id === BUILTIN_QUICK_ANSWER_ID) {
       return { ...agent, name: t('input.normalMode'), description: t('input.normalModeDesc') };
@@ -304,6 +310,9 @@ const activeDetailNotReadyLabels = computed(() => {
 const canShowDetailHeaderAction = computed(() => {
   const detail = activeDetail.value;
   if (!detail) return false;
+  if (workbenchOnly) {
+    return activeDetailNotReadyLabels.value.length > 0 && canLocallyConfigureAgent(detail.sourceTenantId);
+  }
   if (canLocallyConfigureAgent(detail.sourceTenantId)) return true;
   return activeDetailNotReadyLabels.value.length === 0;
 });
@@ -529,6 +538,10 @@ const goToSettings = (agent: CustomAgent, sourceTenantId?: string) => {
   const highlight = resolveAgentNotReadyHighlight(reasonKeys);
   hideDetailPanel();
   emit('close');
+  if (workbenchOnly) {
+    uiStore.openSettings('models');
+    return;
+  }
   router.push({
     path: '/platform/agents',
     query: {

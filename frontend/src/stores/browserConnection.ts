@@ -16,6 +16,7 @@ type BrowserConnectionState = BrowserAccountStatus & {
 let pollTimer: ReturnType<typeof setTimeout> | undefined
 let pollController: AbortController | undefined
 let visibilityHandler: (() => void) | undefined
+let pollInFlight = false
 
 export const useBrowserConnectionStore = defineStore('browserConnection', {
   state: (): BrowserConnectionState => ({
@@ -48,7 +49,11 @@ export const useBrowserConnectionStore = defineStore('browserConnection', {
       if (this.subscribers !== 1) return
       pollController = new AbortController()
       visibilityHandler = () => {
-        if (!document.hidden) void this.poll()
+        if (!document.hidden) {
+          clearTimeout(pollTimer)
+          pollTimer = undefined
+          void this.poll()
+        }
       }
       document.addEventListener('visibilitychange', visibilityHandler)
       void this.poll()
@@ -64,14 +69,22 @@ export const useBrowserConnectionStore = defineStore('browserConnection', {
       pollController = undefined
       clearTimeout(pollTimer)
       pollTimer = undefined
+      pollInFlight = false
     },
     async poll() {
+      if (pollInFlight) return
+      clearTimeout(pollTimer)
+      pollTimer = undefined
+      pollInFlight = true
       try {
         if (!document.hidden) await this.refresh()
       } catch {
         // Keep the last known status; the composer stays conservative once loaded.
+      } finally {
+        pollInFlight = false
       }
       if (this.subscribers > 0) {
+        clearTimeout(pollTimer)
         pollTimer = setTimeout(() => { void this.poll() }, this.online ? 5000 : 3000)
       }
     },

@@ -6,10 +6,12 @@ import { createPinia } from 'pinia'
 import { createServer, type ViteDevServer } from 'vite'
 
 import {
+  isWorkbenchHiddenBuiltinAgent,
   isWorkbenchHiddenCommand,
   isWorkbenchHiddenMenuPath,
   isWorkbenchHiddenRoute,
   isWorkbenchHiddenSettingsSection,
+  isWorkbenchHiddenWeKnoraCloud,
   isWorkbenchOnlyMode,
   resolveWorkbenchRouteRedirect,
   WORKBENCH_HIDDEN_SETTINGS_SECTIONS,
@@ -218,9 +220,13 @@ test('router, platform shell, and sidebar menu gate all LLM surfaces without del
   )
 })
 
-test('workbench-only mode hides WeKnora Cloud and all upstream publish integrations', () => {
+test('workbench-only mode hides WeKnora Cloud, gated assistant/sandbox settings, and all upstream publish integrations', () => {
   const hidden = [
     'weknoracloud',
+    'assistant',
+    'sandbox',
+    'envvars',
+    'credentialvault',
     'integration-im',
     'integration-embed',
     'integration-api',
@@ -240,4 +246,45 @@ test('workbench-only mode hides WeKnora Cloud and all upstream publish integrati
 
   const settingsSource = readFileSync(new URL('../views/settings/Settings.vue', import.meta.url), 'utf8')
   assert.match(settingsSource, /isWorkbenchHiddenSettingsSection/)
+})
+
+test('workbench-only mode gates Wiki/internal built-in agents, WeKnora Cloud options, dead links, and local browser polling', () => {
+  for (const id of ['builtin-wiki-researcher', 'builtin-wiki-fixer', 'builtin-skill-installer', 'builtin-weknora-assistant']) {
+    assert.equal(isWorkbenchHiddenBuiltinAgent(id, true), true)
+    assert.equal(isWorkbenchHiddenBuiltinAgent(id, false), false)
+  }
+  for (const id of ['builtin-quick-answer', 'builtin-smart-reasoning', 'builtin-data-analyst']) {
+    assert.equal(isWorkbenchHiddenBuiltinAgent(id, true), false)
+  }
+  assert.equal(isWorkbenchHiddenWeKnoraCloud('weknoracloud', true), true)
+  assert.equal(isWorkbenchHiddenWeKnoraCloud('weknoracloud', false), false)
+  assert.equal(isWorkbenchHiddenWeKnoraCloud('openai', true), false)
+
+  const agentSelector = readFileSync(new URL('../components/AgentSelector.vue', import.meta.url), 'utf8')
+  const inputField = readFileSync(new URL('../components/Input-field.vue', import.meta.url), 'utf8')
+  const chatPage = readFileSync(new URL('../views/chat/index.vue', import.meta.url), 'utf8')
+  const botMsg = readFileSync(new URL('../views/chat/components/botmsg.vue', import.meta.url), 'utf8')
+  const manualEditor = readFileSync(new URL('../components/manual-knowledge-editor.vue', import.meta.url), 'utf8')
+  const userMenu = readFileSync(new URL('../components/UserMenu.vue', import.meta.url), 'utf8')
+  const parserSettings = readFileSync(new URL('../views/settings/ParserEngineSettings.vue', import.meta.url), 'utf8')
+  const kbParserSettings = readFileSync(new URL('../views/knowledge/settings/KBParserSettings.vue', import.meta.url), 'utf8')
+  const modelEditor = readFileSync(new URL('../components/ModelEditorDialog.vue', import.meta.url), 'utf8')
+  const orgModal = readFileSync(new URL('../views/organization/OrganizationSettingsModal.vue', import.meta.url), 'utf8')
+  const systemInfo = readFileSync(new URL('../views/settings/SystemInfo.vue', import.meta.url), 'utf8')
+
+  assert.match(agentSelector, /<router-link v-if="!workbenchOnly" to="\/platform\/agents"/)
+  assert.match(agentSelector, /isWorkbenchHiddenBuiltinAgent/)
+  assert.match(inputField, /if \(!workbenchOnly\) browserConnection\.watchStatus\(\)/)
+  assert.match(inputField, /<t-tooltip v-if="!workbenchOnly && settingsStore\.isAgentStreamMode"/)
+  assert.match(chatPage, /:can-ask-assistant="!embeddedMode && !workbenchOnly"/)
+  assert.match(chatPage, /<BrowserTaskPreview v-if="session_id && !workbenchOnly"/)
+  assert.match(chatPage, /<SandboxSidePanel v-if="!embeddedMode && !workbenchOnly"/)
+  assert.match(botMsg, /!workbenchOnly/)
+  assert.match(manualEditor, /<AssistantActionsButton v-if="!workbenchOnly"/)
+  assert.match(userMenu, /<template v-if="!workbenchOnly">[\s\S]*@click="openDocs"/)
+  assert.match(parserSettings, /isWorkbenchHiddenWeKnoraCloud/)
+  assert.match(kbParserSettings, /isWorkbenchHiddenWeKnoraCloud/)
+  assert.match(modelEditor, /isWorkbenchHiddenWeKnoraCloud/)
+  assert.match(orgModal, /if \(!workbenchOnly\) \{[\s\S]*key: 'sharedAgents'/)
+  assert.match(systemInfo, /https:\/\/github\.com\/jhr19930522\/Mivo\/issues\/new/)
 })

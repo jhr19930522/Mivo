@@ -60,6 +60,7 @@ import {
 import { formatLocalizedList } from '@/utils/format-list';
 import { SKILL_ICON, type MentionItem, type MentionItemType, type MentionRequestItem } from '@/types/mention';
 import { toolboxLocation } from '@/config/toolbox';
+import { isWorkbenchOnlyMode } from '@/config/mivoMode';
 import { supportedLevels, levelLabelKey, levelFromLegacy, clampLevel, type ReasoningLevel } from '@/utils/reasoningEffort';
 import { customAgentStreamMode } from '@/utils/agent-mode';
 import { isVoiceInputSupported, useVoiceInput, type VoiceInputError } from '@/composables/useVoiceInput';
@@ -76,6 +77,7 @@ const menuStore = useMenuStore();
 const chatResources = useChatResourcesStore();
 const editorResources = useEditorResourcesStore();
 const deploymentCapabilities = useDeploymentCapabilitiesStore();
+const workbenchOnly = isWorkbenchOnlyMode();
 const {
   agents,
   disabledOwnAgentIds,
@@ -1026,6 +1028,7 @@ const browserSourceUnavailableHint = computed(() => {
 });
 
 const openBrowserConnectionSettings = () => {
+  if (workbenchOnly) return;
   void router.push(toolboxLocation('browserconnection'));
 };
 
@@ -2158,7 +2161,7 @@ onMounted(() => {
   window.addEventListener('blur', onVoiceWindowBlur);
   document.addEventListener('visibilitychange', onVoiceVisibilityChange);
 
-  browserConnection.watchStatus();
+  if (!workbenchOnly) browserConnection.watchStatus();
 
   // 并行拉取；若 platform 已预取且缓存未过期则直接复用
   initChatModelSelection();
@@ -2234,7 +2237,7 @@ onUnmounted(() => {
   window.removeEventListener('keyup', onVoiceKeyup, true);
   window.removeEventListener('blur', onVoiceWindowBlur);
   document.removeEventListener('visibilitychange', onVoiceVisibilityChange);
-  if (!props.embeddedMode) browserConnection.unwatchStatus();
+  if (!props.embeddedMode && !workbenchOnly) browserConnection.unwatchStatus();
   window.removeEventListener(CHAT_FILE_DROP_EVENT, handleChatFileDrop as EventListener);
   document.removeEventListener('click', closeAgentModeSelector);
   document.removeEventListener('click', closeModelSelector);
@@ -2260,7 +2263,7 @@ watch(() => route.params.kbId, (newKbId) => {
 // （replaceModels / ensureWebSearchProviders(true)），这里读的是同一份快照，
 // 不再靠「设置弹窗关闭」「离开设置路由」两个信号各强刷一次。
 watch(() => uiStore.showSettingsModal, (visible, prevVisible) => {
-  if (prevVisible && !visible && !props.embeddedMode) {
+  if (prevVisible && !visible && !props.embeddedMode && !workbenchOnly) {
     void browserConnection.refresh();
   }
 });
@@ -2752,6 +2755,10 @@ const handleGoToWebSearchSettings = () => {
 };
 
 const handleGoToWebSearchConfig = () => {
+  if (workbenchOnly) {
+    handleGoToWebSearchSettings();
+    return;
+  }
   if (hasAgentConfig.value && selectedAgent.value) {
     handleGoToAgentSettings('websearch');
     return;
@@ -2760,6 +2767,10 @@ const handleGoToWebSearchConfig = () => {
 };
 
 const handleGoToAgentSettings = (section?: string) => {
+  if (workbenchOnly) {
+    uiStore.openSettings(section === 'websearch' ? 'websearch' : 'models');
+    return;
+  }
   const agent = selectedAgent.value;
   if (!agent) {
     router.push('/platform/agents');
@@ -2814,6 +2825,10 @@ const goToAgentEditor = (
   highlight?: AgentNotReadyReasonKey,
   sourceTenantId?: string,
 ) => {
+  if (workbenchOnly) {
+    uiStore.openSettings(section === 'websearch' ? 'websearch' : 'models');
+    return;
+  }
   router.push({
     path: '/platform/agents',
     query: {
@@ -3077,7 +3092,7 @@ defineExpose({
 
           <HostApprovalModeSelect v-if="hostApprovalModeVisible && sessionId" :session-id="sessionId" />
 
-          <t-tooltip v-if="settingsStore.isAgentStreamMode" placement="top" theme="light"
+          <t-tooltip v-if="!workbenchOnly && settingsStore.isAgentStreamMode" placement="top" theme="light"
             :popupProps="{ overlayClassName: 'input-field-tooltip' }">
             <template #content>
               <div v-if="!browserConnection.knownOffline" class="browser-source-tooltip">
@@ -3110,7 +3125,7 @@ defineExpose({
                 $t('input.webSearch.toggleOn') }}</span>
               <div v-else class="tooltip-with-link">
                 <span>{{ $t('input.webSearch.notConfigured') }}</span>
-                <a href="#" @click.prevent="handleGoToWebSearchConfig">{{ $t('input.goToAgentSettings') }}</a>
+                <a href="#" @click.prevent="handleGoToWebSearchConfig">{{ workbenchOnly ? $t('settings.webSearchConfig') : $t('input.goToAgentSettings') }}</a>
               </div>
             </template>
             <div class="control-btn websearch-btn" :class="{
@@ -3202,7 +3217,7 @@ defineExpose({
             <template #content>
               <div v-if="isMentionDisabled && isKnowledgeBaseDisabledByAgent" class="tooltip-with-link">
                 <span>{{ $t('input.kbDisabledByAgent') }}</span>
-                <a href="#" @click.prevent="handleGoToAgentSettings('knowledge')">{{ $t('input.goToAgentSettings')
+                <a v-if="!workbenchOnly" href="#" @click.prevent="handleGoToAgentSettings('knowledge')">{{ $t('input.goToAgentSettings')
                 }}</a>
               </div>
               <span v-else>{{ allSelectedItems.length > 0 ? $t('input.knowledgeBaseWithCount', {

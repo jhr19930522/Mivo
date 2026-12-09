@@ -21,6 +21,7 @@ import { continueListOnEnter, countContent, indentOnTab } from '@/utils/markdown
 import { isParseInFlight } from '@/utils/knowledgeProcessingStatus'
 import { useI18n } from 'vue-i18n'
 import AssistantActionsButton from '@/components/assistant/AssistantActionsButton.vue'
+import { isWorkbenchOnlyMode } from '@/config/mivoMode'
 
 interface KnowledgeBaseOption {
   label: string
@@ -58,6 +59,7 @@ const uploadConfirmStore = useUploadConfirmStore()
 const organizationStore = useOrganizationStore()
 const chatResources = useChatResourcesStore()
 const { t } = useI18n()
+const workbenchOnly = isWorkbenchOnlyMode()
 // The assistant fills the open editor; the user saves the result.
 const assistantActions = computed(() => ['continue', 'outline', 'polish', 'summarize'].map(action => ({
   key: action,
@@ -1081,7 +1083,7 @@ onBeforeUnmount(() => {
             </template>
           </div>
           <div class="editor-toolbar__view">
-            <AssistantActionsButton :label="$t('manualEditor.assistant.button')"
+            <AssistantActionsButton v-if="!workbenchOnly" :label="$t('manualEditor.assistant.button')"
               :title="$t('manualEditor.assistant.tooltip')" :actions="assistantActions" @mousedown.prevent />
             <t-tooltip placement="top-right" :show-arrow="false">
               <template #content>
