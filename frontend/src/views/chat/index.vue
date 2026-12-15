@@ -426,11 +426,15 @@ const readInitialReviewMode = () => {
 const reviewModeEnabled = ref(readInitialReviewMode());
 const regulationFilter = ref(createDefaultRegulationFilter());
 const setReviewMode = (enabled) => {
+    const wasEnabled = reviewModeEnabled.value;
     reviewModeEnabled.value = Boolean(enabled);
     try {
         localStorage.setItem(REVIEW_MODE_STORAGE_KEY, reviewModeEnabled.value ? 'true' : 'false');
     } catch {
         // Ignore storage restrictions.
+    }
+    if (!props.embeddedMode && !wasEnabled && reviewModeEnabled.value) {
+        useSettingsStoreInstance.selectRegulatoryAssistantForReview();
     }
 };
 const toggleReviewMode = () => setReviewMode(!reviewModeEnabled.value);
@@ -2020,6 +2024,8 @@ onBeforeMount(async () => {
         useSettingsStoreInstance.selectAgent(agentIdFromQuery, sourceTenantIdFromQuery);
     } else if (agentIdFromQuery) {
         useSettingsStoreInstance.selectAgent(agentIdFromQuery, null);
+    } else if (route.query?.review_mode === 'true' || route.query?.review_mode === '1') {
+        useSettingsStoreInstance.selectRegulatoryAssistantForReview();
     }
 
     // 必须在 Input-field onMounted 之前完成：按 session.last_request_state 恢复输入栏

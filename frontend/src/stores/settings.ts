@@ -1,6 +1,10 @@
 import { defineStore } from "pinia";
 import { nextTick } from "vue";
-import { BUILTIN_QUICK_ANSWER_ID, BUILTIN_SMART_REASONING_ID } from "@/api/agent";
+import {
+  BUILTIN_QUICK_ANSWER_ID,
+  BUILTIN_REGULATORY_ASSISTANT_ID,
+  BUILTIN_SMART_REASONING_ID,
+} from "@/api/agent";
 import { getApiBaseUrl } from "@/utils/api-base";
 import { isAgentStreamAgentId } from "@/utils/agent-mode";
 import { loadAndReconcileSettings } from "@/stores/settingsStorage";
@@ -488,7 +492,7 @@ export const useSettingsStore = defineStore("settings", {
     },
     
     // 选择智能体（sourceTenantId 仅在使用共享智能体时传入）
-    selectAgent(agentId: string, sourceTenantId?: string | null) {
+    selectAgent(agentId: string, sourceTenantId?: string | null, options?: { preserveReferences?: boolean }) {
       this.reasoningEffortOverride = '';
       this.settings.selectedAgentId = agentId;
       this.settings.selectedAgentSourceTenantId = (sourceTenantId != null && sourceTenantId !== "") ? sourceTenantId : null;
@@ -499,20 +503,30 @@ export const useSettingsStore = defineStore("settings", {
       // 根据智能体类型自动切换 Agent 模式
       if (agentId === BUILTIN_QUICK_ANSWER_ID) {
         this.settings.isAgentEnabled = false;
-      } else if (agentId === BUILTIN_SMART_REASONING_ID) {
+      } else if (
+        agentId === BUILTIN_SMART_REASONING_ID ||
+        agentId === BUILTIN_REGULATORY_ASSISTANT_ID
+      ) {
         this.settings.isAgentEnabled = true;
       }
       // 自定义智能体需要根据其配置来决定
-      
-      // 切换智能体时重置知识库和文件选择状态
-      // 因为不同智能体关联的知识库不同，需要清空用户之前的选择
-      this.settings.selectedKnowledgeBases = [];
-      this.settings.selectedFiles = [];
-      this.settings.selectedFileKbMap = {};
-      this.settings.selectedTags = [];
+
+      // 切换智能体时默认重置知识库和文件选择状态；进入审查模式自动切换到监管助手
+      // 时保留用户已选中的 Space/文件/标签范围，仅清空 MCP/技能。
+      if (!options?.preserveReferences) {
+        this.settings.selectedKnowledgeBases = [];
+        this.settings.selectedFiles = [];
+        this.settings.selectedFileKbMap = {};
+        this.settings.selectedTags = [];
+      }
       this.settings.selectedMCPServices = [];
       this.settings.selectedSkills = [];
       localStorage.setItem("WeKnora_settings", JSON.stringify(this.settings));
+    },
+
+    // 进入监管审查模式时自动切换到内置监管助手，保留当前已选中的 Space/文档范围。
+    selectRegulatoryAssistantForReview() {
+      this.selectAgent(BUILTIN_REGULATORY_ASSISTANT_ID, null, { preserveReferences: true });
     },
     
     // 获取选中的智能体ID

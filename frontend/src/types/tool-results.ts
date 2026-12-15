@@ -38,7 +38,9 @@ export type DisplayType =
     | 'run_operation'
     | 'search_weknora_docs'
     | 'read_weknora_doc'
-    | 'work_wait';
+    | 'work_wait'
+    | 'reporting_basis'
+    | 'data_analysis';
 
 // Search result item
 export interface SearchResultItem {
@@ -470,6 +472,170 @@ export interface ImageViewData {
     next_path?: string;
 }
 
+export interface ReportingBasisSourceAnchor {
+    target?: string;
+    knowledge_id?: string;
+    sheet?: string;
+    row?: number;
+    clause_id?: string;
+    clause_key?: string;
+    label?: string;
+}
+
+export interface ReportingBasisBankChoice {
+    alias: string;
+    knowledge_base_id?: string;
+    label?: string;
+}
+
+export interface ReportingBasisMappingRow {
+    item_id?: string;
+    item_code?: string;
+    item_name?: string;
+    data_format?: string;
+    segment_id?: string;
+    segment_name?: string;
+    source_system?: string;
+    screen?: string;
+    screen_field?: string;
+    business_rule?: string;
+    mapping_method?: string | null;
+    expression?: string;
+    measure?: string;
+    dimension_filter?: string;
+    satisfaction?: string | null;
+    satisfaction_note?: string;
+    open_question?: string;
+    remarks?: string;
+    definition?: string;
+    filling_rule?: string;
+    source_anchor?: ReportingBasisSourceAnchor | null;
+}
+
+export interface ReportingBasisSegmentBlock {
+    id?: string;
+    name: string;
+    source_systems?: string;
+    source_screens?: string;
+    collection_scope?: string;
+    filters?: string;
+    business_rules?: string;
+    remarks?: string;
+    mappings?: ReportingBasisMappingRow[];
+}
+
+export interface ReportingBasisCorrespondenceEntry {
+    id?: string;
+    from_item_id?: string;
+    from_item_code?: string;
+    from_item_name?: string;
+    from_version_label?: string;
+    to_item_id?: string;
+    to_system?: string;
+    to_version?: string;
+    to_version_label?: string;
+    to_item_code?: string;
+    to_item_name?: string;
+    relation: 'identical' | 'differs' | string;
+    diff_note?: string;
+    source_note?: string;
+}
+
+export interface ReportingBasisData {
+    display_type?: 'reporting_basis';
+    need_bank_choice?: boolean;
+    message?: string;
+    bank_alias?: string;
+    bank_choices?: Array<ReportingBasisBankChoice | string>;
+    banks?: Array<ReportingBasisBankChoice | string>;
+    period?: string;
+    resolved_period?: string;
+    period_defaulted?: boolean;
+    effective_period_note?: string;
+    standard_readable?: boolean;
+    standard_basis_redacted?: boolean;
+    table_id?: string;
+    table_code?: string;
+    table_name?: string;
+    system_code?: string;
+    regulation_version?: string;
+    version?: {
+        id?: string;
+        system_code?: string;
+        version_label?: string;
+        effective_from?: string | null;
+        effective_to?: string | null;
+        pending_verification?: boolean;
+    } | null;
+    system_version?: {
+        id?: string;
+        system_code?: string;
+        version_label?: string;
+        effective_from?: string | null;
+        effective_to?: string | null;
+        pending_verification?: boolean;
+    } | null;
+    standard_basis?: {
+        collection_scope?: string;
+        regulator_notes?: string;
+        items?: Array<{
+            id?: string;
+            code?: string;
+            name: string;
+            data_format?: string;
+            definition?: string;
+            filling_rule?: string;
+            code_values?: string;
+            formula?: string;
+            source_anchor?: ReportingBasisSourceAnchor | null;
+        }>;
+    } | null;
+    table?: {
+        id?: string;
+        code?: string;
+        name?: string;
+        collection_scope?: string;
+        regulator_notes?: string;
+        frequency?: string;
+        load_type?: string;
+        source_anchor?: ReportingBasisSourceAnchor | null;
+    } | null;
+    bank_basis?: {
+        id?: string;
+        version_no?: number;
+        status?: string;
+        effective_from?: string | null;
+        effective_to?: string | null;
+        change_note?: string;
+    } | null;
+    items?: Array<{
+        id?: string;
+        code?: string;
+        name: string;
+        data_format?: string;
+        definition?: string;
+        filling_rule?: string;
+        code_values?: string;
+        formula?: string;
+        source_anchor?: ReportingBasisSourceAnchor | null;
+    }>;
+    segments?: ReportingBasisSegmentBlock[];
+    mappings?: ReportingBasisMappingRow[];
+    correspondences?: ReportingBasisCorrespondenceEntry[];
+    source_anchors?: ReportingBasisSourceAnchor[];
+}
+
+export interface DataAnalysisData {
+    display_type?: 'data_analysis';
+    columns?: string[];
+    rows?: Array<Record<string, any>>;
+    row_count?: number;
+    sample_rows?: number;
+    query?: string;
+    warnings?: string[];
+    session_id?: string;
+}
+
 // Union type for all wiki edit data
 export type WikiEditData = WikiWritePageData | WikiReplaceTextData | WikiRenamePageData | WikiDeletePageData;
 
@@ -495,7 +661,9 @@ export type ToolResultData =
     | ShellExecData
     | ListSandboxFilesData
     | ReadSkillData
-    | ImageViewData;
+    | ImageViewData
+    | ReportingBasisData
+    | DataAnalysisData;
 
 // Action data (from index.vue)
 export interface ActionData {

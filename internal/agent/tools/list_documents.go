@@ -7,6 +7,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/Tencent/WeKnora/internal/application/service/regulation"
 	"github.com/Tencent/WeKnora/internal/types"
 	"github.com/Tencent/WeKnora/internal/types/interfaces"
 )
@@ -62,6 +63,22 @@ type ListDocumentsTool struct {
 	BaseTool
 	knowledgeService interfaces.KnowledgeService
 	searchTargets    types.SearchTargets
+	regulationFilter *types.RegulationFilter
+}
+
+// WithRegulationFilter attaches a per-turn regulatory filter pushed down to
+// the document listing query so Repealed, Not Yet Effective, and non-matching
+// documents are excluded before pagination (preventing pagination holes).
+func (t *ListDocumentsTool) WithRegulationFilter(filter *types.RegulationFilter) *ListDocumentsTool {
+	t.regulationFilter = filter.Clone()
+	return t
+}
+
+func (t *ListDocumentsTool) effectiveRegulationFilter() *types.RegulationFilter {
+	if t.regulationFilter != nil {
+		return t.regulationFilter.Clone()
+	}
+	return &types.RegulationFilter{}
 }
 
 // NewListDocumentsTool creates a new list_documents tool.
@@ -200,8 +217,10 @@ func (t *ListDocumentsTool) listScoped(
 	if tenantID != 0 {
 		listCtx = context.WithValue(ctx, types.TenantIDContextKey, tenantID)
 	}
+	effectiveRegFilter := t.effectiveRegulationFilter()
 	listPage := func(filter types.KnowledgeListFilter, p, size int) ([]*types.Knowledge, int64, error) {
 		filter.Keyword = keyword
+		filter.RegulationFilter = effectiveRegFilter
 		result, err := t.knowledgeService.ListPagedKnowledgeByKnowledgeBaseID(
 			listCtx, kbID, &types.Pagination{Page: p, PageSize: size}, filter,
 		)
@@ -242,7 +261,9 @@ func (t *ListDocumentsTool) listScoped(
 		return nil, 0, err
 	}
 	for _, k := range explicit {
-		if k != nil && k.KnowledgeBaseID == kbID && knowledgeMatchesKeyword(k, keyword) {
+		if k != nil && k.KnowledgeBaseID == kbID &&
+			knowledgeMatchesKeyword(k, keyword) &&
+			regulation.KnowledgeMatchesFilter(k, effectiveRegFilter) {
 			union[k.ID] = k
 		}
 	}

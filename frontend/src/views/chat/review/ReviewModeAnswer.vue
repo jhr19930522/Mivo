@@ -67,6 +67,13 @@
           </div>
         </div>
 
+        <dl v-else-if="section.filingRules" class="filing-rules">
+          <div v-for="(rule, index) in section.filingRules" :key="index" class="filing-rule">
+            <dt>{{ rule.label }}</dt>
+            <dd class="markdown-content" v-stable-html="renderMarkdown(rule.markdown)" />
+          </div>
+        </dl>
+
         <div
           v-else
           class="review-section-card__body markdown-content"
@@ -129,7 +136,9 @@ function sectionIcon(kind: ReviewSectionKind): string {
 .review-mode-answer {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  container-type: inline-size;
+  gap: 24px;
+  overflow-wrap: anywhere;
   width: 100%;
   min-width: 0;
 }
@@ -144,35 +153,83 @@ function sectionIcon(kind: ReviewSectionKind): string {
 }
 
 .review-section-card {
-  border: 1px solid var(--td-component-stroke);
-  border-radius: var(--app-radius-lg);
-  background: var(--td-bg-color-container);
-  overflow: hidden;
-  transition: border-color var(--app-motion-fast) ease;
+  min-width: 0;
 
   &--conclusion {
-    border-color: color-mix(in srgb, var(--td-brand-color) 28%, var(--td-component-stroke));
+    padding: 16px 20px;
+    border-radius: var(--app-radius-lg);
+    background: color-mix(in srgb, var(--td-brand-color) 7%, var(--td-bg-color-container));
+
+    .review-section-card__title,
+    .review-section-card__icon {
+      color: var(--td-brand-color-8);
+    }
+
+    .review-conclusion-item:first-of-type .review-conclusion-item__content {
+      font-weight: 600;
+      font-size: var(--app-text-2xl);
+    }
   }
 
-  &--conflicts {
-    border-color: color-mix(in srgb, var(--td-warning-color) 28%, var(--td-component-stroke));
+  &--regulations {
+    border-top: 1px solid var(--td-component-stroke);
+    padding-top: 16px;
+
+    .review-section-card__body {
+      font-size: var(--app-text-base);
+      color: var(--td-text-color-secondary);
+    }
+  }
+}
+
+.filing-rules {
+  display: grid;
+  gap: 16px;
+  margin: 0;
+}
+
+.filing-rule {
+  display: grid;
+  grid-template-columns: 4em minmax(0, 1fr);
+  gap: 16px;
+  font-size: var(--app-text-lg);
+  line-height: 1.75;
+
+  dt {
+    font-weight: 600;
+    color: var(--td-text-color-primary);
+  }
+
+  dd {
+    margin: 0;
+    font-size: inherit;
+  }
+}
+
+@container (max-width: 440px) {
+  .filing-rule {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 4px;
+  }
+
+  .review-section-card--conclusion {
+    padding: 12px;
   }
 }
 
 .review-section-card__header {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 8px;
-  padding: 8px 12px;
-  background: var(--td-bg-color-secondarycontainer);
-  border-bottom: 1px solid var(--td-component-stroke);
+  margin-bottom: 12px;
 }
 
 .review-section-card__icon {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  color: var(--td-brand-color);
+  color: var(--td-text-color-secondary);
   flex-shrink: 0;
 }
 
@@ -181,10 +238,10 @@ function sectionIcon(kind: ReviewSectionKind): string {
 }
 
 .review-section-card__title {
-  flex: 1;
+  flex: 1 1 max-content;
   min-width: 0;
   margin: 0;
-  font-size: var(--app-text-base);
+  font-size: var(--app-text-xl);
   font-weight: 600;
   line-height: 20px;
   color: var(--td-text-color-primary);
@@ -198,7 +255,7 @@ function sectionIcon(kind: ReviewSectionKind): string {
   border-radius: var(--app-radius-pill);
   font-size: var(--app-text-xs);
   font-weight: 500;
-  flex-shrink: 0;
+  max-width: 100%;
 
   &.is-warning {
     background: color-mix(in srgb, var(--td-warning-color) 16%, transparent);
@@ -206,13 +263,11 @@ function sectionIcon(kind: ReviewSectionKind): string {
   }
 
   &.is-verified {
-    background: color-mix(in srgb, var(--td-success-color) 14%, transparent);
-    color: var(--td-success-color);
+    color: var(--td-brand-color-8);
   }
 }
 
 .review-section-card__body {
-  padding: 10px 14px;
   min-width: 0;
 
   &--conclusion {
@@ -247,7 +302,6 @@ function sectionIcon(kind: ReviewSectionKind): string {
   &.is-uncited {
     padding: 8px 10px;
     border-radius: var(--app-radius-md);
-    border-left: 3px solid var(--td-warning-color);
     background: color-mix(in srgb, var(--td-warning-color) 14%, var(--td-bg-color-container));
   }
 }

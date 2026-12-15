@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 
 const BUILTIN_QUICK_ANSWER_ID = 'builtin-quick-answer'
+const BUILTIN_REGULATORY_ASSISTANT_ID = 'builtin-regulatory-assistant'
 const BUILTIN_SMART_REASONING_ID = 'builtin-smart-reasoning'
 
 function isQuickAnswerAgentId(agentId) {
@@ -11,7 +12,7 @@ function isQuickAnswerAgentId(agentId) {
 function isAgentStreamAgentId(agentId, isAgentEnabled) {
   const id = agentId || BUILTIN_QUICK_ANSWER_ID
   if (id === BUILTIN_QUICK_ANSWER_ID) return false
-  if (id === BUILTIN_SMART_REASONING_ID) return true
+  if (id === BUILTIN_SMART_REASONING_ID || id === BUILTIN_REGULATORY_ASSISTANT_ID) return true
   return isAgentEnabled
 }
 
@@ -21,7 +22,7 @@ function reconcileBuiltinAgentMode(settings) {
     settings.isAgentEnabled = false
     return true
   }
-  if (agentId === BUILTIN_SMART_REASONING_ID && !settings.isAgentEnabled) {
+  if ((agentId === BUILTIN_SMART_REASONING_ID || agentId === BUILTIN_REGULATORY_ASSISTANT_ID) && !settings.isAgentEnabled) {
     settings.isAgentEnabled = true
     return true
   }
@@ -32,6 +33,7 @@ test('isQuickAnswerAgentId treats builtin quick-answer as RAG mode', () => {
   assert.equal(isQuickAnswerAgentId('builtin-quick-answer'), true)
   assert.equal(isQuickAnswerAgentId(undefined), true)
   assert.equal(isQuickAnswerAgentId('builtin-smart-reasoning'), false)
+  assert.equal(isQuickAnswerAgentId('builtin-regulatory-assistant'), false)
 })
 
 test('isAgentStreamAgentId prefers selectedAgentId for builtins', () => {
@@ -41,6 +43,7 @@ test('isAgentStreamAgentId prefers selectedAgentId for builtins', () => {
     'stale isAgentEnabled must not flip quick-answer into agent stream',
   )
   assert.equal(isAgentStreamAgentId('builtin-smart-reasoning', false), true)
+  assert.equal(isAgentStreamAgentId('builtin-regulatory-assistant', false), true)
   assert.equal(isAgentStreamAgentId('custom-agent', true), true)
   assert.equal(isAgentStreamAgentId('custom-agent', false), false)
 })
@@ -53,6 +56,10 @@ test('reconcileBuiltinAgentMode repairs drifted localStorage flags', () => {
   const reasoning = { selectedAgentId: 'builtin-smart-reasoning', isAgentEnabled: false }
   assert.equal(reconcileBuiltinAgentMode(reasoning), true)
   assert.equal(reasoning.isAgentEnabled, true)
+
+  const regulatory = { selectedAgentId: 'builtin-regulatory-assistant', isAgentEnabled: false }
+  assert.equal(reconcileBuiltinAgentMode(regulatory), true)
+  assert.equal(regulatory.isAgentEnabled, true)
 
   const custom = { selectedAgentId: 'custom-agent', isAgentEnabled: true }
   assert.equal(reconcileBuiltinAgentMode(custom), false)

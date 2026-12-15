@@ -126,6 +126,9 @@ type KnowledgeBase struct {
 	// RegulationConfig controls opt-in Regulation Mode for this Space (GLOSSARY.md).
 	// Disabled by default; toggled by a Space Admin.
 	RegulationConfig *RegulationConfig `yaml:"regulation_config" json:"regulation_config,omitempty" gorm:"column:regulation_config;type:jsonb" extensions:"x-agent,x-agent-detail"`
+	// ReportingBasisConfig controls opt-in Reporting Basis role ("standard" or "bank") for this Space.
+	// Source Bank identity is stored separately in space_source_banks and NEVER attached here (ADR-0009).
+	ReportingBasisConfig *ReportingBasisConfig `yaml:"reporting_basis_config" json:"reporting_basis_config,omitempty" gorm:"column:reporting_basis_config;type:jsonb" extensions:"x-agent,x-agent-detail"`
 	// ProfileConfig controls automatic generation of the knowledge-base
 	// description from per-document profiles (document knowledge bases only).
 	ProfileConfig *KnowledgeBaseProfileConfig `yaml:"profile_config" json:"profile_config" gorm:"column:profile_config;type:json" extensions:"x-agent,x-agent-detail"` //nolint:lll // one-line struct tag
@@ -196,6 +199,8 @@ type KnowledgeBaseConfig struct {
 	AutoTagConfig *AutoTagConfig `yaml:"auto_tag_config" json:"auto_tag_config"`
 	// RegulationConfig controls opt-in Regulation Mode for this Space. nil means no change.
 	RegulationConfig *RegulationConfig `yaml:"regulation_config" json:"regulation_config,omitempty"`
+	// ReportingBasisConfig sets the Space's Reporting Basis role ("standard" or "bank"). nil means no change.
+	ReportingBasisConfig *ReportingBasisConfig `yaml:"reporting_basis_config" json:"reporting_basis_config,omitempty"`
 	// ProfileConfig controls optional automatic knowledge-base description
 	// generation. nil means "no change" when updating.
 	ProfileConfig *KnowledgeBaseProfileConfig `yaml:"profile_config" json:"profile_config"`
@@ -925,6 +930,7 @@ func (kb *KnowledgeBase) EnsureDefaults() {
 		kb.AutoTagConfig = nil
 		kb.ProfileConfig = nil
 		kb.RegulationConfig = nil
+		kb.ReportingBasisConfig = nil
 	} else {
 		if kb.AutoTagConfig == nil {
 			skip := false
@@ -1075,6 +1081,29 @@ func (kb *KnowledgeBase) IsCronIndexScheduled() bool {
 // IsRegulationModeEnabled reports whether Regulation Mode is enabled for this Space.
 func (kb *KnowledgeBase) IsRegulationModeEnabled() bool {
 	return kb != nil && kb.RegulationConfig.IsEnabled()
+}
+
+// ReportingBasisRole returns the Space's configured Reporting Basis role, or empty string if unset.
+func (kb *KnowledgeBase) ReportingBasisRole() ReportingBasisRole {
+	if kb == nil || kb.ReportingBasisConfig == nil {
+		return ""
+	}
+	return kb.ReportingBasisConfig.Role
+}
+
+// HasReportingBasis reports whether this Space has a valid Reporting Basis role configured.
+func (kb *KnowledgeBase) HasReportingBasis() bool {
+	return kb != nil && kb.ReportingBasisConfig.IsEnabled()
+}
+
+// IsStandardBasisSpace reports whether this Space is configured as a Standard Basis library.
+func (kb *KnowledgeBase) IsStandardBasisSpace() bool {
+	return kb != nil && kb.ReportingBasisConfig.IsStandard()
+}
+
+// IsBankBasisSpace reports whether this Space is configured as a Bank Basis library.
+func (kb *KnowledgeBase) IsBankBasisSpace() bool {
+	return kb != nil && kb.ReportingBasisConfig.IsBank()
 }
 
 // IsMultimodalEnabled 判断多模态是否启用，由 VLMConfig.IsEnabled() 决定。

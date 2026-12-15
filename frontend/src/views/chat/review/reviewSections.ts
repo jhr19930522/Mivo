@@ -1,8 +1,7 @@
 /**
  * Pure parser for Regulatory Review Mode structured answers.
  *
- * Splits structured review headings (`意图拆解`, `适用法规`, `冲突排查`, `规则校验`,
- * `结论` and English equivalents) into typed sections and audits conclusion /
+ * Splits general review and reporting answers into typed sections and audits conclusion /
  * key-finding statements for missing `<kb .../>` or `.citation` citations.
  */
 
@@ -30,6 +29,7 @@ export interface ReviewSection {
   kind: ReviewSectionKind
   title: string
   body: string
+  filingRules?: Array<{ label: string; markdown: string }>
   items: ReviewConclusionItem[]
   uncitedCount: number
 }
@@ -67,13 +67,13 @@ export function classifyReviewHeading(rawTitle: string): ReviewSectionKind {
   if (/意图拆解|问题拆解|审查意图|intent\s*(?:breakdown|analysis|decomposition)|question\s*(?:breakdown|decomposition)/i.test(title)) {
     return 'intent'
   }
-  if (/适用法规|适用制度|相关法规|适用条款|依据条款|法规依据|applicable\s*(?:regulations?|clauses?|rules?)|relevant\s*(?:regulations?|clauses?)/i.test(title)) {
+  if (/监管依据|适用法规|适用制度|相关法规|适用条款|依据条款|法规依据|applicable\s*(?:regulations?|clauses?|rules?)|relevant\s*(?:regulations?|clauses?)/i.test(title)) {
     return 'regulations'
   }
   if (/冲突排查|冲突分析|效力(?:与)?冲突|条款冲突|废止(?:与)?冲突|conflict\s*(?:check|analysis|detection|resolution)/i.test(title)) {
     return 'conflicts'
   }
-  if (/规则校验|合规校验|规则核查|条件校验|合规检查|rule\s*(?:check|verification|validation)|compliance\s*(?:check|verification)/i.test(title)) {
+  if (/填报细则|规则校验|合规校验|规则核查|条件校验|合规检查|rule\s*(?:check|verification|validation)|compliance\s*(?:check|verification)/i.test(title)) {
     return 'rules'
   }
   if (/^(?:审查|核查|最终|综合|合规|核心)?结论$|关键发现|审查意见|合规意见|conclusions?$|key\s*findings?|final\s*(?:verdict|assessment|conclusion)|summary\s*findings?/i.test(title)) {
@@ -293,6 +293,18 @@ export function splitConclusionItems(body: string, sectionId = 'conclusion'): Re
   return items
 }
 
+// Keep unrecognized layouts intact so partial streams, tables and lists still render as Markdown.
+function splitFilingRules(body: string) {
+  if (body.split('\n').some(line => FENCE_RE.test(line))) return
+  const labelPattern = /^(?:[-*+][ \t]+|###[ \t]+|\d+[.)、][ \t]*)?(?:\*\*)?(纳入范围|剔除例外)(?:\*\*[：:]?|[：:](?:\*\*)?|(?=[ \t]|$))[ \t]*/gm
+  const labels = [...body.matchAll(labelPattern)]
+  if (!labels.length || labels[0]!.index !== 0) return
+  return labels.map((match, index) => ({
+    label: match[1]!,
+    markdown: body.slice(match.index! + match[0].length, labels[index + 1]?.index).trim(),
+  }))
+}
+
 export function parseReviewAnswer(markdown: string): ParsedReviewAnswer {
   const text = String(markdown || '').replace(/\r\n/g, '\n')
   if (!text.trim()) {
@@ -361,6 +373,7 @@ export function parseReviewAnswer(markdown: string): ParsedReviewAnswer {
       kind: raw.kind,
       title: raw.title,
       body,
+      filingRules: raw.kind === 'rules' && raw.title.includes('填报细则') ? splitFilingRules(body) : undefined,
       items,
       uncitedCount,
     }

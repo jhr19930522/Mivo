@@ -225,6 +225,12 @@ type PurgeArchivedRuntimeTasksResponse struct {
 	Deleted int  `json:"deleted"`
 }
 
+// RunArchivedRuntimeTasksResponse is the JSON body written by this handler.
+type RunArchivedRuntimeTasksResponse struct {
+	Success bool `json:"success" example:"true"`
+	Queued  int  `json:"queued"`
+}
+
 // ApplyDefaultStorageQuotaToAllTenantsResponse is the JSON body written by this handler.
 type ApplyDefaultStorageQuotaToAllTenantsResponse struct {
 	Affected   int `json:"affected"`

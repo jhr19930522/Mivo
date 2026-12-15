@@ -8,6 +8,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/Tencent/WeKnora/internal/application/service/regulation"
 	"github.com/Tencent/WeKnora/internal/types"
 	"github.com/Tencent/WeKnora/internal/types/interfaces"
 )
@@ -91,9 +92,21 @@ type ReadDocumentInput struct {
 // handle, or by an in-document text search.
 type ReadDocumentTool struct {
 	BaseTool
-	knowledgeService interfaces.KnowledgeService
-	chunkService     interfaces.ChunkService
-	searchTargets    types.SearchTargets
+	knowledgeService       interfaces.KnowledgeService
+	chunkService           interfaces.ChunkService
+	searchTargets          types.SearchTargets
+	regulationFilter       *types.RegulationFilter
+	regulationFilterActive bool
+}
+
+// WithRegulationFilter attaches a per-turn regulatory filter enforced on
+// document and chunk reads. Even a nil filter activates fail-closed
+// Effectiveness Status enforcement (excluding Repealed and Not Yet Effective
+// documents, and refusing fallback stubs that lack document metadata).
+func (t *ReadDocumentTool) WithRegulationFilter(filter *types.RegulationFilter) *ReadDocumentTool {
+	t.regulationFilter = filter.Clone()
+	t.regulationFilterActive = true
+	return t
 }
 
 // NewReadDocumentTool creates a new read_document tool.
@@ -206,6 +219,9 @@ func (t *ReadDocumentTool) resolveTarget(ctx context.Context, id string) (*types
 		if authErr != nil {
 			return nil, nil, fmt.Errorf("document is not accessible: %w", authErr)
 		}
+		if filterErr := t.checkRegulationFilter(authorized); filterErr != nil {
+			return nil, nil, filterErr
+		}
 		return authorized, nil, nil
 	}
 	chunk, err := t.chunkService.GetChunkByIDOnly(ctx, id)
@@ -221,14 +237,48 @@ func (t *ReadDocumentTool) resolveTarget(ctx context.Context, id string) (*types
 	}
 	knowledge, err := t.knowledgeService.GetKnowledgeByIDOnly(ctx, authorizedChunk.KnowledgeID)
 	if err != nil || knowledge == nil {
+		// Fail closed when regulatory filtering is active: without the parent
+		// document row we cannot verify Effectiveness Status or explicit
+		// regulation filters, so a stub must not bypass exclusion.
+		if t.regulationFilterActive || t.regulationFilter != nil {
+			return nil, nil, fmt.Errorf(
+				"document metadata unavailable: cannot verify regulatory effectiveness status for chunk %s", id)
+		}
 		// The chunk is authorized; a missing parent row only costs the header.
 		knowledge = &types.Knowledge{
 			ID:              authorizedChunk.KnowledgeID,
 			TenantID:        authorizedChunk.TenantID,
 			KnowledgeBaseID: authorizedChunk.KnowledgeBaseID,
 		}
+		return knowledge, authorizedChunk, nil
+	}
+	if filterErr := t.checkRegulationFilter(knowledge); filterErr != nil {
+		return nil, nil, filterErr
 	}
 	return knowledge, authorizedChunk, nil
+}
+
+func (t *ReadDocumentTool) checkRegulationFilter(k *types.Knowledge) error {
+	if regulation.KnowledgeMatchesFilter(k, t.regulationFilter) {
+		return nil
+	}
+	label := strings.TrimSpace(k.Title)
+	if label == "" {
+		label = k.ID
+	}
+	if k.EffectivenessStatus != nil {
+		switch *k.EffectivenessStatus {
+		case types.EffectivenessRepealed:
+			if t.regulationFilter == nil || !t.regulationFilter.IncludeRepealed {
+				return fmt.Errorf("document %q is repealed and excluded by the active regulatory filter", label)
+			}
+		case types.EffectivenessNotYetEffective:
+			if t.regulationFilter == nil || !t.regulationFilter.IncludeNotYetEffective {
+				return fmt.Errorf("document %q is not yet effective and excluded by the active regulatory filter", label)
+			}
+		}
+	}
+	return fmt.Errorf("document %q does not match the active regulatory filter", label)
 }
 
 func (t *ReadDocumentTool) tenantFor(knowledge *types.Knowledge) uint64 {

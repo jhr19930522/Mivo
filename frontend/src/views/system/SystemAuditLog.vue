@@ -258,6 +258,7 @@ function auditActionTheme(
     case 'system.setting_changed':
     case 'system.queue_task_retried':
     case 'system.queue_task_run_now':
+    case 'system.queue_archived_run_all':
       return 'warning'
     case 'system.user_password_reset':
     case 'system.queue_task_deleted':
@@ -332,7 +333,7 @@ function auditTargetKey(row: AuditLog): string {
     const taskID = details && typeof details.task_id === 'string' ? details.task_id : row.target_id
     return queue && taskID ? `${queue}:${taskID}` : taskID || queue
   }
-  if (row.action === 'system.queue_archived_purged') {
+  if (row.action === 'system.queue_archived_purged' || row.action === 'system.queue_archived_run_all') {
     const queue = details && typeof details.queue === 'string' ? details.queue : ''
     return queue || row.target_id || ''
   }

@@ -246,6 +246,10 @@ export default {
           runNowConfirm: 'This task will move to pending immediately without resetting its retry count. Continue?',
           deleteRecord: 'Clear record',
           deleteConfirm: 'This only removes the record from this queue. It will not run or complete the original task, and historical logs remain. Clear it?',
+          runAllArchived: 'Run all',
+          runAllArchivedConfirm: 'Re-queue all {count} failed tasks in this queue to run immediately. Retry counts will not be reset. Confirm that the underlying issue is fixed before continuing?',
+          runAllArchivedSuccess: 'Queued {count} failed tasks to run',
+          runAllArchivedError: 'Failed to queue failed tasks',
           purgeArchived: 'Clear all failed tasks',
           purgeArchivedConfirm: 'Remove all {count} failed records from this queue at once. This only clears failed tasks in the queue — it does not affect running or pending tasks, nor does it roll back the business status of documents that already failed. Clear them?',
           purgeArchivedSuccess: 'Cleared {count} failed tasks',
@@ -601,7 +605,8 @@ export default {
           'system.queue_task_deleted': 'Failed task record cleared',
           'system.queue_task_run_now': 'Queue task run now',
           'system.queue_task_cancelled': 'Queue task cancelled',
-          'system.queue_archived_purged': 'All failed tasks cleared'
+          'system.queue_archived_purged': 'All failed tasks cleared',
+          'system.queue_archived_run_all': 'All failed tasks re-queued'
         },
         outcome: {
           success: 'Success',

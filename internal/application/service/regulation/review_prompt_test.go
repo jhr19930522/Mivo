@@ -26,6 +26,23 @@ func TestReviewModePromptContainsRequiredSectionsAndCitationRules(t *testing.T) 
 	assert.Contains(t, prompt, "不要直接输出 <kb")
 }
 
+func TestReportingReviewTemplate(t *testing.T) {
+	_, templates, found := strings.Cut(ReviewModePrompt(), "【口径认定与填报规则】")
+	require.True(t, found)
+	reporting, _, found := strings.Cut(templates, "【通用合规审查】")
+	require.True(t, found)
+	var headings []string
+	for _, line := range strings.Split(reporting, "\n") {
+		if strings.HasPrefix(line, "## ") {
+			headings = append(headings, line)
+		}
+	}
+	assert.Equal(t, []string{"## 核心结论", "## 填报细则", "## 监管依据"}, headings)
+	assert.Contains(t, reporting, "**纳入范围**")
+	assert.Contains(t, reporting, "**剔除例外**")
+	assert.Contains(t, reporting, "不得猜测栏位")
+}
+
 func TestAppendReviewModePrompt(t *testing.T) {
 	t.Run("appends cleanly to existing system prompt", func(t *testing.T) {
 		got := AppendReviewModePrompt("Base system prompt.   \n\n")

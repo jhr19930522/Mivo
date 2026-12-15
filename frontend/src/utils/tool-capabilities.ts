@@ -54,15 +54,20 @@ export const TOOL_CAPABILITY_REQUIREMENTS: Record<string, ToolRequirement> = {
   thinking: {},
   todo_write: {},
   ask_user: {},
+  rule_calc: {},
 
   // ---- RAG / chunk retrieval (need at least one chunk-indexed KB) ----
   // We use vector|keyword as the canonical "has RAG chunks" signal. FAQ KBs
   // also expose chunks, but the current UX message bucket is "RAG KB"; once
   // we add a dedicated `requiresFaqKb` i18n key we can include `faq` here.
-  search_knowledge:      { anyOf: ['vector', 'keyword'], consumesFiles: true },
+  search_knowledge:       { anyOf: ['vector', 'keyword'], consumesFiles: true },
   // Document readers work on stored chunks, which wiki-only KBs have too.
-  read_document:         { anyOf: ['vector', 'keyword', 'wiki'], consumesFiles: true, auxiliary: true },
-  list_documents:        { anyOf: ['vector', 'keyword', 'wiki'], consumesFiles: true, auxiliary: true },
+  read_document:          { anyOf: ['vector', 'keyword', 'wiki'], consumesFiles: true, auxiliary: true },
+  list_documents:         { anyOf: ['vector', 'keyword', 'wiki'], consumesFiles: true, auxiliary: true },
+  // Reporting basis tools operate on Space-level structured basis tables and
+  // do not depend on vector/keyword chunk indices.
+  search_reporting_items: {},
+  get_reporting_basis:    {},
   database_query:        { anyOf: ['vector', 'keyword'], consumesFiles: true },
   // Retired names kept so stale agent configs / stored history still resolve.
   // The editor normalizes them to the new names on load (see

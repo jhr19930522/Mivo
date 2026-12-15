@@ -77,6 +77,7 @@ var queueDefinitions = []QueueDefinition{
 		TypeRegulationBackfill, TypeRegulationMetadata, TypeRegulationSupersede,
 		TypeRegulationEnrich, TypeRegulationRelations, TypeRegulationTables,
 		TypeRegulationSynthesize, TypeRegulationMineNegatives,
+		TypeBasisAnalyze,
 	}},
 	{Name: QueueMultimodal, Pool: WorkerPoolEnrichment, Weight: 1, SharedWeight: 1, TaskTypes: []string{TypeImageMultimodal}},
 	{Name: QueueGraph, Pool: WorkerPoolEnrichment, Weight: 1, SharedWeight: 1, TaskTypes: []string{TypeChunkExtract}},
@@ -275,6 +276,8 @@ const (
 	TypeRegulationSynthesize = "regulation:synthesize"
 	// TypeRegulationMineNegatives mines hard negative Clauses for active training samples.
 	TypeRegulationMineNegatives = "regulation:mine_negatives"
+	// TypeBasisAnalyze sniffs, de-identifies, plans, and dry-runs a Reporting Basis spreadsheet import (ADR-0010).
+	TypeBasisAnalyze = "basis:analyze"
 )
 
 // MemoryExtractPayload carries everything the background distillation task
@@ -704,6 +707,16 @@ type RegulationMineNegativesPayload struct {
 	SampleID  string   `json:"sample_id,omitempty"`
 	SampleIDs []string `json:"sample_ids,omitempty"`
 	TopK      int      `json:"top_k,omitempty"`
+}
+
+// BasisAnalyzePayload identifies an asynchronous Reporting Basis import job to
+// analyze (sniff -> Line-1 de-identify -> Format Profile / Labeling Model plan ->
+// deterministic preview).
+type BasisAnalyzePayload struct {
+	TracingContext
+	TenantID        uint64 `json:"tenant_id"`
+	KnowledgeBaseID string `json:"knowledge_base_id"`
+	JobID           string `json:"job_id"`
 }
 
 // KnowledgeBaseProfilePayload asks the worker to rebuild the generated

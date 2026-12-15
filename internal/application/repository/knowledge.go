@@ -195,6 +195,9 @@ func applyKnowledgeListFilter(query *gorm.DB, filter types.KnowledgeListFilter) 
 	if len(filter.BusinessLines) > 0 {
 		query = applyBusinessLinesFilter(query, filter.BusinessLines)
 	}
+	if filter.RegulationFilter != nil {
+		query = applyRegulationListFilter(query, filter.RegulationFilter)
+	}
 	switch filter.FolderScope {
 	case types.FolderScopeExact:
 		query = query.Where("folder_path = ?", filter.FolderPath)
@@ -209,6 +212,64 @@ func applyKnowledgeListFilter(query *gorm.DB, filter types.KnowledgeListFilter) 
 				likeEscapeChar,
 			)
 		}
+	}
+	return query
+}
+
+// applyRegulationListFilter enforces regulatory Effectiveness Status exclusion
+// and optional explicit metadata filters at the SQL layer so paginated document
+// listings (such as the list_documents agent tool) return exact totals with no
+// pagination holes. Documents with NULL effectiveness_status are always kept.
+func applyRegulationListFilter(query *gorm.DB, rf *types.RegulationFilter) *gorm.DB {
+	if rf == nil {
+		return query
+	}
+	excludedStatuses := make([]types.EffectivenessStatus, 0, 2)
+	if !rf.IncludeRepealed {
+		excludedStatuses = append(excludedStatuses, types.EffectivenessRepealed)
+	}
+	if !rf.IncludeNotYetEffective {
+		excludedStatuses = append(excludedStatuses, types.EffectivenessNotYetEffective)
+	}
+	if len(excludedStatuses) > 0 {
+		query = query.Where("(effectiveness_status IS NULL OR effectiveness_status NOT IN ?)", excludedStatuses)
+	}
+
+	docNumbers := cleanNonEmptyStrings(rf.DocNumbers)
+	if len(docNumbers) > 0 {
+		conds := make([]string, 0, len(docNumbers))
+		args := make([]any, 0, len(docNumbers)*2)
+		if isPostgresDB(query) {
+			for _, dn := range docNumbers {
+				conds = append(conds, "doc_number ILIKE ? ESCAPE ?")
+				args = append(args, "%"+escapeLikeKeyword(dn)+"%", likeEscapeChar)
+			}
+		} else {
+			for _, dn := range docNumbers {
+				conds = append(conds, "LOWER(doc_number) LIKE ? ESCAPE ?")
+				args = append(args, "%"+strings.ToLower(escapeLikeKeyword(dn))+"%", likeEscapeChar)
+			}
+		}
+		query = query.Where("("+strings.Join(conds, " OR ")+")", args...)
+	}
+
+	if from := strings.TrimSpace(rf.EffectiveFrom); from != "" {
+		if isPostgresDB(query) {
+			query = query.Where("effective_date IS NOT NULL AND effective_date >= ?", from)
+		} else {
+			query = query.Where("effective_date IS NOT NULL AND substr(CAST(effective_date AS TEXT), 1, 10) >= ?", from)
+		}
+	}
+	if to := strings.TrimSpace(rf.EffectiveTo); to != "" {
+		if isPostgresDB(query) {
+			query = query.Where("effective_date IS NOT NULL AND effective_date <= ?", to)
+		} else {
+			query = query.Where("effective_date IS NOT NULL AND substr(CAST(effective_date AS TEXT), 1, 10) <= ?", to)
+		}
+	}
+
+	if len(rf.BusinessLines) > 0 {
+		query = applyBusinessLinesFilter(query, rf.BusinessLines)
 	}
 	return query
 }
@@ -240,6 +301,18 @@ func (r *knowledgeRepository) ListPagedKnowledgeByKnowledgeBaseID(
 	page *types.Pagination,
 	filter types.KnowledgeListFilter,
 ) ([]*types.Knowledge, int64, error) {
+	if filter.RegulationFilter != nil {
+		if from := strings.TrimSpace(filter.RegulationFilter.EffectiveFrom); from != "" {
+			if _, err := time.Parse(regulationDateLayout, from); err != nil {
+				return nil, 0, fmt.Errorf("invalid effective_from %q (expected YYYY-MM-DD): %w", from, err)
+			}
+		}
+		if to := strings.TrimSpace(filter.RegulationFilter.EffectiveTo); to != "" {
+			if _, err := time.Parse(regulationDateLayout, to); err != nil {
+				return nil, 0, fmt.Errorf("invalid effective_to %q (expected YYYY-MM-DD): %w", to, err)
+			}
+		}
+	}
 	var knowledges []*types.Knowledge
 	var total int64
 

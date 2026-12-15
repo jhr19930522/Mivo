@@ -125,3 +125,127 @@ func TestSavingAnAgentChecksItsToolList(t *testing.T) {
 		require.Nil(t, svc.saved)
 	})
 }
+
+type lockedBuiltinValidatingAgentService struct {
+	interfaces.CustomAgentService
+	stored *types.CustomAgent
+	saved  *types.CustomAgent
+}
+
+func (s *lockedBuiltinValidatingAgentService) GetAgentByID(context.Context, string) (*types.CustomAgent, error) {
+	cp := *s.stored
+	return &cp, nil
+}
+
+func (s *lockedBuiltinValidatingAgentService) UpdateAgent(
+	_ context.Context, agent *types.CustomAgent, _ *string,
+) (*types.CustomAgent, error) {
+	if types.IsBuiltinToolsLocked(agent.ID) {
+		if err := types.ValidateLockedBuiltinAgentConfig(agent.Config, s.stored); err != nil {
+			return nil, err
+		}
+	}
+	s.saved = agent
+	return agent, nil
+}
+
+func TestCustomAgentHandler_RegulatoryAssistantToolsLockedReturns403(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	canonical := &types.CustomAgent{
+		ID:        types.BuiltinRegulatoryAssistantID,
+		Name:      "监管助手",
+		IsBuiltin: true,
+		TenantID:  1,
+		Config:    types.CustomAgentConfig{},
+	}
+	types.ApplyLockedBuiltinAgentConfig(canonical, nil)
+	canonical.EnsureDefaults()
+
+	newRouter := func(svc interfaces.CustomAgentService) *gin.Engine {
+		r := gin.New()
+		r.Use(middleware.ErrorHandler())
+		h := &CustomAgentHandler{service: svc}
+		r.PUT("/agents/:id", h.UpdateAgent)
+		r.PATCH("/agents/:id", h.PatchAgent)
+		return r
+	}
+
+	t.Run("PUT adding web_search to allowed_tools is rejected with 403 (not silently dropped)", func(t *testing.T) {
+		svc := &lockedBuiltinValidatingAgentService{stored: canonical}
+		cfg := canonical.Config
+		cfg.AllowedTools = append(append([]string(nil), cfg.AllowedTools...), tools.ToolWebSearch)
+		payload, err := json.Marshal(UpdateAgentRequest{Name: canonical.Name, Config: cfg})
+		require.NoError(t, err)
+
+		rec := httptest.NewRecorder()
+		req := httptest.NewRequest(http.MethodPut, "/agents/"+types.BuiltinRegulatoryAssistantID, strings.NewReader(string(payload)))
+		req.Header.Set("Content-Type", "application/json")
+		newRouter(svc).ServeHTTP(rec, req)
+
+		require.Equal(t, http.StatusForbidden, rec.Code, rec.Body.String())
+		require.Nil(t, svc.saved)
+	})
+
+	t.Run("PUT enabling web_search_enabled returns 403", func(t *testing.T) {
+		svc := &lockedBuiltinValidatingAgentService{stored: canonical}
+		cfg := canonical.Config
+		cfg.WebSearchEnabled = true
+		payload, err := json.Marshal(UpdateAgentRequest{Name: canonical.Name, Config: cfg})
+		require.NoError(t, err)
+
+		rec := httptest.NewRecorder()
+		req := httptest.NewRequest(http.MethodPut, "/agents/"+types.BuiltinRegulatoryAssistantID, strings.NewReader(string(payload)))
+		req.Header.Set("Content-Type", "application/json")
+		newRouter(svc).ServeHTTP(rec, req)
+
+		require.Equal(t, http.StatusForbidden, rec.Code, rec.Body.String())
+		require.Nil(t, svc.saved)
+	})
+
+	t.Run("PUT setting sandbox_config_id returns 403", func(t *testing.T) {
+		svc := &lockedBuiltinValidatingAgentService{stored: canonical}
+		cfg := canonical.Config
+		cfg.SandboxConfigID = "sbx-1"
+		payload, err := json.Marshal(UpdateAgentRequest{Name: canonical.Name, Config: cfg})
+		require.NoError(t, err)
+
+		rec := httptest.NewRecorder()
+		req := httptest.NewRequest(http.MethodPut, "/agents/"+types.BuiltinRegulatoryAssistantID, strings.NewReader(string(payload)))
+		req.Header.Set("Content-Type", "application/json")
+		newRouter(svc).ServeHTTP(rec, req)
+
+		require.Equal(t, http.StatusForbidden, rec.Code, rec.Body.String())
+		require.Nil(t, svc.saved)
+	})
+
+	t.Run("PATCH enabling skills or web_search returns 403", func(t *testing.T) {
+		for _, body := range []string{
+			`{"web_search_enabled":true}`,
+			`{"mcp_selection_mode":"all"}`,
+			`{"skills_selection_mode":"all"}`,
+			`{"agent_mode":"quick-answer"}`,
+			`{"system_prompt":"override"}`,
+		} {
+			svc := &lockedBuiltinValidatingAgentService{stored: canonical}
+			rec := httptest.NewRecorder()
+			req := httptest.NewRequest(http.MethodPatch, "/agents/"+types.BuiltinRegulatoryAssistantID, strings.NewReader(body))
+			req.Header.Set("Content-Type", "application/json")
+			newRouter(svc).ServeHTTP(rec, req)
+
+			require.Equal(t, http.StatusForbidden, rec.Code, "body=%s resp=%s", body, rec.Body.String())
+			require.Nil(t, svc.saved)
+		}
+	})
+
+	t.Run("PATCH updating only model_id succeeds with 200", func(t *testing.T) {
+		svc := &lockedBuiltinValidatingAgentService{stored: canonical}
+		rec := httptest.NewRecorder()
+		req := httptest.NewRequest(http.MethodPatch, "/agents/"+types.BuiltinRegulatoryAssistantID, strings.NewReader(`{"model_id":"chat-model-1"}`))
+		req.Header.Set("Content-Type", "application/json")
+		newRouter(svc).ServeHTTP(rec, req)
+
+		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+		require.NotNil(t, svc.saved)
+		require.Equal(t, "chat-model-1", svc.saved.Config.ModelID)
+	})
+}

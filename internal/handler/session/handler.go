@@ -87,6 +87,9 @@ type Handler struct {
 	// boundaries on cross-Space hybrid body search (/api/v1/knowledge-search).
 	spaceMemberService interfaces.SpaceMemberService
 	knowledgeService   interfaces.KnowledgeService
+	// anonymizeService enforces ADR-0009 Line 2 Source Bank anonymity on
+	// request-scoped EventBuses (SSE streaming, fast QA, title, persistence).
+	anonymizeService interfaces.AnonymizeService
 }
 
 // NewHandler creates a new instance of Handler with all necessary dependencies
@@ -184,6 +187,12 @@ func (h *Handler) SetSpaceAccess(
 ) {
 	h.spaceMemberService = spaceMemberService
 	h.knowledgeService = knowledgeService
+}
+
+// SetAnonymizeService configures ADR-0009 Line 2 output anonymization on
+// request-scoped EventBuses. Nil disables filtering (no-op).
+func (h *Handler) SetAnonymizeService(svc interfaces.AnonymizeService) {
+	h.anonymizeService = svc
 }
 
 // CreateSession godoc

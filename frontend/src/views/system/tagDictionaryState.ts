@@ -147,7 +147,7 @@ export const TAG_DICTIONARY_PRESET_COLORS = [
 ] as const
 
 export function validateTagDictionaryForm(values: TagDictionaryFormValues): TagDictionaryFormResult {
-  const name = values.name.trim()
+  const name = String(values.name ?? '').trim()
   if (!name) {
     return { valid: false, errorKey: 'tagDictionary.errors.nameRequired' }
   }
@@ -158,16 +158,16 @@ export function validateTagDictionaryForm(values: TagDictionaryFormValues): TagD
     valid: true,
     payload: {
       name,
-      color: values.color.trim(),
-      category: values.category.trim(),
-      description: values.description.trim(),
+      color: String(values.color ?? '').trim(),
+      category: String(values.category ?? '').trim(),
+      description: String(values.description ?? '').trim(),
     },
   }
 }
 
 export function buildAutoTagLLMUpdatePayload(values: AutoTagLLMFormValues): AutoTagLLMValidationResult {
-  const baseUrl = values.baseUrl.trim()
-  const modelName = values.modelName.trim()
+  const baseUrl = String(values.baseUrl ?? '').trim()
+  const modelName = String(values.modelName ?? '').trim()
   if (baseUrl) {
     try {
       const parsed = new URL(baseUrl)
@@ -185,7 +185,7 @@ export function buildAutoTagLLMUpdatePayload(values: AutoTagLLMFormValues): Auto
   if (values.clearApiKey) {
     payload.clear_api_key = true
   } else {
-    const trimmedKey = values.apiKeyInput.trim()
+    const trimmedKey = String(values.apiKeyInput ?? '').trim()
     if (trimmedKey) {
       payload.api_key = trimmedKey
     }
@@ -195,11 +195,11 @@ export function buildAutoTagLLMUpdatePayload(values: AutoTagLLMFormValues): Auto
 
 export function filterTagDictionaryEntries(
   entries: TagDictionaryEntry[],
-  keyword: string,
-  category: string,
+  keyword: string | null | undefined,
+  category: string | null | undefined,
 ): TagDictionaryEntry[] {
-  const kw = keyword.trim().toLowerCase()
-  const cat = category.trim().toLowerCase()
+  const kw = String(keyword ?? '').trim().toLowerCase()
+  const cat = String(category ?? '').trim().toLowerCase()
   return entries.filter((entry) => {
     if (cat && (entry.category || '').trim().toLowerCase() !== cat) {
       return false

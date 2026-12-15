@@ -156,6 +156,10 @@ const (
 	// archived (finally-failed) task in one queue in a single action. The
 	// detail payload records the queue and how many records were removed.
 	AuditActionSystemQueueArchivedPurged AuditAction = "system.queue_archived_purged"
+	// AuditActionSystemQueueArchivedRunAll fires when an operator re-queues every
+	// archived (finally-failed) task in one queue for immediate execution. The
+	// detail payload records the queue and how many tasks were re-queued.
+	AuditActionSystemQueueArchivedRunAll AuditAction = "system.queue_archived_run_all"
 
 	// Knowledge-base activity actions. These rows use scope_type=knowledge_base
 	// and scope_id=<kb id>; TargetType/TargetID identify the concrete child

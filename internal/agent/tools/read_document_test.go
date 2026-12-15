@@ -10,6 +10,7 @@ import (
 	"testing"
 	"unicode/utf8"
 
+	"github.com/Tencent/WeKnora/internal/application/service/regulation"
 	"github.com/Tencent/WeKnora/internal/modelcontext"
 	"github.com/Tencent/WeKnora/internal/types"
 	"github.com/Tencent/WeKnora/internal/types/interfaces"
@@ -122,6 +123,15 @@ func (f *readDocKnowledgeService) ListPagedKnowledgeByKnowledgeBaseID(
 		filtered := make([]*types.Knowledge, 0, len(rows))
 		for _, k := range rows {
 			if strings.Contains(strings.ToLower(k.Title), strings.ToLower(filter.Keyword)) {
+				filtered = append(filtered, k)
+			}
+		}
+		rows = filtered
+	}
+	if filter.RegulationFilter != nil {
+		filtered := make([]*types.Knowledge, 0, len(rows))
+		for _, k := range rows {
+			if regulation.KnowledgeMatchesFilter(k, filter.RegulationFilter) {
 				filtered = append(filtered, k)
 			}
 		}
@@ -804,4 +814,97 @@ func TestReadDocumentQueryBudgetsFAQAnswersAcrossScanPages(t *testing.T) {
 		t.Fatalf("matches=%v (want %v), cursors=%v (want first cursor %d)",
 			matched, want, offsets, readDocumentScanPageSize)
 	}
+}
+
+func effStatusPtr(s types.EffectivenessStatus) *types.EffectivenessStatus {
+	return &s
+}
+
+func TestReadDocumentEnforcesRegulationFilterAndFailClosedStub(t *testing.T) {
+	repealedDoc := &types.Knowledge{
+		ID: "doc-repealed", TenantID: 7, KnowledgeBaseID: "kb-1", Title: "旧信贷办法",
+		EffectivenessStatus: effStatusPtr(types.EffectivenessRepealed),
+		DocNumber:           "银发〔2018〕1号",
+		BusinessLines:       types.StringSliceJSON{"信贷"},
+	}
+	notYetDoc := &types.Knowledge{
+		ID: "doc-future", TenantID: 7, KnowledgeBaseID: "kb-1", Title: "新支付办法",
+		EffectivenessStatus: effStatusPtr(types.EffectivenessNotYetEffective),
+		DocNumber:           "银发〔2027〕9号",
+		BusinessLines:       types.StringSliceJSON{"支付结算"},
+	}
+	effectiveDoc := &types.Knowledge{
+		ID: "doc-effective", TenantID: 7, KnowledgeBaseID: "kb-1", Title: "现行备付金办法",
+		EffectivenessStatus: effStatusPtr(types.EffectivenessEffective),
+		DocNumber:           "银发〔2021〕1号",
+		BusinessLines:       types.StringSliceJSON{"支付结算"},
+	}
+	plainDoc := &types.Knowledge{
+		ID: "doc-plain", TenantID: 7, KnowledgeBaseID: "kb-1", Title: "普通操作手册",
+	}
+
+	chunks := []*types.Chunk{
+		{ID: "c-rep", TenantID: 7, KnowledgeID: repealedDoc.ID, KnowledgeBaseID: "kb-1", ChunkIndex: 0, ChunkType: types.ChunkTypeText, IsEnabled: true, Content: "repealed body"},
+		{ID: "c-fut", TenantID: 7, KnowledgeID: notYetDoc.ID, KnowledgeBaseID: "kb-1", ChunkIndex: 0, ChunkType: types.ChunkTypeText, IsEnabled: true, Content: "future body"},
+		{ID: "c-eff", TenantID: 7, KnowledgeID: effectiveDoc.ID, KnowledgeBaseID: "kb-1", ChunkIndex: 0, ChunkType: types.ChunkTypeText, IsEnabled: true, Content: "effective body"},
+		{ID: "c-plain", TenantID: 7, KnowledgeID: plainDoc.ID, KnowledgeBaseID: "kb-1", ChunkIndex: 0, ChunkType: types.ChunkTypeText, IsEnabled: true, Content: "plain body"},
+		{ID: "c-orphan", TenantID: 7, KnowledgeID: "doc-missing-row", KnowledgeBaseID: "kb-1", ChunkIndex: 0, ChunkType: types.ChunkTypeText, IsEnabled: true, Content: "orphan chunk"},
+	}
+	kbSvc := &readDocKnowledgeService{
+		docs: map[string]*types.Knowledge{
+			repealedDoc.ID:  repealedDoc,
+			notYetDoc.ID:    notYetDoc,
+			effectiveDoc.ID: effectiveDoc,
+			plainDoc.ID:     plainDoc,
+		},
+	}
+	targets := types.SearchTargets{{Type: types.SearchTargetTypeKnowledgeBase, KnowledgeBaseID: "kb-1", TenantID: 7}}
+
+	t.Run("default filter rejects repealed and not_yet_effective docs and chunks", func(t *testing.T) {
+		tool := NewReadDocumentTool(kbSvc, &readDocChunkService{repo: &readDocChunkRepo{ordered: chunks}}, targets).
+			WithRegulationFilter(nil)
+
+		for _, id := range []string{"doc-repealed", "c-rep"} {
+			res, err := tool.Execute(context.Background(), json.RawMessage(fmt.Sprintf(`{"id":%q}`, id)))
+			if err == nil || res.Success || !strings.Contains(res.Error, "repealed") {
+				t.Fatalf("id=%s: expected repealed rejection, got res=%+v err=%v", id, res, err)
+			}
+		}
+		for _, id := range []string{"doc-future", "c-fut"} {
+			res, err := tool.Execute(context.Background(), json.RawMessage(fmt.Sprintf(`{"id":%q}`, id)))
+			if err == nil || res.Success || !strings.Contains(res.Error, "not yet effective") {
+				t.Fatalf("id=%s: expected not_yet_effective rejection, got res=%+v err=%v", id, res, err)
+			}
+		}
+		// Effective and NULL-status documents remain readable.
+		for _, id := range []string{"doc-effective", "c-eff", "doc-plain", "c-plain"} {
+			res, err := tool.Execute(context.Background(), json.RawMessage(fmt.Sprintf(`{"id":%q}`, id)))
+			if err != nil || !res.Success {
+				t.Fatalf("id=%s: expected readable, got res=%+v err=%v", id, res, err)
+			}
+		}
+		// Fail closed when parent document metadata is missing while filtering is active.
+		res, err := tool.Execute(context.Background(), json.RawMessage(`{"id":"c-orphan"}`))
+		if err == nil || res.Success || !strings.Contains(res.Error, "document metadata unavailable") {
+			t.Fatalf("orphan chunk must fail closed when regulation filter is active: res=%+v err=%v", res, err)
+		}
+	})
+
+	t.Run("opt-in flags allow repealed/not_yet_effective and explicit metadata narrows", func(t *testing.T) {
+		tool := NewReadDocumentTool(kbSvc, &readDocChunkService{repo: &readDocChunkRepo{ordered: chunks}}, targets).
+			WithRegulationFilter(&types.RegulationFilter{
+				IncludeRepealed: true,
+				BusinessLines:   []string{"信贷"},
+			})
+
+		res, err := tool.Execute(context.Background(), json.RawMessage(`{"id":"doc-repealed"}`))
+		if err != nil || !res.Success {
+			t.Fatalf("opted-in repealed credit doc should be readable: res=%+v err=%v", res, err)
+		}
+		// Effective doc in 支付结算 does not match BusinessLines=["信贷"].
+		res, err = tool.Execute(context.Background(), json.RawMessage(`{"id":"doc-effective"}`))
+		if err == nil || res.Success || !strings.Contains(res.Error, "regulatory filter") {
+			t.Fatalf("mismatched business line doc must be refused: res=%+v err=%v", res, err)
+		}
+	})
 }

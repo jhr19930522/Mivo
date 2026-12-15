@@ -62,9 +62,12 @@ $script:ResolvedBaseRef = $null
 $script:Results = New-Object 'System.Collections.Generic.List[psobject]'
 
 $script:WindowsGoPackages = @(
+    './internal/anonymize/...'
     './internal/application/access/...'
     './internal/application/repository'
     './internal/application/repository/retriever/postgres'
+    './internal/application/service/basis/...'
+    './internal/basisimport/...'
     './internal/handler'
     './internal/router'
     './internal/middleware'
@@ -78,9 +81,12 @@ $script:WindowsGoPackages = @(
 # Packages under $script:WindowsGoPackages whose tests pass 100% inside the restricted Windows sandbox
 # (no loopback 127.0.0.1 binds, no offline DNS lookups, no Windows TempDir quirks).
 $script:SandboxSafeGoFullPackages = @(
+    './internal/anonymize/...'
     './internal/application/access/...'
     './internal/application/repository'
     './internal/application/repository/retriever/postgres'
+    './internal/application/service/basis/...'
+    './internal/basisimport/...'
     './internal/mcpserver/...'
     './internal/models/catalog'
     './internal/models/imageprep'

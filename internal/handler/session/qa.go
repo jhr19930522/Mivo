@@ -764,6 +764,23 @@ func mergeKnowledgeTargets(requestKBIDs []string, requestKnowledgeIDs []string, 
 	return kbIDs, knowledgeIDs
 }
 
+// newRequestEventBus creates a request-scoped EventBus wrapped with ADR-0009
+// Line 2 Source Bank anonymization when anonymizeService is wired. Because SSE
+// handlers, quick-answer accumulation, title updates, and message persistence
+// all read from this bus, both live streams and persisted records stay clean.
+func (h *Handler) newRequestEventBus(ctx context.Context) *event.EventBus {
+	bus := event.NewEventBus()
+	if h == nil || h.anonymizeService == nil {
+		return bus
+	}
+	sf, err := h.anonymizeService.NewStreamFilter(ctx)
+	if err != nil {
+		logger.Warnf(ctx, "[Anonymize] failed to build request stream filter: %v", err)
+		return bus
+	}
+	return event.WrapWithAnonymizer(bus, sf)
+}
+
 // sseStreamContext holds the context for SSE streaming
 type sseStreamContext struct {
 	eventBus         *event.EventBus
@@ -827,7 +844,7 @@ func (h *Handler) setupSSEStream(reqCtx *qaRequestContext, generateTitle bool, m
 		baseCtx = types.ApplyAgentMemoryPreference(baseCtx, reqCtx.customAgent.Config.MemoryEnabled)
 	}
 
-	eventBus := event.NewEventBus()
+	eventBus := h.newRequestEventBus(baseCtx)
 	asyncCtx, cancelCause := context.WithCancelCause(logger.CloneContext(baseCtx))
 	// Detach HTTP cancellation, but keep the turn's lease-loss signal: once
 	// admission is lost another session may rebuild the shared machine.

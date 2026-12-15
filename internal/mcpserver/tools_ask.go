@@ -338,7 +338,12 @@ func (s *Server) runQA(
 	closeDone := func() { doneOnce.Do(func() { close(done) }) }
 	closeComplete := func() { compOnce.Do(func() { close(complete) }) }
 
-	bus := event.NewEventBus()
+	// Wrap the request-scoped EventBus with ADR-0009 Line 2 Source Bank
+	// anonymization so streamed chunks, final answers, and persisted messages
+	// never leak registered Source Bank names.
+	// TODO(ADR-0009): IM channel service is disabled in workbench mode; wrap IM
+	// EventBus instances with event.WrapWithAnonymizer if IM mode is enabled.
+	bus := s.newAskEventBus(ctx)
 	bus.On(event.EventAgentFinalAnswer, func(_ context.Context, evt event.Event) error {
 		data, ok := evt.Data.(event.AgentFinalAnswerData)
 		if !ok {
@@ -460,6 +465,12 @@ func (s *Server) runQA(
 	runErr := qaErr
 	mu.Unlock()
 
+	if runErr != nil && s.anonymizeService != nil {
+		if scrubbed := s.anonymizeService.ScrubText(ctx, runErr.Error()); scrubbed != runErr.Error() {
+			runErr = fmt.Errorf("%s", scrubbed)
+		}
+	}
+
 	if strings.TrimSpace(text) == "" && runErr != nil {
 		assistantMsg.Content = "The answer failed: " + runErr.Error()
 		assistantMsg.IsCompleted = true
@@ -479,7 +490,31 @@ func (s *Server) runQA(
 	if err := s.messageService.UpdateMessage(context.WithoutCancel(ctx), assistantMsg); err != nil {
 		logger.Warnf(ctx, "[mcpserver] failed to persist assistant message: %v", err)
 	}
-	return text, summarizeReferences(collected), runErr
+	refsOut := summarizeReferences(collected)
+	if s.anonymizeService != nil {
+		for i := range refsOut {
+			refsOut[i].KnowledgeTitle = s.anonymizeService.ScrubText(ctx, refsOut[i].KnowledgeTitle)
+			refsOut[i].Excerpt = s.anonymizeService.ScrubText(ctx, refsOut[i].Excerpt)
+			for j := range refsOut[i].Images {
+				refsOut[i].Images[j].Caption = s.anonymizeService.ScrubText(ctx, refsOut[i].Images[j].Caption)
+				refsOut[i].Images[j].OCRText = s.anonymizeService.ScrubText(ctx, refsOut[i].Images[j].OCRText)
+			}
+		}
+	}
+	return text, refsOut, runErr
+}
+
+func (s *Server) newAskEventBus(ctx context.Context) *event.EventBus {
+	bus := event.NewEventBus()
+	if s == nil || s.anonymizeService == nil {
+		return bus
+	}
+	sf, err := s.anonymizeService.NewStreamFilter(ctx)
+	if err != nil {
+		logger.Warnf(ctx, "[mcpserver] failed to build anonymize stream filter: %v", err)
+		return bus
+	}
+	return event.WrapWithAnonymizer(bus, sf)
 }
 
 func collectReferences(dst *[]*types.SearchResult, raw interface{}) {

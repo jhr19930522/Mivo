@@ -174,6 +174,15 @@
         </p>
       </div>
 
+      <SpaceReportingBasisSettings
+        :kb-id="kbId"
+        :is-edit-mode="isEditMode"
+        :reporting-basis-config="reportingBasisConfig"
+        :can-manage="canManage"
+        :can-manage-source-bank="canManageSourceBank"
+        @update:reporting-basis-config="(value) => emit('update:reportingBasisConfig', value)"
+      />
+
       <div class="setting-row">
         <div class="setting-info">
           <label>{{ $t('knowledgeEditor.advanced.autoTag.label') }}</label>
@@ -333,6 +342,8 @@ import {
 } from './autoTagSettings'
 import { createDefaultRegulationConfig } from '../regulationDisplay'
 import type { RegulationConfig } from '@/api/regulation'
+import type { ReportingBasisConfig } from '@/api/basis'
+import SpaceReportingBasisSettings from './SpaceReportingBasisSettings.vue'
 import {
   INDEX_CRON_PRESETS,
   normalizeIndexScheduleMode,
@@ -358,7 +369,11 @@ interface Props {
   questionGeneration?: QuestionGenerationConfig
   autoTag?: AutoTagConfig
   regulationConfig?: RegulationConfig
+  reportingBasisConfig?: ReportingBasisConfig | null
+  kbId?: string
+  isEditMode?: boolean
   canManage?: boolean
+  canManageSourceBank?: boolean
   profileConfig?: ProfileConfig
   ragEnabled?: boolean
   allModels?: any[]
@@ -369,6 +384,10 @@ interface Props {
 const props = withDefaults(defineProps<Props>(), {
   embedded: false,
   canManage: true,
+  canManageSourceBank: false,
+  isEditMode: false,
+  kbId: '',
+  reportingBasisConfig: null,
 })
 
 const emit = defineEmits<{
@@ -376,6 +395,7 @@ const emit = defineEmits<{
   'update:questionGeneration': [value: QuestionGenerationConfig]
   'update:autoTag': [value: AutoTagConfig]
   'update:regulationConfig': [value: RegulationConfig]
+  'update:reportingBasisConfig': [value: ReportingBasisConfig]
   'update:profileConfig': [value: ProfileConfig]
   'update:tableMetadataInstructions': [value: string]
 }>()

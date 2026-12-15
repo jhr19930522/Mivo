@@ -357,6 +357,23 @@
           <div class="rq-failed-section-actions">
             <t-popconfirm
               v-if="taskState === 'archived' && tasks.length > 0"
+              theme="warning"
+              :content="t('system.globalSettings.runtime.tasks.runAllArchivedConfirm', { count: taskStateCount(taskQueue, 'archived') })"
+              @confirm="runAllArchivedTasks"
+            >
+              <t-button
+                variant="text"
+                size="small"
+                theme="primary"
+                :loading="runningAll"
+                :disabled="purging || Boolean(taskActionID)"
+              >
+                <template #icon><t-icon name="play-circle" /></template>
+                {{ t('system.globalSettings.runtime.tasks.runAllArchived') }}
+              </t-button>
+            </t-popconfirm>
+            <t-popconfirm
+              v-if="taskState === 'archived' && tasks.length > 0"
               theme="danger"
               :content="t('system.globalSettings.runtime.tasks.purgeArchivedConfirm', { count: taskStateCount(taskQueue, 'archived') })"
               @confirm="purgeArchivedTasks"
@@ -366,7 +383,7 @@
                 size="small"
                 theme="danger"
                 :loading="purging"
-                :disabled="Boolean(taskActionID)"
+                :disabled="runningAll || Boolean(taskActionID)"
               >
                 <template #icon><t-icon name="clear" /></template>
                 {{ t('system.globalSettings.runtime.tasks.purgeArchived') }}
@@ -446,7 +463,7 @@
                   :title="t('system.globalSettings.runtime.tasks.cancel')"
                   :aria-label="t('system.globalSettings.runtime.tasks.cancel')"
                   :loading="taskActionID === task.id && taskAction === 'cancel'"
-                  :disabled="Boolean(taskActionID)"
+                  :disabled="runningAll || purging || Boolean(taskActionID)"
                 ><t-icon name="close-circle" /></t-button>
               </t-popconfirm>
               <t-popconfirm
@@ -463,7 +480,7 @@
                   :title="t('system.globalSettings.runtime.tasks.runNow')"
                   :aria-label="t('system.globalSettings.runtime.tasks.runNow')"
                   :loading="taskActionID === task.id && taskAction === 'run_now'"
-                  :disabled="Boolean(taskActionID)"
+                  :disabled="runningAll || purging || Boolean(taskActionID)"
                 >
                   <t-icon name="refresh" />
                 </t-button>
@@ -483,7 +500,7 @@
                   :title="t('system.globalSettings.runtime.tasks.deleteRecord')"
                   :aria-label="t('system.globalSettings.runtime.tasks.deleteRecord')"
                   :loading="taskActionID === task.id && taskAction === 'delete'"
-                  :disabled="Boolean(taskActionID)"
+                  :disabled="runningAll || purging || Boolean(taskActionID)"
                 >
                   <t-icon name="delete" />
                 </t-button>
@@ -534,6 +551,7 @@ import {
   getRuntimeQueues,
   mutateRuntimeTask,
   purgeArchivedRuntimeTasks,
+  runArchivedRuntimeTasks,
   type ModelRuntimeStat,
   type QueueStat,
   type RuntimeTask,
@@ -577,6 +595,7 @@ const tasksSentinelRef = ref<HTMLElement | null>(null)
 const taskActionID = ref('')
 const taskAction = ref<RuntimeTaskAction | ''>('')
 const purging = ref(false)
+const runningAll = ref(false)
 
 const TASK_PAGE_SIZE = 20
 const taskStates: RuntimeTaskState[] = ['active', 'pending', 'scheduled', 'retry', 'archived', 'completed']
@@ -908,9 +927,25 @@ async function runTaskAction(task: RuntimeTask, action: RuntimeTaskAction) {
   }
 }
 
+async function runAllArchivedTasks() {
+  const queue = taskQueue.value?.name
+  if (!queue || runningAll.value || purging.value) return
+  runningAll.value = true
+  try {
+    const { queued } = await runArchivedRuntimeTasks(queue)
+    MessagePlugin.success(t('system.globalSettings.runtime.tasks.runAllArchivedSuccess', { count: queued }))
+    await Promise.all([reloadRuntimeTasks(), load(false)])
+    taskQueue.value = queues.value.find((item) => item.name === queue) ?? taskQueue.value
+  } catch (err: any) {
+    MessagePlugin.error(err?.message || t('system.globalSettings.runtime.tasks.runAllArchivedError'))
+  } finally {
+    runningAll.value = false
+  }
+}
+
 async function purgeArchivedTasks() {
   const queue = taskQueue.value?.name
-  if (!queue || purging.value) return
+  if (!queue || purging.value || runningAll.value) return
   purging.value = true
   try {
     const { deleted } = await purgeArchivedRuntimeTasks(queue)

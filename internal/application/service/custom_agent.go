@@ -18,10 +18,11 @@ import (
 
 // Custom agent related errors
 var (
-	ErrAgentNotFound       = errors.New("agent not found")
-	ErrCannotModifyBuiltin = errors.New("cannot modify built-in agent basic info")
-	ErrCannotDeleteBuiltin = errors.New("cannot delete built-in agent")
-	ErrAgentNameRequired   = errors.New("agent name is required")
+	ErrAgentNotFound           = errors.New("agent not found")
+	ErrCannotModifyBuiltin     = errors.New("cannot modify built-in agent basic info")
+	ErrCannotDeleteBuiltin     = errors.New("cannot delete built-in agent")
+	ErrAgentNameRequired       = errors.New("agent name is required")
+	ErrBuiltinAgentToolsLocked = types.ErrBuiltinAgentToolsLocked
 )
 
 const (
@@ -165,11 +166,17 @@ func (s *customAgentService) GetAgentByID(ctx context.Context, id string) (*type
 			// Found in database, overlay locale-specific name/description/avatar
 			agent.EnsureDefaults()
 			types.ApplyBuiltinAgentLocalization(ctx, agent)
+			if types.IsBuiltinToolsLocked(agent.ID) {
+				types.ApplyLockedBuiltinAgentConfig(agent, types.GetBuiltinAgent(agent.ID, tenantID))
+			}
 			s.applyBuiltinAgentModelDefaults(ctx, agent)
 			return agent, nil
 		}
 		// Not in database, return default built-in agent from registry (i18n-aware)
 		if builtinAgent := types.GetBuiltinAgentWithContext(ctx, id, tenantID); builtinAgent != nil {
+			if types.IsBuiltinToolsLocked(builtinAgent.ID) {
+				types.ApplyLockedBuiltinAgentConfig(builtinAgent, types.GetBuiltinAgent(builtinAgent.ID, tenantID))
+			}
 			s.applyBuiltinAgentModelDefaults(ctx, builtinAgent)
 			return builtinAgent, nil
 		}
@@ -244,6 +251,9 @@ func (s *customAgentService) ListAgents(ctx context.Context) ([]*types.CustomAge
 			for _, agent := range allAgents {
 				if agent.ID == builtinID {
 					types.ApplyBuiltinAgentLocalization(ctx, agent)
+					if types.IsBuiltinToolsLocked(agent.ID) {
+						types.ApplyLockedBuiltinAgentConfig(agent, types.GetBuiltinAgent(agent.ID, tenantID))
+					}
 					result = append(result, agent)
 					break
 				}
@@ -251,6 +261,9 @@ func (s *customAgentService) ListAgents(ctx context.Context) ([]*types.CustomAge
 		} else {
 			// Use default built-in agent (i18n-aware)
 			if agent := types.GetBuiltinAgentWithContext(ctx, builtinID, tenantID); agent != nil {
+				if types.IsBuiltinToolsLocked(agent.ID) {
+					types.ApplyLockedBuiltinAgentConfig(agent, types.GetBuiltinAgent(agent.ID, tenantID))
+				}
 				result = append(result, agent)
 			}
 		}
@@ -323,7 +336,7 @@ func (s *customAgentService) UpdateAgent(
 	}
 
 	// Handle built-in agents specially using registry
-	if types.IsBuiltinAgentID(agent.ID) {
+	if types.IsBuiltinAgentID(agent.ID) || types.IsBuiltinToolsLocked(agent.ID) {
 		return s.updateBuiltinAgent(ctx, agent, tenantID)
 	}
 
@@ -418,6 +431,11 @@ func (s *customAgentService) updateBuiltinAgent(ctx context.Context, agent *type
 	// Persist locale-independent display fields (the YAML "default" locale) so
 	// read paths that skip builtin localization see a stable language.
 	defaultAgent := types.GetBuiltinAgent(agent.ID, tenantID)
+	if types.IsBuiltinToolsLocked(agent.ID) {
+		if err := types.ValidateLockedBuiltinAgentConfig(agent.Config, defaultAgent); err != nil {
+			return nil, err
+		}
+	}
 	if defaultAgent == nil {
 		return nil, ErrAgentNotFound
 	}
@@ -433,6 +451,9 @@ func (s *customAgentService) updateBuiltinAgent(ctx context.Context, agent *type
 		existingAgent.Config = agent.Config
 		existingAgent.UpdatedAt = time.Now()
 		existingAgent.EnsureDefaults()
+		if types.IsBuiltinToolsLocked(agent.ID) {
+			types.ApplyLockedBuiltinAgentConfig(existingAgent, defaultAgent)
+		}
 		if err := existingAgent.Config.QuestionSuggestions.Validate(); err != nil {
 			return nil, err
 		}
@@ -464,6 +485,9 @@ func (s *customAgentService) updateBuiltinAgent(ctx context.Context, agent *type
 		UpdatedAt:   time.Now(),
 	}
 	newAgent.EnsureDefaults()
+	if types.IsBuiltinToolsLocked(agent.ID) {
+		types.ApplyLockedBuiltinAgentConfig(newAgent, defaultAgent)
+	}
 	if err := newAgent.Config.QuestionSuggestions.Validate(); err != nil {
 		return nil, err
 	}

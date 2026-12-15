@@ -7,9 +7,12 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"math"
 	"os"
 	"path/filepath"
 	"regexp"
+	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -49,6 +52,11 @@ var dataAnalysisTool = BaseTool{
 // excelSheetNameColumn is the name of the synthetic column that identifies
 // which Excel sheet a row came from when multiple sheets are unioned together.
 const excelSheetNameColumn = "__sheet_name"
+
+// dataAnalysisMaxModelSampleRows caps the number of rows emitted into
+// ToolResult.Output for the LLM (ADR-0012). ToolResult.Data retains the full
+// rows slice for user-facing display.
+const dataAnalysisMaxModelSampleRows = 20
 
 // legacyXLSMagic is the OLE2/CFB compound-document signature that binary BIFF
 // .xls workbooks start with ("D0 CF 11 E0 A1 B1 1A E1").
@@ -345,8 +353,8 @@ func (t *DataAnalysisTool) Execute(ctx context.Context, args json.RawMessage) (*
 	}
 
 	logger.Infof(ctx, "[Tool][DataAnalysis] Received SQL query for session %s: %s", t.sessionID, input.SQL)
-	// Execute single query and get results
-	results, err := t.executeSingleQuery(ctx, input.SQL, schema.TableName)
+	// Execute single query and get columns + results
+	columns, results, err := t.executeSingleQueryWithColumns(ctx, input.SQL, schema.TableName)
 	if err != nil {
 		if suggestion := buildMissingColumnSuggestion(err, schema); suggestion != "" {
 			return &types.ToolResult{
@@ -361,12 +369,14 @@ func (t *DataAnalysisTool) Execute(ctx context.Context, args json.RawMessage) (*
 	}
 
 	warnings := checkQueryResultConsistency(input.SQL, results)
-	queryOutput := t.formatQueryResults(results, input.SQL, warnings)
+	queryOutput := t.formatQueryResults(columns, results, input.SQL, warnings)
 	logger.Infof(ctx, "[Tool][DataAnalysis] Completed execution query, total %d rows for session %s",
 		len(results), t.sessionID)
 	data := map[string]interface{}{
+		"columns":      columns,
 		"rows":         results,
 		"row_count":    len(results),
+		"sample_rows":  min(len(results), dataAnalysisMaxModelSampleRows),
 		"query":        input.SQL,
 		"display_type": ToolDataAnalysis,
 		"session_id":   t.sessionID,
@@ -429,10 +439,17 @@ func validateDataAnalysisSQL(sqlQuery string, schema *TableSchema) error {
 func (t *DataAnalysisTool) executeSingleQuery(
 	ctx context.Context, sqlQuery string, physicalTable string,
 ) ([]map[string]string, error) {
+	_, results, err := t.executeSingleQueryWithColumns(ctx, sqlQuery, physicalTable)
+	return results, err
+}
+
+func (t *DataAnalysisTool) executeSingleQueryWithColumns(
+	ctx context.Context, sqlQuery string, physicalTable string,
+) ([]string, []map[string]string, error) {
 	conn, err := t.db.Conn(ctx)
 	if err != nil {
 		logger.Errorf(ctx, "[Tool][DataAnalysis] Failed to acquire connection: %v", err)
-		return nil, fmt.Errorf("failed to acquire database connection: %w", err)
+		return nil, nil, fmt.Errorf("failed to acquire database connection: %w", err)
 	}
 	defer func() { _ = conn.Close() }()
 
@@ -443,7 +460,7 @@ func (t *DataAnalysisTool) executeSingleQuery(
 	if _, err := conn.ExecContext(ctx, viewSQL); err != nil {
 		logger.Errorf(ctx, "[Tool][DataAnalysis] Failed to expose table '%s' as %s: %v",
 			physicalTable, DataAnalysisTableName, err)
-		return nil, fmt.Errorf("failed to expose document table: %w", err)
+		return nil, nil, fmt.Errorf("failed to expose document table: %w", err)
 	}
 	defer func() {
 		dropSQL := fmt.Sprintf(`DROP VIEW IF EXISTS "%s"`, DataAnalysisTableName)
@@ -455,7 +472,7 @@ func (t *DataAnalysisTool) executeSingleQuery(
 	rows, err := conn.QueryContext(ctx, sqlQuery)
 	if err != nil {
 		logger.Errorf(ctx, "[Tool][DataAnalysis] Query execution failed: %v", err)
-		return nil, fmt.Errorf("query execution failed: %w", err)
+		return nil, nil, fmt.Errorf("query execution failed: %w", err)
 	}
 	defer rows.Close()
 
@@ -463,7 +480,7 @@ func (t *DataAnalysisTool) executeSingleQuery(
 	columns, err := rows.Columns()
 	if err != nil {
 		logger.Errorf(ctx, "[Tool][DataAnalysis] Failed to get columns: %v", err)
-		return nil, fmt.Errorf("failed to get columns: %w", err)
+		return nil, nil, fmt.Errorf("failed to get columns: %w", err)
 	}
 
 	// Process results
@@ -477,7 +494,7 @@ func (t *DataAnalysisTool) executeSingleQuery(
 
 		if err := rows.Scan(columnPointers...); err != nil {
 			logger.Errorf(ctx, "[Tool][DataAnalysis] Failed to scan row: %v", err)
-			return nil, fmt.Errorf("failed to scan row: %w", err)
+			return nil, nil, fmt.Errorf("failed to scan row: %w", err)
 		}
 
 		rowMap := make(map[string]string)
@@ -495,37 +512,142 @@ func (t *DataAnalysisTool) executeSingleQuery(
 
 	if err := rows.Err(); err != nil {
 		logger.Errorf(ctx, "[Tool][DataAnalysis] Error iterating rows: %v", err)
-		return nil, fmt.Errorf("error iterating rows: %w", err)
+		return nil, nil, fmt.Errorf("error iterating rows: %w", err)
 	}
 
-	return results, nil
+	return columns, results, nil
 }
 
-// formatQueryResults formats query results into JSONL format (one JSON object per line)
+type numericColumnSummary struct {
+	column string
+	count  int
+	min    float64
+	max    float64
+	sum    float64
+}
+
+func computeNumericColumnSummaries(columns []string, results []map[string]string) []numericColumnSummary {
+	if len(columns) == 0 || len(results) == 0 {
+		return nil
+	}
+	summaries := make([]numericColumnSummary, 0, len(columns))
+	for _, col := range columns {
+		var (
+			count  int
+			minVal float64
+			maxVal float64
+			sumVal float64
+			valid  = true
+		)
+		for _, row := range results {
+			raw := strings.TrimSpace(row[col])
+			if raw == "" || raw == "<nil>" || strings.EqualFold(raw, "null") {
+				continue
+			}
+			v, err := strconv.ParseFloat(raw, 64)
+			if err != nil || math.IsNaN(v) || math.IsInf(v, 0) {
+				valid = false
+				break
+			}
+			if count == 0 {
+				minVal = v
+				maxVal = v
+			} else {
+				if v < minVal {
+					minVal = v
+				}
+				if v > maxVal {
+					maxVal = v
+				}
+			}
+			sumVal += v
+			count++
+		}
+		if valid && count > 0 {
+			summaries = append(summaries, numericColumnSummary{
+				column: col,
+				count:  count,
+				min:    minVal,
+				max:    maxVal,
+				sum:    sumVal,
+			})
+		}
+	}
+	return summaries
+}
+
+func formatSummaryNumber(v float64) string {
+	if math.Abs(v) < 1e12 {
+		rounded := math.Round(v*1e6) / 1e6
+		if math.Abs(v-rounded) < 1e-9 {
+			v = rounded
+		}
+	}
+	if math.Trunc(v) == v && math.Abs(v) < 1e15 {
+		return fmt.Sprintf("%.0f", v)
+	}
+	return strconv.FormatFloat(v, 'f', -1, 64)
+}
+
+// formatQueryResults formats the LLM-facing query summary: column schema,
+// total row count, numeric column summary statistics (min/max/sum across all
+// rows), and at most dataAnalysisMaxModelSampleRows (20) sample rows (ADR-0012).
+// Full rows are retained separately in ToolResult.Data for the user UI.
 func (t *DataAnalysisTool) formatQueryResults(
-	results []map[string]string, query string, warnings []string,
+	columns []string, results []map[string]string, query string, warnings []string,
 ) string {
+	cols := columns
+	if len(cols) == 0 && len(results) > 0 {
+		cols = make([]string, 0, len(results[0]))
+		for k := range results[0] {
+			cols = append(cols, k)
+		}
+		sort.Strings(cols)
+	}
+
 	var output strings.Builder
 
 	output.WriteString("=== DuckDB Query Results ===\n\n")
 	output.WriteString(fmt.Sprintf("Executed SQL: %s\n\n", query))
-	output.WriteString(fmt.Sprintf("Returned %d rows\n\n", len(results)))
+	output.WriteString(fmt.Sprintf("Total rows: %d\n", len(results)))
+	if len(cols) > 0 {
+		output.WriteString(fmt.Sprintf("Columns (%d): %s\n", len(cols), strings.Join(cols, ", ")))
+	}
+	output.WriteString("\n")
 
 	if len(results) == 0 {
 		output.WriteString("No matching records found.\n")
+		if len(warnings) > 0 {
+			output.WriteString("\n=== Consistency Warnings ===\n\n")
+			for _, warning := range warnings {
+				output.WriteString("- " + warning + "\n")
+			}
+		}
 		return output.String()
 	}
 
-	output.WriteString("=== Data Details ===\n\n")
-	if len(results) > 10 {
-		output.WriteString(fmt.Sprintf("Showing all %d records. Consider using a LIMIT clause to restrict the result count for better performance.\n\n", len(results)))
+	if summaries := computeNumericColumnSummaries(cols, results); len(summaries) > 0 {
+		output.WriteString(fmt.Sprintf("=== Numeric Column Summary (across all %d rows) ===\n\n", len(results)))
+		for _, s := range summaries {
+			output.WriteString(fmt.Sprintf("- %s: count=%d, min=%s, max=%s, sum=%s\n",
+				s.column, s.count, formatSummaryNumber(s.min), formatSummaryNumber(s.max), formatSummaryNumber(s.sum)))
+		}
+		output.WriteString("\n")
 	}
 
-	// Write each record as a separate JSON line
-	for i, record := range results {
-		recordBytes, _ := json.Marshal(record)
+	sampleCount := min(len(results), dataAnalysisMaxModelSampleRows)
+	output.WriteString(fmt.Sprintf("=== Sample Rows (showing %d of %d rows) ===\n\n", sampleCount, len(results)))
+	if len(results) > dataAnalysisMaxModelSampleRows {
+		output.WriteString(fmt.Sprintf(
+			"Note: Only the first %d sample rows are shown to the model; the full %d-row result is displayed to the user. "+
+				"Use SQL aggregations (SUM/COUNT/GROUP BY/WHERE) for exact full-table calculations.\n\n",
+			dataAnalysisMaxModelSampleRows, len(results),
+		))
+	}
 
-		// Remove the trailing newline added by Encode
+	// Write each sample record as a separate JSON line.
+	for i := 0; i < sampleCount; i++ {
+		recordBytes, _ := json.Marshal(results[i])
 		recordStr := strings.Trim(string(recordBytes), "\n")
 		output.WriteString(fmt.Sprintf("record %d: %s\n", i+1, recordStr))
 	}

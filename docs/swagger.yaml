@@ -540,6 +540,181 @@ definitions:
       teacher_model_id:
         type: string
     type: object
+  github_com_Tencent_WeKnora_internal_basisimport.CatalogColumns:
+    properties:
+      collection_scope:
+        type: string
+      frequency:
+        type: string
+      load_type:
+        type: string
+      sheet_name:
+        type: string
+      table_code:
+        type: string
+      table_name:
+        type: string
+    type: object
+  github_com_Tencent_WeKnora_internal_basisimport.CatalogPlan:
+    properties:
+      columns:
+        $ref: '#/definitions/github_com_Tencent_WeKnora_internal_basisimport.CatalogColumns'
+      end_row:
+        type: integer
+      first_row:
+        type: integer
+      header_row:
+        type: integer
+      sheet:
+        type: string
+    type: object
+  github_com_Tencent_WeKnora_internal_basisimport.ExtractionPlan:
+    properties:
+      catalog:
+        $ref: '#/definitions/github_com_Tencent_WeKnora_internal_basisimport.CatalogPlan'
+      sheets:
+        items:
+          $ref: '#/definitions/github_com_Tencent_WeKnora_internal_basisimport.SheetPlan'
+        type: array
+      system_code:
+        type: string
+      version_label:
+        type: string
+    type: object
+  github_com_Tencent_WeKnora_internal_basisimport.ItemColumns:
+    properties:
+      code:
+        type: string
+      code_values:
+        type: string
+      collection_scope:
+        type: string
+      correspondence_code:
+        type: string
+      correspondence_diff:
+        type: string
+      correspondence_system:
+        type: string
+      definition:
+        type: string
+      filling_rule:
+        type: string
+      format:
+        type: string
+      formula:
+        type: string
+      name:
+        type: string
+      name_en:
+        type: string
+      table_code:
+        type: string
+      table_name:
+        type: string
+    type: object
+  github_com_Tencent_WeKnora_internal_basisimport.ItemPlan:
+    properties:
+      columns:
+        $ref: '#/definitions/github_com_Tencent_WeKnora_internal_basisimport.ItemColumns'
+      end_row:
+        type: integer
+      first_row:
+        type: integer
+      header_row:
+        type: integer
+    type: object
+  github_com_Tencent_WeKnora_internal_basisimport.SegmentPlan:
+    properties:
+      block_columns:
+        additionalProperties:
+          type: integer
+        type: object
+      block_width:
+        type: integer
+      business_rule_col:
+        type: string
+      business_rules_row:
+        type: integer
+      default_name:
+        description: single_segment / indicator_report shared
+        type: string
+      dimension_filter_col:
+        type: string
+      filter_row:
+        type: integer
+      formula_col:
+        type: string
+      mapping_columns:
+        additionalProperties:
+          type: string
+        type: object
+      max_blocks:
+        type: integer
+      measure_col:
+        type: string
+      name_row:
+        description: column_block_segments (wide EAST / One-Table sheets)
+        type: integer
+      remarks_col:
+        type: string
+      remarks_row:
+        type: integer
+      satisfaction_col:
+        type: string
+      scope_row:
+        type: integer
+      section_col:
+        type: string
+      section_pattern:
+        description: row_group_segments (vertical Financial Base Data "第N部分" sheets)
+        type: string
+      source_system_col:
+        description: indicator_report (summary/indicator reports such as PBOC / 1104)
+        type: string
+      start_col:
+        type: string
+      tech_conditions_marker:
+        type: string
+      tech_joins_marker:
+        type: string
+      tech_main_table_marker:
+        type: string
+    type: object
+  github_com_Tencent_WeKnora_internal_basisimport.SheetPlan:
+    properties:
+      items:
+        $ref: '#/definitions/github_com_Tencent_WeKnora_internal_basisimport.ItemPlan'
+      layout:
+        type: string
+      segments:
+        $ref: '#/definitions/github_com_Tencent_WeKnora_internal_basisimport.SegmentPlan'
+      sheet:
+        type: string
+      table:
+        $ref: '#/definitions/github_com_Tencent_WeKnora_internal_basisimport.TablePlan'
+    type: object
+  github_com_Tencent_WeKnora_internal_basisimport.TablePlan:
+    properties:
+      code:
+        type: string
+      code_cell:
+        type: string
+      frequency:
+        type: string
+      load_type:
+        type: string
+      name:
+        type: string
+      name_cell:
+        type: string
+      name_from:
+        description: '"sheet_name" | "cell" | "catalog"'
+        type: string
+      notes_cell:
+        type: string
+      scope_cell:
+        type: string
+    type: object
   github_com_Tencent_WeKnora_internal_config.PromptTemplate:
     properties:
       content:
@@ -1662,6 +1837,19 @@ definitions:
     x-enum-varnames:
     - AnswerStrategyAll
     - AnswerStrategyRandom
+  github_com_Tencent_WeKnora_internal_types.ApplyBasisImportRequest:
+    properties:
+      change_note:
+        type: string
+      effective_from:
+        type: string
+      save_profile_name:
+        type: string
+      system_code:
+        $ref: '#/definitions/github_com_Tencent_WeKnora_internal_types.ReportingSystemCode'
+      version_label:
+        type: string
+    type: object
   github_com_Tencent_WeKnora_internal_types.ArtifactLibraryItem:
     properties:
       created_at:
@@ -1831,6 +2019,7 @@ definitions:
     - system.queue_task_run_now
     - system.queue_task_cancelled
     - system.queue_archived_purged
+    - system.queue_archived_run_all
     - kb.created
     - kb.updated
     - kb.deleted
@@ -1901,6 +2090,7 @@ definitions:
     - AuditActionSystemQueueTaskRunNow
     - AuditActionSystemQueueTaskCancelled
     - AuditActionSystemQueueArchivedPurged
+    - AuditActionSystemQueueArchivedRunAll
     - AuditActionKBCreated
     - AuditActionKBUpdated
     - AuditActionKBDeleted
@@ -2308,6 +2498,26 @@ definitions:
       content:
         type: string
     type: object
+  github_com_Tencent_WeKnora_internal_types.BasisImportTarget:
+    enum:
+    - standard
+    - bank
+    type: string
+    x-enum-varnames:
+    - BasisImportTargetStandard
+    - BasisImportTargetBank
+  github_com_Tencent_WeKnora_internal_types.BasisSatisfaction:
+    enum:
+    - full
+    - partial
+    - none
+    - pending
+    type: string
+    x-enum-varnames:
+    - BasisSatisfactionFull
+    - BasisSatisfactionPartial
+    - BasisSatisfactionNone
+    - BasisSatisfactionPending
   github_com_Tencent_WeKnora_internal_types.COSEngineConfig:
     properties:
       app_id:
@@ -2927,6 +3137,19 @@ definitions:
       summarize_threshold:
         description: 'Summarize threshold: number of messages before summarization'
         type: integer
+    type: object
+  github_com_Tencent_WeKnora_internal_types.CreateBasisKnowledgeImportRequest:
+    properties:
+      knowledge_id:
+        type: string
+      system_code:
+        $ref: '#/definitions/github_com_Tencent_WeKnora_internal_types.ReportingSystemCode'
+      target:
+        $ref: '#/definitions/github_com_Tencent_WeKnora_internal_types.BasisImportTarget'
+      version_label:
+        type: string
+    required:
+    - knowledge_id
     type: object
   github_com_Tencent_WeKnora_internal_types.CreateOrganizationRequest:
     properties:
@@ -5287,6 +5510,14 @@ definitions:
           Disabled by default; toggled by a Space Admin.
         x-agent: true
         x-agent-detail: true
+      reporting_basis_config:
+        allOf:
+        - $ref: '#/definitions/github_com_Tencent_WeKnora_internal_types.ReportingBasisConfig'
+        description: |-
+          ReportingBasisConfig controls opt-in Reporting Basis role ("standard" or "bank") for this Space.
+          Source Bank identity is stored separately in space_source_banks and NEVER attached here (ADR-0009).
+        x-agent: true
+        x-agent-detail: true
       share_count:
         description: ShareCount indicates the number of organizations this knowledge
           base is shared with (not stored in database)
@@ -5445,6 +5676,11 @@ definitions:
         - $ref: '#/definitions/github_com_Tencent_WeKnora_internal_types.RegulationConfig'
         description: RegulationConfig controls opt-in Regulation Mode for this Space.
           nil means no change.
+      reporting_basis_config:
+        allOf:
+        - $ref: '#/definitions/github_com_Tencent_WeKnora_internal_types.ReportingBasisConfig'
+        description: ReportingBasisConfig sets the Space's Reporting Basis role ("standard"
+          or "bank"). nil means no change.
       storage_backend_id:
         description: StorageBackendID rebinds file storage. nil means no change.
         type: string
@@ -6164,6 +6400,22 @@ definitions:
         type: string
         x-agent: true
     type: object
+  github_com_Tencent_WeKnora_internal_types.MappingMethod:
+    enum:
+    - direct
+    - derived
+    - fixed
+    - manual
+    - formula
+    - none
+    type: string
+    x-enum-varnames:
+    - MappingMethodDirect
+    - MappingMethodDerived
+    - MappingMethodFixed
+    - MappingMethodManual
+    - MappingMethodFormula
+    - MappingMethodNone
   github_com_Tencent_WeKnora_internal_types.MatchType:
     enum:
     - 0
@@ -7795,6 +8047,40 @@ definitions:
       include_repealed:
         type: boolean
     type: object
+  github_com_Tencent_WeKnora_internal_types.ReportingBasisConfig:
+    properties:
+      role:
+        allOf:
+        - $ref: '#/definitions/github_com_Tencent_WeKnora_internal_types.ReportingBasisRole'
+        description: Role designates the Space as a Standard Basis library ("standard")
+          or a Bank Basis library ("bank").
+        enum:
+        - standard
+        - bank
+        x-agent: reporting_basis_role
+    type: object
+  github_com_Tencent_WeKnora_internal_types.ReportingBasisRole:
+    enum:
+    - standard
+    - bank
+    type: string
+    x-enum-varnames:
+    - BasisRoleStandard
+    - BasisRoleBank
+  github_com_Tencent_WeKnora_internal_types.ReportingSystemCode:
+    enum:
+    - east
+    - one_table
+    - r1104
+    - fin_base_data
+    - pboc_central
+    type: string
+    x-enum-varnames:
+    - SystemCodeEAST
+    - SystemCodeOneTable
+    - SystemCode1104
+    - SystemCodeFinBaseData
+    - SystemCodePBOCCentral
   github_com_Tencent_WeKnora_internal_types.RequestRoleUpgradeRequest:
     properties:
       message:
@@ -8870,6 +9156,15 @@ definitions:
           template.
         type: string
     type: object
+  github_com_Tencent_WeKnora_internal_types.SourceFieldRef:
+    properties:
+      field:
+        type: string
+      label:
+        type: string
+      table:
+        type: string
+    type: object
   github_com_Tencent_WeKnora_internal_types.SourceLocator:
     properties:
       bbox:
@@ -9874,6 +10169,15 @@ definitions:
     x-enum-varnames:
     - TrainingSampleStateActive
     - TrainingSampleStateRejected
+  github_com_Tencent_WeKnora_internal_types.UpdateBasisImportPlanRequest:
+    properties:
+      custom_terms:
+        items:
+          type: string
+        type: array
+      plan:
+        $ref: '#/definitions/github_com_Tencent_WeKnora_internal_basisimport.ExtractionPlan'
+    type: object
   github_com_Tencent_WeKnora_internal_types.UpdateMemberRoleRequest:
     properties:
       role:
@@ -11607,6 +11911,11 @@ definitions:
     - name
     - trigger
     type: object
+  internal_handler.CreateBasisDraftRequest:
+    properties:
+      source_bank_basis_id:
+        type: string
+    type: object
   internal_handler.CreateKnowledgeFromURLRequest:
     properties:
       channel:
@@ -12535,6 +12844,14 @@ definitions:
           Disabled by default; toggled by a Space Admin.
         x-agent: true
         x-agent-detail: true
+      reporting_basis_config:
+        allOf:
+        - $ref: '#/definitions/github_com_Tencent_WeKnora_internal_types.ReportingBasisConfig'
+        description: |-
+          ReportingBasisConfig controls opt-in Reporting Basis role ("standard" or "bank") for this Space.
+          Source Bank identity is stored separately in space_source_banks and NEVER attached here (ADR-0009).
+        x-agent: true
+        x-agent-detail: true
       share_count:
         description: ShareCount indicates the number of organizations this knowledge
           base is shared with (not stored in database)
@@ -13447,6 +13764,10 @@ definitions:
         allOf:
         - $ref: '#/definitions/github_com_Tencent_WeKnora_internal_types.RegulationConfig'
         description: Regulation Mode settings.
+      reporting_basis_config:
+        allOf:
+        - $ref: '#/definitions/github_com_Tencent_WeKnora_internal_types.ReportingBasisConfig'
+        description: Reporting Basis role ("standard", "bank", or empty/null to clear).
       storage_backend_id:
         description: Storage instance to bind. Omit to keep the current one.
         type: string
@@ -13631,6 +13952,15 @@ definitions:
           $ref: '#/definitions/github_com_Tencent_WeKnora_internal_models_api.ReasoningEffort'
         type: array
     type: object
+  internal_handler.PublishBasisDraftRequest:
+    properties:
+      change_note:
+        type: string
+      effective_from:
+        type: string
+    required:
+    - effective_from
+    type: object
   internal_handler.PurgeArchivedRuntimeTasksResponse:
     properties:
       deleted:
@@ -13757,6 +14087,14 @@ definitions:
         type: string
     required:
     - user_id
+    type: object
+  internal_handler.RunArchivedRuntimeTasksResponse:
+    properties:
+      queued:
+        type: integer
+      success:
+        example: true
+        type: boolean
     type: object
   internal_handler.RuntimeQueuesResponse:
     properties:
@@ -14288,6 +14626,12 @@ definitions:
         description: |-
           RegulationConfig toggles opt-in Regulation Mode for this Space (GLOSSARY.md).
           Optional: nil means "no change". Accepted either at top level or inside config.
+      reporting_basis_config:
+        allOf:
+        - $ref: '#/definitions/github_com_Tencent_WeKnora_internal_types.ReportingBasisConfig'
+        description: |-
+          ReportingBasisConfig sets the Space's Reporting Basis role ("standard", "bank", or "" to clear).
+          Optional: nil means "no change". Accepted either at top level or inside config.
       vlm_config:
         allOf:
         - $ref: '#/definitions/github_com_Tencent_WeKnora_internal_types.VLMConfig'
@@ -14409,6 +14753,86 @@ definitions:
         x-agent: true
       sort_order:
         type: integer
+    type: object
+  internal_handler.UpsertBasisSegmentRequest:
+    properties:
+      business_rules:
+        type: string
+      collection_scope:
+        type: string
+      filters:
+        type: string
+      id:
+        type: string
+      name:
+        type: string
+      remarks:
+        type: string
+      seq:
+        type: integer
+      source_screens:
+        type: string
+      source_systems:
+        type: string
+      tech_conditions:
+        type: string
+      tech_joins:
+        type: string
+      tech_main_table:
+        type: string
+    required:
+    - name
+    type: object
+  internal_handler.UpsertItemMappingRequest:
+    properties:
+      business_rule:
+        type: string
+      dimension_filter:
+        type: string
+      expression:
+        type: string
+      id:
+        type: string
+      mapping_method:
+        $ref: '#/definitions/github_com_Tencent_WeKnora_internal_types.MappingMethod'
+      measure:
+        type: string
+      open_question:
+        type: string
+      remarks:
+        type: string
+      reporting_item_id:
+        type: string
+      satisfaction:
+        $ref: '#/definitions/github_com_Tencent_WeKnora_internal_types.BasisSatisfaction'
+      satisfaction_note:
+        type: string
+      screen:
+        type: string
+      screen_field:
+        type: string
+      segment_id:
+        type: string
+      source_fields:
+        items:
+          $ref: '#/definitions/github_com_Tencent_WeKnora_internal_types.SourceFieldRef'
+        type: array
+      source_system:
+        type: string
+    required:
+    - reporting_item_id
+    - segment_id
+    type: object
+  internal_handler.UpsertSourceBankRequest:
+    properties:
+      aliases:
+        items:
+          type: string
+        type: array
+      real_name:
+        type: string
+    required:
+    - real_name
     type: object
   internal_handler.ValidateTokenResponse:
     properties:
@@ -19784,6 +20208,888 @@ paths:
         role: contributor
       x-agent-hint: Newest first; only the creator or a workspace admin may read it.
         Assistant actions carry via=agent.
+  /knowledge-bases/{id}/basis/document-summaries:
+    get:
+      consumes:
+      - application/json
+      description: 批量查询空间内文档生成的监管口径版本、报送表数和报送项数（Q46 文档徽标，Viewer 及以上可读）
+      parameters:
+      - description: 空间ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: 逗号分隔的文档ID列表
+        in: query
+        name: knowledge_ids
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: 文档ID到口径摘要的映射
+          schema:
+            additionalProperties: true
+            type: object
+        "400":
+          description: 请求参数错误
+          schema:
+            $ref: '#/definitions/github_com_Tencent_WeKnora_internal_errors.AppError'
+        "403":
+          description: 无权限访问
+          schema:
+            $ref: '#/definitions/github_com_Tencent_WeKnora_internal_errors.AppError'
+      security:
+      - Bearer: []
+      summary: 获取文档生成的监管口径摘要徽标
+      tags:
+      - 口径库
+  /knowledge-bases/{id}/basis/drafts/{bbId}/mappings:
+    put:
+      consumes:
+      - application/json
+      description: 在草稿态银行口径下保存单个（口径段 × 报送项）单元格的业务面与技术面映射；已发布版本返回 409（Contributor 及以上可操作）
+      parameters:
+      - description: 空间ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: 银行口径草稿ID
+        in: path
+        name: bbId
+        required: true
+        type: string
+      - description: 字段映射内容
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/internal_handler.UpsertItemMappingRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: 保存后的字段映射
+          schema:
+            additionalProperties: true
+            type: object
+        "400":
+          description: 请求参数错误
+          schema:
+            $ref: '#/definitions/github_com_Tencent_WeKnora_internal_errors.AppError'
+        "403":
+          description: 无权限操作
+          schema:
+            $ref: '#/definitions/github_com_Tencent_WeKnora_internal_errors.AppError'
+        "404":
+          description: 银行口径或口径段不存在
+          schema:
+            $ref: '#/definitions/github_com_Tencent_WeKnora_internal_errors.AppError'
+        "409":
+          description: 已发布版本不可修改
+          schema:
+            $ref: '#/definitions/github_com_Tencent_WeKnora_internal_errors.AppError'
+      security:
+      - Bearer: []
+      summary: 创建或更新字段映射
+      tags:
+      - 口径库
+  /knowledge-bases/{id}/basis/drafts/{bbId}/mappings/{mapId}:
+    put:
+      consumes:
+      - application/json
+      description: 在草稿态银行口径下保存单个（口径段 × 报送项）单元格的业务面与技术面映射；已发布版本返回 409（Contributor 及以上可操作）
+      parameters:
+      - description: 空间ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: 银行口径草稿ID
+        in: path
+        name: bbId
+        required: true
+        type: string
+      - description: 映射ID（更新时可传）
+        in: path
+        name: mapId
+        type: string
+      - description: 字段映射内容
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/internal_handler.UpsertItemMappingRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: 保存后的字段映射
+          schema:
+            additionalProperties: true
+            type: object
+        "400":
+          description: 请求参数错误
+          schema:
+            $ref: '#/definitions/github_com_Tencent_WeKnora_internal_errors.AppError'
+        "403":
+          description: 无权限操作
+          schema:
+            $ref: '#/definitions/github_com_Tencent_WeKnora_internal_errors.AppError'
+        "404":
+          description: 银行口径或口径段不存在
+          schema:
+            $ref: '#/definitions/github_com_Tencent_WeKnora_internal_errors.AppError'
+        "409":
+          description: 已发布版本不可修改
+          schema:
+            $ref: '#/definitions/github_com_Tencent_WeKnora_internal_errors.AppError'
+      security:
+      - Bearer: []
+      summary: 创建或更新字段映射
+      tags:
+      - 口径库
+  /knowledge-bases/{id}/basis/drafts/{bbId}/publish:
+    post:
+      consumes:
+      - application/json
+      description: 将草稿发布为不可变版本，自动关闭上一开放版本的失效日期并校验生效区间不重叠（Editor 及以上可操作）
+      parameters:
+      - description: 空间ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: 银行口径草稿ID
+        in: path
+        name: bbId
+        required: true
+        type: string
+      - description: 发布参数（生效日期与修订说明）
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/internal_handler.PublishBasisDraftRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: 已发布版本
+          schema:
+            additionalProperties: true
+            type: object
+        "400":
+          description: 请求参数错误
+          schema:
+            $ref: '#/definitions/github_com_Tencent_WeKnora_internal_errors.AppError'
+        "403":
+          description: 无权限操作
+          schema:
+            $ref: '#/definitions/github_com_Tencent_WeKnora_internal_errors.AppError'
+        "404":
+          description: 草稿不存在
+          schema:
+            $ref: '#/definitions/github_com_Tencent_WeKnora_internal_errors.AppError'
+        "409":
+          description: 版本已发布或生效区间重叠
+          schema:
+            $ref: '#/definitions/github_com_Tencent_WeKnora_internal_errors.AppError'
+      security:
+      - Bearer: []
+      summary: 发布银行口径草稿
+      tags:
+      - 口径库
+  /knowledge-bases/{id}/basis/drafts/{bbId}/segments:
+    put:
+      consumes:
+      - application/json
+      description: 在草稿态银行口径下新增或编辑口径段；已发布版本拒绝修改并返回 409（Contributor 及以上可操作）
+      parameters:
+      - description: 空间ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: 银行口径草稿ID
+        in: path
+        name: bbId
+        required: true
+        type: string
+      - description: 口径段内容
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/internal_handler.UpsertBasisSegmentRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: 保存后的口径段
+          schema:
+            additionalProperties: true
+            type: object
+        "400":
+          description: 请求参数错误
+          schema:
+            $ref: '#/definitions/github_com_Tencent_WeKnora_internal_errors.AppError'
+        "403":
+          description: 无权限操作
+          schema:
+            $ref: '#/definitions/github_com_Tencent_WeKnora_internal_errors.AppError'
+        "404":
+          description: 银行口径不存在
+          schema:
+            $ref: '#/definitions/github_com_Tencent_WeKnora_internal_errors.AppError'
+        "409":
+          description: 已发布版本不可修改
+          schema:
+            $ref: '#/definitions/github_com_Tencent_WeKnora_internal_errors.AppError'
+      security:
+      - Bearer: []
+      summary: 创建或更新口径段
+      tags:
+      - 口径库
+  /knowledge-bases/{id}/basis/drafts/{bbId}/segments/{segId}:
+    delete:
+      consumes:
+      - application/json
+      description: 删除草稿态银行口径下的口径段及其全部字段映射；已发布版本拒绝修改并返回 409（Contributor 及以上可操作）
+      parameters:
+      - description: 空间ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: 银行口径草稿ID
+        in: path
+        name: bbId
+        required: true
+        type: string
+      - description: 口径段ID
+        in: path
+        name: segId
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: 删除成功
+          schema:
+            additionalProperties: true
+            type: object
+        "400":
+          description: 请求参数错误
+          schema:
+            $ref: '#/definitions/github_com_Tencent_WeKnora_internal_errors.AppError'
+        "403":
+          description: 无权限操作
+          schema:
+            $ref: '#/definitions/github_com_Tencent_WeKnora_internal_errors.AppError'
+        "404":
+          description: 银行口径或口径段不存在
+          schema:
+            $ref: '#/definitions/github_com_Tencent_WeKnora_internal_errors.AppError'
+        "409":
+          description: 已发布版本不可修改
+          schema:
+            $ref: '#/definitions/github_com_Tencent_WeKnora_internal_errors.AppError'
+      security:
+      - Bearer: []
+      summary: 删除口径段
+      tags:
+      - 口径库
+    put:
+      consumes:
+      - application/json
+      description: 在草稿态银行口径下新增或编辑口径段；已发布版本拒绝修改并返回 409（Contributor 及以上可操作）
+      parameters:
+      - description: 空间ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: 银行口径草稿ID
+        in: path
+        name: bbId
+        required: true
+        type: string
+      - description: 口径段ID（更新时可传）
+        in: path
+        name: segId
+        type: string
+      - description: 口径段内容
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/internal_handler.UpsertBasisSegmentRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: 保存后的口径段
+          schema:
+            additionalProperties: true
+            type: object
+        "400":
+          description: 请求参数错误
+          schema:
+            $ref: '#/definitions/github_com_Tencent_WeKnora_internal_errors.AppError'
+        "403":
+          description: 无权限操作
+          schema:
+            $ref: '#/definitions/github_com_Tencent_WeKnora_internal_errors.AppError'
+        "404":
+          description: 银行口径不存在
+          schema:
+            $ref: '#/definitions/github_com_Tencent_WeKnora_internal_errors.AppError'
+        "409":
+          description: 已发布版本不可修改
+          schema:
+            $ref: '#/definitions/github_com_Tencent_WeKnora_internal_errors.AppError'
+      security:
+      - Bearer: []
+      summary: 创建或更新口径段
+      tags:
+      - 口径库
+  /knowledge-bases/{id}/basis/export:
+    get:
+      description: 按 EAST/一表通宽表版式导出多张报送表口径（含目录页），所有内容均经租户来源银行匿名过滤（Viewer 及以上可导出）
+      parameters:
+      - description: 空间ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: 逗号分隔的报送表ID列表，省略时导出空间内全部报送表
+        in: query
+        name: table_ids
+        type: string
+      - description: 导出样式，默认 east_wide
+        in: query
+        name: style
+        type: string
+      - description: 报送期（YYYY-MM-DD）
+        in: query
+        name: period
+        type: string
+      produces:
+      - application/vnd.openxmlformats-officedocument.spreadsheetml.sheet
+      responses:
+        "200":
+          description: 匿名化宽表 Excel 文件
+          schema:
+            type: file
+        "400":
+          description: 请求参数错误
+          schema:
+            $ref: '#/definitions/github_com_Tencent_WeKnora_internal_errors.AppError'
+        "403":
+          description: 无权限访问
+          schema:
+            $ref: '#/definitions/github_com_Tencent_WeKnora_internal_errors.AppError'
+        "404":
+          description: 报送表不存在
+          schema:
+            $ref: '#/definitions/github_com_Tencent_WeKnora_internal_errors.AppError'
+      security:
+      - Bearer: []
+      summary: 批量导出宽表 Excel
+      tags:
+      - 口径库
+  /knowledge-bases/{id}/basis/imports:
+    get:
+      consumes:
+      - application/json
+      description: 获取当前空间最近的口径导入任务列表（Viewer 及以上可读）
+      parameters:
+      - description: 空间ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: 返回条数上限
+        in: query
+        name: limit
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: 导入任务列表
+          schema:
+            additionalProperties: true
+            type: object
+        "400":
+          description: 请求参数错误
+          schema:
+            $ref: '#/definitions/github_com_Tencent_WeKnora_internal_errors.AppError'
+        "403":
+          description: 无权限访问
+          schema:
+            $ref: '#/definitions/github_com_Tencent_WeKnora_internal_errors.AppError'
+      security:
+      - Bearer: []
+      summary: 获取口径导入任务列表
+      tags:
+      - 口径库
+    post:
+      consumes:
+      - application/json
+      - multipart/form-data
+      description: 支持 multipart 上传 Excel 文件或通过 JSON 指定空间内已入库文档，创建异步分析与去标识化预览任务（Contributor
+        及以上可操作）
+      parameters:
+      - description: 空间ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: 已入库文档导入参数（JSON）
+        in: body
+        name: request
+        schema:
+          $ref: '#/definitions/github_com_Tencent_WeKnora_internal_types.CreateBasisKnowledgeImportRequest'
+      - description: 上传的 Excel 文件（multipart）
+        in: formData
+        name: file
+        type: file
+      - description: 导入目标：standard 或 bank
+        in: formData
+        name: target
+        type: string
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: 导入任务
+          schema:
+            additionalProperties: true
+            type: object
+        "400":
+          description: 请求参数错误
+          schema:
+            $ref: '#/definitions/github_com_Tencent_WeKnora_internal_errors.AppError'
+        "403":
+          description: 无权限操作
+          schema:
+            $ref: '#/definitions/github_com_Tencent_WeKnora_internal_errors.AppError'
+        "404":
+          description: 空间或文档不存在
+          schema:
+            $ref: '#/definitions/github_com_Tencent_WeKnora_internal_errors.AppError'
+      security:
+      - Bearer: []
+      summary: 创建口径导入任务
+      tags:
+      - 口径库
+  /knowledge-bases/{id}/basis/imports/{jobId}:
+    get:
+      consumes:
+      - application/json
+      description: 查询导入任务状态、抽取方案、去标识化命中清单及预览结果（Viewer 及以上可读）
+      parameters:
+      - description: 空间ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: 导入任务ID
+        in: path
+        name: jobId
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: 导入任务详情
+          schema:
+            additionalProperties: true
+            type: object
+        "400":
+          description: 请求参数错误
+          schema:
+            $ref: '#/definitions/github_com_Tencent_WeKnora_internal_errors.AppError'
+        "403":
+          description: 无权限访问
+          schema:
+            $ref: '#/definitions/github_com_Tencent_WeKnora_internal_errors.AppError'
+        "404":
+          description: 任务不存在
+          schema:
+            $ref: '#/definitions/github_com_Tencent_WeKnora_internal_errors.AppError'
+      security:
+      - Bearer: []
+      summary: 获取口径导入任务详情
+      tags:
+      - 口径库
+  /knowledge-bases/{id}/basis/imports/{jobId}/apply:
+    post:
+      consumes:
+      - application/json
+      description: 将审核后的导入结果写入银行口径草稿（Contributor 及以上）或监管标准口径库（Editor 及以上），并保存格式档案
+      parameters:
+      - description: 空间ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: 导入任务ID
+        in: path
+        name: jobId
+        required: true
+        type: string
+      - description: 应用参数与格式档案名称
+        in: body
+        name: request
+        schema:
+          $ref: '#/definitions/github_com_Tencent_WeKnora_internal_types.ApplyBasisImportRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: 应用结果
+          schema:
+            additionalProperties: true
+            type: object
+        "400":
+          description: 请求参数错误
+          schema:
+            $ref: '#/definitions/github_com_Tencent_WeKnora_internal_errors.AppError'
+        "403":
+          description: 无权限操作
+          schema:
+            $ref: '#/definitions/github_com_Tencent_WeKnora_internal_errors.AppError'
+        "404":
+          description: 任务不存在
+          schema:
+            $ref: '#/definitions/github_com_Tencent_WeKnora_internal_errors.AppError'
+      security:
+      - Bearer: []
+      summary: 确认应用口径导入结果
+      tags:
+      - 口径库
+  /knowledge-bases/{id}/basis/imports/{jobId}/plan:
+    post:
+      consumes:
+      - application/json
+      description: 手工调整抽取方案或补充自定义替换词并重新生成确定性预览（Contributor 及以上可操作）
+      parameters:
+      - description: 空间ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: 导入任务ID
+        in: path
+        name: jobId
+        required: true
+        type: string
+      - description: 调整后的方案或自定义替换词
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/github_com_Tencent_WeKnora_internal_types.UpdateBasisImportPlanRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: 更新后的导入任务
+          schema:
+            additionalProperties: true
+            type: object
+        "400":
+          description: 请求参数错误
+          schema:
+            $ref: '#/definitions/github_com_Tencent_WeKnora_internal_errors.AppError'
+        "403":
+          description: 无权限操作
+          schema:
+            $ref: '#/definitions/github_com_Tencent_WeKnora_internal_errors.AppError'
+        "404":
+          description: 任务不存在
+          schema:
+            $ref: '#/definitions/github_com_Tencent_WeKnora_internal_errors.AppError'
+      security:
+      - Bearer: []
+      summary: 调整导入抽取方案或去标识化替换词
+      tags:
+      - 口径库
+  /knowledge-bases/{id}/basis/search:
+    get:
+      consumes:
+      - application/json
+      description: 按中文名、编码、拼音、拼音首字母和口径段名称搜索空间内的报送项与口径段（Viewer 及以上可读）
+      parameters:
+      - description: 空间ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: 搜索关键词
+        in: query
+        name: q
+        required: true
+        type: string
+      - description: 报送体系代码（east/one_table/r1104/fin_base_data/pboc_central）
+        in: query
+        name: system
+        type: string
+      - description: 返回条数上限
+        in: query
+        name: limit
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: 搜索结果
+          schema:
+            additionalProperties: true
+            type: object
+        "400":
+          description: 请求参数错误
+          schema:
+            $ref: '#/definitions/github_com_Tencent_WeKnora_internal_errors.AppError'
+        "403":
+          description: 无权限访问
+          schema:
+            $ref: '#/definitions/github_com_Tencent_WeKnora_internal_errors.AppError'
+      security:
+      - Bearer: []
+      summary: 模糊搜索报送项与口径段
+      tags:
+      - 口径库
+  /knowledge-bases/{id}/basis/tables/{tableId}:
+    get:
+      consumes:
+      - application/json
+      description: 获取指定报送表的报送项 × 口径段矩阵、字段映射、跨体系对应与内嵌监管口径（对标准口径空间无读权限时仅返回报送项编码与名称）
+      parameters:
+      - description: 空间ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: 报送表ID
+        in: path
+        name: tableId
+        required: true
+        type: string
+      - description: 报送期（YYYY-MM-DD），不传取当前生效版本
+        in: query
+        name: period
+        type: string
+      - description: 指定银行口径版本号（可查看历史或草稿版本）
+        in: query
+        name: version
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: 报送表口径矩阵
+          schema:
+            additionalProperties: true
+            type: object
+        "400":
+          description: 请求参数错误
+          schema:
+            $ref: '#/definitions/github_com_Tencent_WeKnora_internal_errors.AppError'
+        "403":
+          description: 无权限访问
+          schema:
+            $ref: '#/definitions/github_com_Tencent_WeKnora_internal_errors.AppError'
+        "404":
+          description: 空间或报送表不存在
+          schema:
+            $ref: '#/definitions/github_com_Tencent_WeKnora_internal_errors.AppError'
+      security:
+      - Bearer: []
+      summary: 获取报送表口径矩阵
+      tags:
+      - 口径库
+  /knowledge-bases/{id}/basis/tables/{tableId}/drafts:
+    post:
+      consumes:
+      - application/json
+      description: 为指定报送表创建新草稿（未传 source_bank_basis_id 时自动深拷贝最新已发布版本；每表至多存在一个草稿，Contributor
+        及以上可操作）
+      parameters:
+      - description: 空间ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: 报送表ID
+        in: path
+        name: tableId
+        required: true
+        type: string
+      - description: 草稿来源参数
+        in: body
+        name: request
+        schema:
+          $ref: '#/definitions/internal_handler.CreateBasisDraftRequest'
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: 新建草稿
+          schema:
+            additionalProperties: true
+            type: object
+        "400":
+          description: 请求参数错误
+          schema:
+            $ref: '#/definitions/github_com_Tencent_WeKnora_internal_errors.AppError'
+        "403":
+          description: 无权限操作
+          schema:
+            $ref: '#/definitions/github_com_Tencent_WeKnora_internal_errors.AppError'
+        "404":
+          description: 空间或报送表不存在
+          schema:
+            $ref: '#/definitions/github_com_Tencent_WeKnora_internal_errors.AppError'
+        "409":
+          description: 该报送表已存在草稿
+          schema:
+            $ref: '#/definitions/github_com_Tencent_WeKnora_internal_errors.AppError'
+      security:
+      - Bearer: []
+      summary: 创建银行口径草稿
+      tags:
+      - 口径库
+  /knowledge-bases/{id}/basis/tables/{tableId}/export:
+    get:
+      description: 按 EAST/一表通宽表版式导出单张报送表口径，所有内容均经租户来源银行匿名过滤，不输出人名列（Viewer 及以上可导出）
+      parameters:
+      - description: 空间ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: 报送表ID
+        in: path
+        name: tableId
+        required: true
+        type: string
+      - description: 导出样式，默认 east_wide
+        in: query
+        name: style
+        type: string
+      - description: 报送期（YYYY-MM-DD）
+        in: query
+        name: period
+        type: string
+      produces:
+      - application/vnd.openxmlformats-officedocument.spreadsheetml.sheet
+      responses:
+        "200":
+          description: 匿名化宽表 Excel 文件
+          schema:
+            type: file
+        "400":
+          description: 请求参数错误
+          schema:
+            $ref: '#/definitions/github_com_Tencent_WeKnora_internal_errors.AppError'
+        "403":
+          description: 无权限访问
+          schema:
+            $ref: '#/definitions/github_com_Tencent_WeKnora_internal_errors.AppError'
+        "404":
+          description: 报送表不存在
+          schema:
+            $ref: '#/definitions/github_com_Tencent_WeKnora_internal_errors.AppError'
+      security:
+      - Bearer: []
+      summary: 导出单表宽表 Excel
+      tags:
+      - 口径库
+  /knowledge-bases/{id}/basis/tables/{tableId}/versions:
+    get:
+      consumes:
+      - application/json
+      description: 获取指定报送表在当前银行空间的所有银行口径版本与修订说明（按版本号降序）
+      parameters:
+      - description: 空间ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: 报送表ID
+        in: path
+        name: tableId
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: 版本列表
+          schema:
+            additionalProperties: true
+            type: object
+        "400":
+          description: 请求参数错误
+          schema:
+            $ref: '#/definitions/github_com_Tencent_WeKnora_internal_errors.AppError'
+        "403":
+          description: 无权限访问
+          schema:
+            $ref: '#/definitions/github_com_Tencent_WeKnora_internal_errors.AppError'
+        "404":
+          description: 空间不存在
+          schema:
+            $ref: '#/definitions/github_com_Tencent_WeKnora_internal_errors.AppError'
+      security:
+      - Bearer: []
+      summary: 获取银行口径版本列表
+      tags:
+      - 口径库
+  /knowledge-bases/{id}/basis/tree:
+    get:
+      consumes:
+      - application/json
+      description: 获取空间内的报送体系版本与报送表树，银行口径空间附带各表银行口径发布与草稿状态（Viewer 及以上可读）
+      parameters:
+      - description: 空间ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: 体系与报送表树
+          schema:
+            additionalProperties: true
+            type: object
+        "400":
+          description: 请求参数错误
+          schema:
+            $ref: '#/definitions/github_com_Tencent_WeKnora_internal_errors.AppError'
+        "403":
+          description: 无权限访问
+          schema:
+            $ref: '#/definitions/github_com_Tencent_WeKnora_internal_errors.AppError'
+        "404":
+          description: 空间不存在
+          schema:
+            $ref: '#/definitions/github_com_Tencent_WeKnora_internal_errors.AppError'
+      security:
+      - Bearer: []
+      summary: 获取口径库体系树
+      tags:
+      - 口径库
   /knowledge-bases/{id}/duplicate:
     post:
       consumes:
@@ -21594,6 +22900,83 @@ paths:
       summary: 更新共享权限
       tags:
       - 知识库共享
+  /knowledge-bases/{id}/source-bank:
+    get:
+      consumes:
+      - application/json
+      description: 获取银行口径空间的受保护来源银行名称与别名（仅限该空间管理员或系统管理员可见，不对普通成员与 API Key 开放）
+      parameters:
+      - description: 空间ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: 来源银行信息
+          schema:
+            additionalProperties: true
+            type: object
+        "400":
+          description: 请求参数错误
+          schema:
+            $ref: '#/definitions/github_com_Tencent_WeKnora_internal_errors.AppError'
+        "403":
+          description: 无权限访问
+          schema:
+            $ref: '#/definitions/github_com_Tencent_WeKnora_internal_errors.AppError'
+        "404":
+          description: 空间不存在
+          schema:
+            $ref: '#/definitions/github_com_Tencent_WeKnora_internal_errors.AppError'
+      security:
+      - Bearer: []
+      summary: 获取空间来源银行信息
+      tags:
+      - 口径库
+    put:
+      consumes:
+      - application/json
+      description: 登记或更新银行口径空间的来源银行真实名称与别名，并立即刷新租户匿名过滤词表（仅限该空间管理员或系统管理员）
+      parameters:
+      - description: 空间ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: 来源银行信息
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/internal_handler.UpsertSourceBankRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: 更新后的来源银行信息
+          schema:
+            additionalProperties: true
+            type: object
+        "400":
+          description: 请求参数错误
+          schema:
+            $ref: '#/definitions/github_com_Tencent_WeKnora_internal_errors.AppError'
+        "403":
+          description: 无权限操作
+          schema:
+            $ref: '#/definitions/github_com_Tencent_WeKnora_internal_errors.AppError'
+        "404":
+          description: 空间不存在
+          schema:
+            $ref: '#/definitions/github_com_Tencent_WeKnora_internal_errors.AppError'
+      security:
+      - Bearer: []
+      summary: 设置空间来源银行信息
+      tags:
+      - 口径库
   /knowledge-bases/{id}/tags:
     get:
       consumes:
@@ -29697,6 +31080,24 @@ paths:
           schema:
             $ref: '#/definitions/internal_handler.PurgeArchivedRuntimeTasksResponse'
       summary: Purge all archived tasks in a queue
+      tags:
+      - System Admin
+  /system/admin/runtime/queues/{queue}/archived/run:
+    post:
+      parameters:
+      - description: Queue name
+        in: path
+        name: queue
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/internal_handler.RunArchivedRuntimeTasksResponse'
+      summary: Run all archived tasks in a queue
       tags:
       - System Admin
   /system/admin/runtime/queues/{queue}/tasks:

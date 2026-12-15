@@ -164,3 +164,91 @@ func TestListDocumentsUnionOfPinnedDocumentsAndTags(t *testing.T) {
 		t.Fatalf("union total = %+v", res.Data)
 	}
 }
+
+func TestListDocumentsRegulationFilterExcludesAtQueryLevelWithoutPaginationHoles(t *testing.T) {
+	updated := time.Date(2026, 3, 4, 5, 6, 7, 0, time.UTC)
+	docs := []*types.Knowledge{
+		{ID: "doc-eff-1", KnowledgeBaseID: "kb-1", Title: "现行办法一", EffectivenessStatus: effStatusPtr(types.EffectivenessEffective), BusinessLines: types.StringSliceJSON{"信贷"}, UpdatedAt: updated, CreatedAt: updated.Add(5 * time.Minute)},
+		{ID: "doc-rep-1", KnowledgeBaseID: "kb-1", Title: "已废止办法", EffectivenessStatus: effStatusPtr(types.EffectivenessRepealed), BusinessLines: types.StringSliceJSON{"信贷"}, UpdatedAt: updated, CreatedAt: updated.Add(4 * time.Minute)},
+		{ID: "doc-fut-1", KnowledgeBaseID: "kb-1", Title: "未生效办法", EffectivenessStatus: effStatusPtr(types.EffectivenessNotYetEffective), BusinessLines: types.StringSliceJSON{"支付结算"}, UpdatedAt: updated, CreatedAt: updated.Add(3 * time.Minute)},
+		{ID: "doc-amd-1", KnowledgeBaseID: "kb-1", Title: "修订办法二", EffectivenessStatus: effStatusPtr(types.EffectivenessPartiallyAmended), BusinessLines: types.StringSliceJSON{"支付结算"}, UpdatedAt: updated, CreatedAt: updated.Add(2 * time.Minute)},
+		{ID: "doc-null-1", KnowledgeBaseID: "kb-1", Title: "普通手册三", UpdatedAt: updated, CreatedAt: updated.Add(1 * time.Minute)},
+	}
+	service := &readDocKnowledgeService{
+		docs: map[string]*types.Knowledge{
+			"doc-eff-1":  docs[0],
+			"doc-rep-1":  docs[1],
+			"doc-fut-1":  docs[2],
+			"doc-amd-1":  docs[3],
+			"doc-null-1": docs[4],
+		},
+		pages: map[string]*types.PageResult{"kb-1": {Data: docs}},
+	}
+	targets := types.SearchTargets{{Type: types.SearchTargetTypeKnowledgeBase, KnowledgeBaseID: "kb-1", TenantID: 7}}
+
+	t.Run("default exclusion keeps full contiguous pages and pushes filter to DB query", func(t *testing.T) {
+		tool := NewListDocumentsTool(service, targets).WithRegulationFilter(nil)
+		p1, err := tool.Execute(context.Background(), json.RawMessage(`{"knowledge_base_id":"kb-1","page":1,"page_size":2}`))
+		if err != nil || !p1.Success {
+			t.Fatalf("p1=%+v err=%v", p1, err)
+		}
+		if p1.Data["total_docs"] != int64(3) || p1.Data["next_page"] != 2 {
+			t.Fatalf("expected total=3 next_page=2 (no holes), got %+v", p1.Data)
+		}
+		rows1 := p1.Data["documents"].([]map[string]interface{})
+		if len(rows1) != 2 || rows1[0]["knowledge_id"] != "doc-eff-1" || rows1[1]["knowledge_id"] != "doc-amd-1" {
+			t.Fatalf("page 1 must fill 2 valid docs without holes, got %+v", rows1)
+		}
+		lastFilter := service.listFilters[len(service.listFilters)-1]
+		if lastFilter.RegulationFilter == nil {
+			t.Fatal("expected RegulationFilter to be pushed down into KnowledgeListFilter")
+		}
+
+		p2, err := tool.Execute(context.Background(), json.RawMessage(`{"knowledge_base_id":"kb-1","page":2,"page_size":2}`))
+		if err != nil || !p2.Success {
+			t.Fatalf("p2=%+v err=%v", p2, err)
+		}
+		rows2 := p2.Data["documents"].([]map[string]interface{})
+		if len(rows2) != 1 || rows2[0]["knowledge_id"] != "doc-null-1" {
+			t.Fatalf("page 2 = %+v, want [doc-null-1]", rows2)
+		}
+		if _, hasNext := p2.Data["next_page"]; hasNext {
+			t.Fatalf("unexpected next_page on last page: %+v", p2.Data)
+		}
+	})
+
+	t.Run("opt-in include_repealed and explicit business_lines filter", func(t *testing.T) {
+		tool := NewListDocumentsTool(service, targets).WithRegulationFilter(&types.RegulationFilter{
+			IncludeRepealed: true,
+			BusinessLines:   []string{"信贷"},
+		})
+		res, err := tool.Execute(context.Background(), json.RawMessage(`{"knowledge_base_id":"kb-1","page_size":10}`))
+		if err != nil || !res.Success {
+			t.Fatalf("res=%+v err=%v", res, err)
+		}
+		if res.Data["total_docs"] != int64(2) {
+			t.Fatalf("expected 2 credit docs (effective + opted-in repealed), got %+v", res.Data)
+		}
+	})
+
+	t.Run("pinned explicit documents also exclude repealed before pagination", func(t *testing.T) {
+		pinnedTargets := types.SearchTargets{{
+			Type:            types.SearchTargetTypeKnowledge,
+			KnowledgeBaseID: "kb-1",
+			TenantID:        7,
+			KnowledgeIDs:    []string{"doc-eff-1", "doc-rep-1", "doc-amd-1"},
+		}}
+		tool := NewListDocumentsTool(service, pinnedTargets).WithRegulationFilter(nil)
+		res, err := tool.Execute(context.Background(), json.RawMessage(`{"knowledge_base_id":"kb-1","page":1,"page_size":2}`))
+		if err != nil || !res.Success {
+			t.Fatalf("res=%+v err=%v", res, err)
+		}
+		if res.Data["total_docs"] != int64(2) {
+			t.Fatalf("expected pinned total=2 (repealed excluded), got %+v", res.Data)
+		}
+		rows := res.Data["documents"].([]map[string]interface{})
+		if len(rows) != 2 {
+			t.Fatalf("expected 2 rows on page 1 without holes, got %+v", rows)
+		}
+	})
+}

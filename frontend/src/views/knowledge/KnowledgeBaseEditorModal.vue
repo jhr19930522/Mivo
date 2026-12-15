@@ -577,7 +577,11 @@
           :question-generation="formData.questionGenerationConfig"
           :auto-tag="formData.autoTagConfig"
           :regulation-config="formData.regulationConfig"
+          :reporting-basis-config="formData.reportingBasisConfig"
+          :kb-id="activeKbId"
+          :is-edit-mode="editorMode === 'edit'"
           :can-manage="editorMode === 'create' || canManageSpaceMembers"
+          :can-manage-source-bank="canManageSourceBankSetting"
           :profile-config="formData.profileConfig"
           :rag-enabled="formData.indexingStrategy?.vectorEnabled || formData.indexingStrategy?.keywordEnabled"
           :all-models="allModels"
@@ -586,6 +590,7 @@
           @update:question-generation="handleQuestionGenerationUpdate"
           @update:auto-tag="(value) => { if (formData) formData.autoTagConfig = value }"
           @update:regulation-config="(value) => { if (formData) formData.regulationConfig = value }"
+          @update:reporting-basis-config="(value) => { if (formData) formData.reportingBasisConfig = value }"
           @update:profile-config="(value) => { if (formData) formData.profileConfig = value }"
           @update:table-metadata-instructions="(value: string) => { if (formData) formData.chunkingConfig.tableMetadataInstructions = value }"
         />
@@ -718,6 +723,8 @@ import { spaceRoleCanManageSpace, type SpaceRole, type SpaceType } from '@/utils
 import { normalizeSpaceType } from './spaceGrouping'
 import { createDefaultAutoTagConfig, didEnableAutoTagBackfill } from './settings/autoTagSettings'
 import { createDefaultRegulationConfig, didEnableRegulationModeBackfill } from './regulationDisplay'
+import { canManageSourceBank, normalizeReportingBasisRole } from './basis/basisState'
+import type { ReportingBasisConfig } from '@/api/basis'
 import { isWorkbenchOnlyMode } from '@/config/mivoMode'
 import {
   normalizeIndexScheduleMode,
@@ -881,6 +888,12 @@ const canManageSpaceMembers = computed(() => {
   if (kbMyRole.value) return spaceRoleCanManageSpace(kbMyRole.value)
   return isKbOwner.value || authStore.hasRole('admin')
 })
+const canManageSourceBankSetting = computed(() =>
+  canManageSourceBank(
+    kbMyRole.value,
+    Boolean(authStore.isSystemAdmin || authStore.canAccessAllTenants),
+  ),
+)
 
 const navItems = computed(() => {
   const items: { key: string; icon: string; label: string; badge?: number }[] = [
@@ -1099,6 +1112,7 @@ const initFormData = (type: 'document' | 'faq' = 'document') => {
     },
     autoTagConfig: createDefaultAutoTagConfig(),
     regulationConfig: createDefaultRegulationConfig(),
+    reportingBasisConfig: { role: '' } as ReportingBasisConfig,
     profileConfig: {
       enabled: false,
       modelId: '',
@@ -1278,6 +1292,9 @@ const loadKBData = async (
       regulationConfig: {
         enabled: Boolean((kb as any).regulation_config?.enabled),
       },
+      reportingBasisConfig: {
+        role: normalizeReportingBasisRole((kb as any).reporting_basis_config?.role),
+      } as ReportingBasisConfig,
       profileConfig: {
         enabled: kb.profile_config?.enabled || false,
         modelId: kb.profile_config?.model_id || '',
@@ -1760,6 +1777,9 @@ const buildSubmitData = () => {
     data.regulation_config = {
       enabled: Boolean(formData.value.regulationConfig?.enabled),
     }
+    data.reporting_basis_config = {
+      role: normalizeReportingBasisRole(formData.value.reportingBasisConfig?.role),
+    }
   }
 
   data.profile_config = {
@@ -1897,6 +1917,7 @@ const doSubmit = async () => {
         updateConfig.auto_tag_config = data.auto_tag_config
         if (canManageSpaceMembers.value) {
           updateConfig.regulation_config = data.regulation_config
+          updateConfig.reporting_basis_config = data.reporting_basis_config
         }
         updateConfig.profile_config = data.profile_config
         updateConfig.index_schedule_mode = data.index_schedule_mode

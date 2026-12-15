@@ -49,6 +49,8 @@ type RouterParams struct {
 	GraphSearchHandler           *handler.GraphSearchHandler
 	KnowledgeHandler             *handler.KnowledgeHandler
 	RegulationHandler            *handler.RegulationHandler
+	SourceBankHandler            *handler.SourceBankHandler
+	ReportingBasisHandler        *handler.ReportingBasisHandler
 	TrainingHandler              *handler.TrainingHandler
 	TenantHandler                *handler.TenantHandler
 	TenantService                interfaces.TenantService
@@ -327,6 +329,8 @@ func NewRouter(params RouterParams) *gin.Engine {
 		RegisterKnowledgeTagRoutes(v1, params.TagHandler, rbacGuards)
 		RegisterKnowledgeRoutes(v1, params.KnowledgeHandler, rbacGuards)
 		RegisterRegulationRoutes(v1, params.RegulationHandler, rbacGuards)
+		RegisterSourceBankRoutes(v1, params.SourceBankHandler, rbacGuards)
+		RegisterReportingBasisRoutes(v1, params.ReportingBasisHandler, rbacGuards)
 		RegisterTrainingRoutes(v1, params.TrainingHandler, rbacGuards)
 		RegisterGraphSearchRoutes(v1, params.GraphSearchHandler, rbacGuards)
 		RegisterFAQRoutes(v1, params.FAQHandler, rbacGuards)

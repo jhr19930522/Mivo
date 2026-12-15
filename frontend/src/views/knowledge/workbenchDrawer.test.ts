@@ -160,6 +160,7 @@ async function setupKnowledgeBase(t: TestContext, kbOverrides: Record<string, un
     '@/utils/knowledgeProcessingStall': stall,
     '@/api/wiki': {},
     '@/api/regulation': {},
+    '@/api/basis': {},
     '@/api/knowledge-base': {},
     '@/api/knowledge-base/index': {
       listKnowledgeFolders: async () => ({ data: { root_document_count: 2, total_document_count: 2, folders: [] } }),
@@ -279,6 +280,7 @@ test('landing on /platform/knowledge-bases without kbId auto-selects the default
     '@/utils/knowledgeProcessingStall': stall,
     '@/api/wiki': {},
     '@/api/regulation': {},
+    '@/api/basis': {},
     '@/api/knowledge-base': {},
     '@/api/knowledge-base/index': {
       listKnowledgeFolders: async () => ({ data: { folders: [] } }),

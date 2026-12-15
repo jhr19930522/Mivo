@@ -212,7 +212,7 @@ test('router, platform shell, and sidebar menu gate all LLM surfaces without del
   assert.match(platformSource, /<AssistantPageBridge\s+v-if="!workbenchOnly"/)
   assert.match(platformSource, /if \(!workbenchOnly\)\s*\{\s*void useChatResourcesStore\(\)\.prefetchChatInput\(\)/)
   assert.match(menuSource, /!workbenchOnly && assistantStore\.entry === 'sidebar'/)
-  assert.match(menuSource, /class="submenu"\s+v-if="!workbenchOnly && !uiStore\.sidebarCollapsed"/)
+  assert.match(menuSource, /class="submenu"\s+v-if="!uiStore\.sidebarCollapsed"/)
   assert.match(
     menuSource,
     /<SpaceSidebarGroups\s+v-if="!workbenchOnly && item\.path === 'knowledge-bases'"/,
@@ -248,12 +248,18 @@ test('workbench-only mode hides WeKnora Cloud, gated assistant/sandbox settings,
   assert.match(settingsSource, /isWorkbenchHiddenSettingsSection/)
 })
 
-test('workbench-only mode gates Wiki/internal built-in agents, WeKnora Cloud options, dead links, and local browser polling', () => {
-  for (const id of ['builtin-wiki-researcher', 'builtin-wiki-fixer', 'builtin-skill-installer', 'builtin-weknora-assistant']) {
+test('workbench-only mode gates out-of-scope built-in agents, WeKnora Cloud options, dead links, and local browser polling', () => {
+  for (const id of [
+    'builtin-data-analyst',
+    'builtin-wiki-researcher',
+    'builtin-wiki-fixer',
+    'builtin-skill-installer',
+    'builtin-weknora-assistant',
+  ]) {
     assert.equal(isWorkbenchHiddenBuiltinAgent(id, true), true)
     assert.equal(isWorkbenchHiddenBuiltinAgent(id, false), false)
   }
-  for (const id of ['builtin-quick-answer', 'builtin-smart-reasoning', 'builtin-data-analyst']) {
+  for (const id of ['builtin-quick-answer', 'builtin-regulatory-assistant', 'builtin-smart-reasoning']) {
     assert.equal(isWorkbenchHiddenBuiltinAgent(id, true), false)
   }
   assert.equal(isWorkbenchHiddenWeKnoraCloud('weknoracloud', true), true)
@@ -287,4 +293,28 @@ test('workbench-only mode gates Wiki/internal built-in agents, WeKnora Cloud opt
   assert.match(modelEditor, /isWorkbenchHiddenWeKnoraCloud/)
   assert.match(orgModal, /if \(!workbenchOnly\) \{[\s\S]*key: 'sharedAgents'/)
   assert.match(systemInfo, /https:\/\/github\.com\/jhr19930522\/Mivo\/issues\/new/)
+  assert.match(chatPage, /selectRegulatoryAssistantForReview\(\)/)
+})
+
+test('settings store keeps quick-answer default and enables agent mode for builtin-regulatory-assistant', async () => {
+  storage.clear()
+  const { useSettingsStore } = await server.ssrLoadModule('/src/stores/settings.ts')
+  const { BUILTIN_QUICK_ANSWER_ID, BUILTIN_REGULATORY_ASSISTANT_ID } = await server.ssrLoadModule('/src/api/agent/index.ts')
+  const pinia = createPinia()
+  const settingsStore = useSettingsStore(pinia)
+
+  assert.equal(settingsStore.selectedAgentId, BUILTIN_QUICK_ANSWER_ID)
+  assert.equal(settingsStore.isAgentStreamMode, false)
+
+  settingsStore.selectKnowledgeBases(['kb-bank-1'])
+  settingsStore.selectRegulatoryAssistantForReview()
+  assert.equal(settingsStore.selectedAgentId, BUILTIN_REGULATORY_ASSISTANT_ID)
+  assert.equal(settingsStore.isAgentEnabled, true)
+  assert.equal(settingsStore.isAgentStreamMode, true)
+  assert.deepEqual(settingsStore.getSelectedKnowledgeBases(), ['kb-bank-1'])
+
+  settingsStore.selectAgent(BUILTIN_REGULATORY_ASSISTANT_ID)
+  assert.equal(settingsStore.selectedAgentId, BUILTIN_REGULATORY_ASSISTANT_ID)
+  assert.equal(settingsStore.isAgentEnabled, true)
+  assert.deepEqual(settingsStore.getSelectedKnowledgeBases(), [])
 })

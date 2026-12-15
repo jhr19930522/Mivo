@@ -3,9 +3,11 @@ package tools
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"sync"
 	"testing"
 
+	"github.com/Tencent/WeKnora/internal/application/service/regulation"
 	"github.com/Tencent/WeKnora/internal/modelcontext"
 	"github.com/Tencent/WeKnora/internal/types"
 	"github.com/Tencent/WeKnora/internal/types/interfaces"
@@ -197,4 +199,230 @@ func TestQueryKnowledgeGraphToolForwardsRegulationFilterAndClauseMetadata(t *tes
 	require.Len(t, rows, 1)
 	assert.Equal(t, "a10", rows[0]["clause_key"])
 	assert.Equal(t, "第十条", rows[0]["clause_label"])
+}
+
+type fakeClauseRelRepo struct {
+	interfaces.ClauseRelationRepository
+	relations []*types.ClauseRelation
+}
+
+func (r *fakeClauseRelRepo) ListActiveRelationsFromSources(
+	_ context.Context, sources []types.ClauseRef,
+) ([]*types.ClauseRelation, error) {
+	refSet := make(map[string]bool, len(sources))
+	for _, ref := range sources {
+		refSet[ref.KnowledgeID+"#"+ref.ClauseKey] = true
+	}
+	var out []*types.ClauseRelation
+	for _, rel := range r.relations {
+		if rel == nil || !refSet[rel.SrcKnowledgeID+"#"+rel.SrcClauseKey] {
+			continue
+		}
+		out = append(out, rel)
+	}
+	return out, nil
+}
+
+type fakeExpansionRegRepo struct {
+	interfaces.RegulationRepository
+	clauses map[string][]*types.RegulationClause // keyed by knowledgeID
+	docs    map[string]*types.Knowledge
+}
+
+func (r *fakeExpansionRegRepo) ListExcludedKnowledgeIDs(
+	_ context.Context, kbIDs []string, includeRepealed, includeNotYetEffective bool,
+) ([]string, error) {
+	kbSet := make(map[string]bool, len(kbIDs))
+	for _, id := range kbIDs {
+		kbSet[id] = true
+	}
+	var excluded []string
+	for _, doc := range r.docs {
+		if doc == nil || !kbSet[doc.KnowledgeBaseID] || doc.EffectivenessStatus == nil {
+			continue
+		}
+		switch *doc.EffectivenessStatus {
+		case types.EffectivenessRepealed:
+			if !includeRepealed {
+				excluded = append(excluded, doc.ID)
+			}
+		case types.EffectivenessNotYetEffective:
+			if !includeNotYetEffective {
+				excluded = append(excluded, doc.ID)
+			}
+		}
+	}
+	return excluded, nil
+}
+
+func (r *fakeExpansionRegRepo) GetClauseByKey(
+	_ context.Context, knowledgeID, clauseKey string,
+) (*types.RegulationClause, error) {
+	for _, c := range r.clauses[knowledgeID] {
+		if c != nil && c.ClauseKey == clauseKey {
+			return c, nil
+		}
+	}
+	return nil, fmt.Errorf("clause not found")
+}
+
+func (r *fakeExpansionRegRepo) ListClausesByKnowledge(
+	_ context.Context, knowledgeID string,
+) ([]*types.RegulationClause, error) {
+	return r.clauses[knowledgeID], nil
+}
+
+type fakeExpansionKnowledgeRepo struct {
+	interfaces.KnowledgeRepository
+	docs map[string]*types.Knowledge
+}
+
+func (r *fakeExpansionKnowledgeRepo) GetKnowledgeBatchByIDOnly(
+	_ context.Context, ids []string,
+) ([]*types.Knowledge, error) {
+	out := make([]*types.Knowledge, 0, len(ids))
+	for _, id := range ids {
+		if d, ok := r.docs[id]; ok && d != nil {
+			out = append(out, d)
+		}
+	}
+	return out, nil
+}
+
+type fakeExpansionChunkRepo struct {
+	interfaces.ChunkRepository
+	byDoc map[string][]*types.Chunk
+}
+
+func (r *fakeExpansionChunkRepo) ListChunksByKnowledgeIDAndTypes(
+	_ context.Context, _ uint64, knowledgeID string, _ []types.ChunkType,
+) ([]*types.Chunk, error) {
+	return r.byDoc[knowledgeID], nil
+}
+
+func (r *fakeExpansionChunkRepo) ListChunksByParentIDs(context.Context, uint64, []string) ([]*types.Chunk, error) {
+	return nil, nil
+}
+
+type fakeExpansionChunkService struct {
+	interfaces.ChunkService
+	repo interfaces.ChunkRepository
+}
+
+func (s *fakeExpansionChunkService) GetRepository() interfaces.ChunkRepository { return s.repo }
+
+func TestSearchKnowledgeToolExpandsRelatedClausesWithCapACLAndEffectiveness(t *testing.T) {
+	strPtr := func(s string) *string { return &s }
+
+	docs := map[string]*types.Knowledge{
+		"doc-anchor": {
+			ID: "doc-anchor", TenantID: 1, KnowledgeBaseID: "kb-1", Title: "商业银行监管办法",
+			ParseStatus: types.ParseStatusCompleted, EnableStatus: "enabled",
+			EffectivenessStatus: effStatusPtr(types.EffectivenessEffective),
+		},
+		"doc-unauth": {
+			ID: "doc-unauth", TenantID: 1, KnowledgeBaseID: "kb-secret", Title: "未授权空间制度",
+			ParseStatus: types.ParseStatusCompleted, EnableStatus: "enabled",
+			EffectivenessStatus: effStatusPtr(types.EffectivenessEffective),
+		},
+		"doc-repealed": {
+			ID: "doc-repealed", TenantID: 1, KnowledgeBaseID: "kb-1", Title: "已废止旧制度",
+			ParseStatus: types.ParseStatusCompleted, EnableStatus: "enabled",
+			EffectivenessStatus: effStatusPtr(types.EffectivenessRepealed),
+		},
+	}
+
+	clauses := map[string][]*types.RegulationClause{
+		"doc-anchor":   {},
+		"doc-unauth":   {{KnowledgeID: "doc-unauth", KnowledgeBaseID: "kb-secret", TenantID: 1, ClauseKey: "a99", Label: "第九十九条"}},
+		"doc-repealed": {{KnowledgeID: "doc-repealed", KnowledgeBaseID: "kb-1", TenantID: 1, ClauseKey: "a88", Label: "第八十八条"}},
+	}
+	chunksByDoc := map[string][]*types.Chunk{
+		"doc-unauth": {
+			{ID: "chunk-secret", TenantID: 1, KnowledgeID: "doc-unauth", KnowledgeBaseID: "kb-secret", ChunkIndex: 1, ChunkType: types.ChunkTypeText, IsEnabled: true, ClauseKey: "a99", Content: "机密条款内容"},
+		},
+		"doc-repealed": {
+			{ID: "chunk-repealed", TenantID: 1, KnowledgeID: "doc-repealed", KnowledgeBaseID: "kb-1", ChunkIndex: 1, ChunkType: types.ChunkTypeText, IsEnabled: true, ClauseKey: "a88", Content: "旧办法条款内容"},
+		},
+	}
+
+	// Create 7 authorized related clauses in doc-anchor (to verify hard cap of 5)
+	// plus 1 unauthorized cross-Space edge and 1 repealed-doc edge.
+	relations := []*types.ClauseRelation{
+		{
+			TenantID: 1, SrcKnowledgeID: "doc-anchor", SrcClauseKey: "a10",
+			DstKnowledgeID: strPtr("doc-unauth"), DstClauseKey: strPtr("a99"),
+			RelationType: types.ClauseRelationReferences, State: types.ClauseRelationStateActive,
+		},
+		{
+			TenantID: 1, SrcKnowledgeID: "doc-anchor", SrcClauseKey: "a10",
+			DstKnowledgeID: strPtr("doc-repealed"), DstClauseKey: strPtr("a88"),
+			RelationType: types.ClauseRelationAmends, State: types.ClauseRelationStateActive,
+		},
+	}
+	for i := 1; i <= 7; i++ {
+		ck := fmt.Sprintf("a%d", 20+i)
+		lbl := fmt.Sprintf("第二十%d条", i)
+		clauses["doc-anchor"] = append(clauses["doc-anchor"], &types.RegulationClause{
+			KnowledgeID: "doc-anchor", KnowledgeBaseID: "kb-1", TenantID: 1,
+			ClauseKey: ck, Label: lbl,
+		})
+		chunksByDoc["doc-anchor"] = append(chunksByDoc["doc-anchor"], &types.Chunk{
+			ID: fmt.Sprintf("chunk-rel-%d", i), TenantID: 1, KnowledgeID: "doc-anchor", KnowledgeBaseID: "kb-1",
+			ChunkIndex: 10 + i, ChunkType: types.ChunkTypeText, IsEnabled: true,
+			ClauseKey: ck, Content: fmt.Sprintf("关联条款 %s 正文。", lbl),
+		})
+		relations = append(relations, &types.ClauseRelation{
+			TenantID: 1, SrcKnowledgeID: "doc-anchor", SrcClauseKey: "a10",
+			DstKnowledgeID: strPtr("doc-anchor"), DstClauseKey: strPtr(ck),
+			RelationType: types.ClauseRelationExceptionTo, State: types.ClauseRelationStateActive,
+		})
+	}
+
+	kbSvc := &regulationRecordingKBService{
+		results: []*types.SearchResult{
+			{
+				ID: "chunk-anchor", KnowledgeID: "doc-anchor", KnowledgeBaseID: "kb-1",
+				KnowledgeTitle: "商业银行监管办法", ChunkIndex: 1, ChunkType: string(types.ChunkTypeText),
+				Content: "第十条 资本充足率主条款。", Score: 0.95, ClauseKey: "a10", ClauseLabel: "第十条",
+			},
+		},
+	}
+
+	targets := types.SearchTargets{
+		{Type: types.SearchTargetTypeKnowledgeBase, KnowledgeBaseID: "kb-1", TenantID: 1},
+	}
+
+	tool := NewSearchKnowledgeTool(
+		kbSvc, nil, &fakeExpansionChunkService{repo: &fakeExpansionChunkRepo{byDoc: chunksByDoc}},
+		targets, nil, nil,
+	).WithClauseExpansion(
+		&fakeClauseRelRepo{relations: relations},
+		&fakeExpansionRegRepo{clauses: clauses, docs: docs},
+		&fakeExpansionKnowledgeRepo{docs: docs},
+	)
+
+	args, err := json.Marshal(SearchKnowledgeInput{Query: "资本充足率要求", Mode: SearchModeHybrid})
+	require.NoError(t, err)
+
+	res, err := tool.Execute(context.Background(), args)
+	require.NoError(t, err)
+	require.True(t, res.Success)
+
+	rows, ok := res.Data["results"].([]map[string]interface{})
+	require.True(t, ok)
+	// 1 anchor + at most 5 expanded related clauses = 6 total.
+	require.Len(t, rows, 1+regulation.MaxExpandedRelatedClauses)
+	assert.Equal(t, "chunk-anchor", rows[0]["chunk_id"])
+
+	for _, row := range rows[1:] {
+		assert.NotEqual(t, "doc-unauth", row["knowledge_id"], "unauthorized Space target must never be expanded")
+		assert.NotEqual(t, "doc-repealed", row["knowledge_id"], "repealed document must never be expanded by default")
+		assert.Equal(t, regulation.MetadataRelationContextValue, row["role"])
+		assert.Equal(t, string(types.ClauseRelationExceptionTo), row["relation_type"])
+		assert.NotEmpty(t, row["clause_label"])
+	}
+	assert.NotContains(t, res.Output, "机密条款内容")
+	assert.NotContains(t, res.Output, "旧办法条款内容")
+	assert.Contains(t, res.Output, `relation_type="exception_to"`)
 }

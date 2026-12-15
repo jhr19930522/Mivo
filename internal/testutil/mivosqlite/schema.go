@@ -19,7 +19,7 @@ import (
 )
 
 // KnowledgeBasesDDL creates the SQLite `knowledge_bases` table aligned with
-// types.KnowledgeBase and migrations 000138 / 000140 / 000143 / 000144.
+// types.KnowledgeBase and migrations 000138 / 000140 / 000143 / 000144 / 000146.
 const KnowledgeBasesDDL = `
 CREATE TABLE IF NOT EXISTS knowledge_bases (
 	id VARCHAR(36) PRIMARY KEY,
@@ -48,6 +48,7 @@ CREATE TABLE IF NOT EXISTS knowledge_bases (
 	question_generation_config TEXT NULL,
 	auto_tag_config TEXT NULL,
 	regulation_config TEXT NULL,
+	reporting_basis_config TEXT NULL,
 	profile_config TEXT,
 	generated_profile TEXT,
 	wiki_config TEXT,
@@ -418,6 +419,291 @@ CREATE INDEX IF NOT EXISTS idx_model_versions_role_state
 	ON model_versions(model_role, state);
 `
 
+// SpaceSourceBanksDDL creates the SQLite `space_source_banks` table aligned
+// with types.SpaceSourceBank and migration 000146.
+const SpaceSourceBanksDDL = `
+CREATE TABLE IF NOT EXISTS space_source_banks (
+	knowledge_base_id VARCHAR(36) PRIMARY KEY,
+	tenant_id INTEGER NOT NULL,
+	real_name VARCHAR(255) NOT NULL,
+	aliases TEXT NOT NULL DEFAULT '[]',
+	created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+	updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS idx_space_source_banks_tenant
+	ON space_source_banks(tenant_id);
+`
+
+// ReportingSystemVersionsDDL creates the SQLite `reporting_system_versions`
+// table aligned with types.ReportingSystemVersion and migration 000146.
+const ReportingSystemVersionsDDL = `
+CREATE TABLE IF NOT EXISTS reporting_system_versions (
+	id VARCHAR(36) PRIMARY KEY,
+	tenant_id INTEGER NOT NULL,
+	knowledge_base_id VARCHAR(36) NOT NULL,
+	system_code VARCHAR(32) NOT NULL CHECK (system_code IN ('east', 'one_table', 'r1104', 'fin_base_data', 'pboc_central')),
+	version_label VARCHAR(64) NOT NULL,
+	effective_from DATE,
+	effective_to DATE,
+	source_knowledge_ids TEXT NOT NULL DEFAULT '[]',
+	pending_verification BOOLEAN NOT NULL DEFAULT 0,
+	created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+	updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+	deleted_at DATETIME,
+	UNIQUE (tenant_id, knowledge_base_id, system_code, version_label)
+);
+CREATE INDEX IF NOT EXISTS idx_reporting_system_versions_kb_system
+	ON reporting_system_versions(knowledge_base_id, system_code)
+	WHERE deleted_at IS NULL;
+CREATE INDEX IF NOT EXISTS idx_reporting_system_versions_tenant_kb
+	ON reporting_system_versions(tenant_id, knowledge_base_id)
+	WHERE deleted_at IS NULL;
+`
+
+// ReportingTablesDDL creates the SQLite `reporting_tables` table aligned with
+// types.ReportingTable and migration 000146.
+const ReportingTablesDDL = `
+CREATE TABLE IF NOT EXISTS reporting_tables (
+	id VARCHAR(36) PRIMARY KEY,
+	tenant_id INTEGER NOT NULL,
+	knowledge_base_id VARCHAR(36) NOT NULL,
+	system_version_id VARCHAR(36) NOT NULL,
+	code VARCHAR(64),
+	name VARCHAR(255) NOT NULL,
+	collection_scope TEXT,
+	regulator_notes TEXT,
+	frequency VARCHAR(16),
+	load_type VARCHAR(16),
+	enabled_from DATE,
+	disabled_from DATE,
+	seq INTEGER NOT NULL DEFAULT 0,
+	source_anchor TEXT,
+	pinyin TEXT NOT NULL DEFAULT '',
+	pinyin_initials VARCHAR(255) NOT NULL DEFAULT '',
+	created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+	updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+	deleted_at DATETIME
+);
+CREATE INDEX IF NOT EXISTS idx_reporting_tables_kb_version_seq
+	ON reporting_tables(knowledge_base_id, system_version_id, seq)
+	WHERE deleted_at IS NULL;
+CREATE INDEX IF NOT EXISTS idx_reporting_tables_version
+	ON reporting_tables(system_version_id)
+	WHERE deleted_at IS NULL;
+`
+
+// ReportingItemsDDL creates the SQLite `reporting_items` table aligned with
+// types.ReportingItem and migration 000146.
+const ReportingItemsDDL = `
+CREATE TABLE IF NOT EXISTS reporting_items (
+	id VARCHAR(36) PRIMARY KEY,
+	tenant_id INTEGER NOT NULL,
+	knowledge_base_id VARCHAR(36) NOT NULL,
+	table_id VARCHAR(36) NOT NULL,
+	code VARCHAR(64),
+	name VARCHAR(255) NOT NULL,
+	name_en VARCHAR(128),
+	data_format VARCHAR(64),
+	definition TEXT,
+	filling_rule TEXT,
+	code_values TEXT,
+	is_formula BOOLEAN NOT NULL DEFAULT 0,
+	formula TEXT,
+	enabled_from DATE,
+	disabled_from DATE,
+	seq INTEGER NOT NULL DEFAULT 0,
+	source_anchor TEXT,
+	pending_verification BOOLEAN NOT NULL DEFAULT 0,
+	pinyin TEXT NOT NULL DEFAULT '',
+	pinyin_initials VARCHAR(255) NOT NULL DEFAULT '',
+	created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+	updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+	deleted_at DATETIME
+);
+CREATE INDEX IF NOT EXISTS idx_reporting_items_table_seq
+	ON reporting_items(table_id, seq)
+	WHERE deleted_at IS NULL;
+CREATE INDEX IF NOT EXISTS idx_reporting_items_kb_table
+	ON reporting_items(knowledge_base_id, table_id)
+	WHERE deleted_at IS NULL;
+`
+
+// ReportingItemCorrespondencesDDL creates the SQLite `reporting_item_correspondences`
+// table aligned with types.ReportingItemCorrespondence and migration 000146.
+const ReportingItemCorrespondencesDDL = `
+CREATE TABLE IF NOT EXISTS reporting_item_correspondences (
+	id VARCHAR(36) PRIMARY KEY,
+	tenant_id INTEGER NOT NULL,
+	knowledge_base_id VARCHAR(36) NOT NULL,
+	from_item_id VARCHAR(36) NOT NULL,
+	to_item_id VARCHAR(36) NOT NULL,
+	from_version_id VARCHAR(36) NOT NULL,
+	to_version_id VARCHAR(36) NOT NULL,
+	relation VARCHAR(16) NOT NULL CHECK (relation IN ('identical', 'differs')),
+	diff_note TEXT,
+	source_note TEXT,
+	created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+	updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+	deleted_at DATETIME
+);
+CREATE INDEX IF NOT EXISTS idx_reporting_item_corr_from
+	ON reporting_item_correspondences(from_item_id)
+	WHERE deleted_at IS NULL;
+CREATE INDEX IF NOT EXISTS idx_reporting_item_corr_to
+	ON reporting_item_correspondences(to_item_id)
+	WHERE deleted_at IS NULL;
+CREATE INDEX IF NOT EXISTS idx_reporting_item_corr_kb_versions
+	ON reporting_item_correspondences(knowledge_base_id, from_version_id, to_version_id)
+	WHERE deleted_at IS NULL;
+`
+
+// BankBasesDDL creates the SQLite `bank_bases` table aligned with
+// types.BankBasis and migration 000146.
+const BankBasesDDL = `
+CREATE TABLE IF NOT EXISTS bank_bases (
+	id VARCHAR(36) PRIMARY KEY,
+	tenant_id INTEGER NOT NULL,
+	knowledge_base_id VARCHAR(36) NOT NULL,
+	reporting_table_id VARCHAR(36) NOT NULL,
+	version_no INTEGER NOT NULL,
+	status VARCHAR(16) NOT NULL CHECK (status IN ('draft', 'published')),
+	effective_from DATE,
+	effective_to DATE,
+	change_note TEXT,
+	created_by VARCHAR(36),
+	published_by VARCHAR(36),
+	published_at DATETIME,
+	created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+	updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+	deleted_at DATETIME,
+	UNIQUE (knowledge_base_id, reporting_table_id, version_no)
+);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_bank_bases_one_draft
+	ON bank_bases(knowledge_base_id, reporting_table_id)
+	WHERE status = 'draft' AND deleted_at IS NULL;
+CREATE INDEX IF NOT EXISTS idx_bank_bases_kb_table_status
+	ON bank_bases(knowledge_base_id, reporting_table_id, status, version_no DESC)
+	WHERE deleted_at IS NULL;
+`
+
+// BasisSegmentsDDL creates the SQLite `basis_segments` table aligned with
+// types.BasisSegment and migration 000146.
+const BasisSegmentsDDL = `
+CREATE TABLE IF NOT EXISTS basis_segments (
+	id VARCHAR(36) PRIMARY KEY,
+	tenant_id INTEGER NOT NULL,
+	knowledge_base_id VARCHAR(36) NOT NULL,
+	bank_basis_id VARCHAR(36) NOT NULL,
+	seq INTEGER NOT NULL DEFAULT 0,
+	name VARCHAR(255) NOT NULL,
+	source_systems TEXT,
+	source_screens TEXT,
+	collection_scope TEXT,
+	filters TEXT,
+	business_rules TEXT,
+	remarks TEXT,
+	tech_main_table TEXT,
+	tech_joins TEXT,
+	tech_conditions TEXT,
+	created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+	updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+	deleted_at DATETIME
+);
+CREATE INDEX IF NOT EXISTS idx_basis_segments_basis_seq
+	ON basis_segments(bank_basis_id, seq)
+	WHERE deleted_at IS NULL;
+CREATE INDEX IF NOT EXISTS idx_basis_segments_kb
+	ON basis_segments(knowledge_base_id)
+	WHERE deleted_at IS NULL;
+`
+
+// ItemMappingsDDL creates the SQLite `item_mappings` table aligned with
+// types.ItemMapping and migration 000146.
+const ItemMappingsDDL = `
+CREATE TABLE IF NOT EXISTS item_mappings (
+	id VARCHAR(36) PRIMARY KEY,
+	tenant_id INTEGER NOT NULL,
+	knowledge_base_id VARCHAR(36) NOT NULL,
+	segment_id VARCHAR(36) NOT NULL,
+	reporting_item_id VARCHAR(36) NOT NULL,
+	source_system TEXT,
+	screen TEXT,
+	screen_field TEXT,
+	business_rule TEXT,
+	remarks TEXT,
+	mapping_method VARCHAR(16) CHECK (mapping_method IN ('direct', 'derived', 'fixed', 'manual', 'formula', 'none')),
+	expression TEXT,
+	source_fields TEXT NOT NULL DEFAULT '[]',
+	measure TEXT,
+	dimension_filter TEXT,
+	satisfaction VARCHAR(16) CHECK (satisfaction IN ('full', 'partial', 'none', 'pending')),
+	satisfaction_note TEXT,
+	open_question TEXT,
+	created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+	updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+	deleted_at DATETIME,
+	UNIQUE (segment_id, reporting_item_id)
+);
+CREATE INDEX IF NOT EXISTS idx_item_mappings_segment
+	ON item_mappings(segment_id)
+	WHERE deleted_at IS NULL;
+CREATE INDEX IF NOT EXISTS idx_item_mappings_item
+	ON item_mappings(reporting_item_id)
+	WHERE deleted_at IS NULL;
+CREATE INDEX IF NOT EXISTS idx_item_mappings_kb
+	ON item_mappings(knowledge_base_id)
+	WHERE deleted_at IS NULL;
+`
+
+// BasisFormatProfilesDDL creates the SQLite `basis_format_profiles` table aligned
+// with types.BasisFormatProfile and migration 000146.
+const BasisFormatProfilesDDL = `
+CREATE TABLE IF NOT EXISTS basis_format_profiles (
+	id VARCHAR(36) PRIMARY KEY,
+	tenant_id INTEGER NOT NULL,
+	name VARCHAR(255) NOT NULL,
+	fingerprint VARCHAR(64) NOT NULL,
+	plan TEXT NOT NULL DEFAULT '{}',
+	use_count INTEGER NOT NULL DEFAULT 0,
+	created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+	updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+	deleted_at DATETIME
+);
+CREATE INDEX IF NOT EXISTS idx_basis_format_profiles_tenant_fp
+	ON basis_format_profiles(tenant_id, fingerprint)
+	WHERE deleted_at IS NULL;
+`
+
+// BasisImportJobsDDL creates the SQLite `basis_import_jobs` table aligned with
+// types.BasisImportJob and migration 000146.
+const BasisImportJobsDDL = `
+CREATE TABLE IF NOT EXISTS basis_import_jobs (
+	id VARCHAR(36) PRIMARY KEY,
+	tenant_id INTEGER NOT NULL,
+	knowledge_base_id VARCHAR(36) NOT NULL,
+	source VARCHAR(16) NOT NULL CHECK (source IN ('upload', 'knowledge')),
+	knowledge_id VARCHAR(36),
+	file_path TEXT,
+	target VARCHAR(16) NOT NULL CHECK (target IN ('standard', 'bank')),
+	status VARCHAR(24) NOT NULL CHECK (status IN ('analyzing', 'awaiting_review', 'applying', 'applied', 'failed')),
+	plan TEXT,
+	preview TEXT,
+	deidentify_hits TEXT,
+	profile_id VARCHAR(36),
+	error TEXT,
+	created_by VARCHAR(36),
+	created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+	updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+	deleted_at DATETIME
+);
+CREATE INDEX IF NOT EXISTS idx_basis_import_jobs_kb_created
+	ON basis_import_jobs(knowledge_base_id, created_at DESC)
+	WHERE deleted_at IS NULL;
+CREATE INDEX IF NOT EXISTS idx_basis_import_jobs_tenant_status
+	ON basis_import_jobs(tenant_id, status)
+	WHERE deleted_at IS NULL;
+`
+
 // CoreDDLs is the ordered list of all Mivo core table DDLs.
 var CoreDDLs = []string{
 	KnowledgeBasesDDL,
@@ -436,6 +722,16 @@ var CoreDDLs = []string{
 	GoldenItemsDDL,
 	TrainingExportsDDL,
 	ModelVersionsDDL,
+	SpaceSourceBanksDDL,
+	ReportingSystemVersionsDDL,
+	ReportingTablesDDL,
+	ReportingItemsDDL,
+	ReportingItemCorrespondencesDDL,
+	BankBasesDDL,
+	BasisSegmentsDDL,
+	ItemMappingsDDL,
+	BasisFormatProfilesDDL,
+	BasisImportJobsDDL,
 }
 
 // OpenInMemoryDB opens an isolated single-connection in-memory SQLite database

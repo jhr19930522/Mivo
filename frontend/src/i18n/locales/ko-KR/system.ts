@@ -166,7 +166,8 @@ export default {
           'system.queue_task_deleted': '실패 작업 기록 삭제',
           'system.queue_task_run_now': '큐 작업 즉시 실행',
           'system.queue_task_cancelled': '큐 작업 취소',
-          'system.queue_archived_purged': '실패 작업 모두 지우기'
+          'system.queue_archived_purged': '실패 작업 모두 지우기',
+          'system.queue_archived_run_all': '실패 작업 모두 재실행'
         },
         columns: {
           time: '시간',
@@ -468,6 +469,10 @@ export default {
           runNowConfirm: '재시도 횟수를 초기화하지 않고 즉시 대기 상태로 이동합니다. 계속할까요?',
           deleteRecord: '기록 지우기',
           deleteConfirm: '현재 큐에서만 기록을 제거합니다. 원래 작업은 실행되거나 완료되지 않으며 기록 로그는 유지됩니다. 지울까요?',
+          runAllArchived: '모두 실행',
+          runAllArchivedConfirm: '현재 큐의 실패 작업 {count}건을 모두 즉시 대기 큐에 다시 넣습니다. 재시도 횟수는 초기화되지 않습니다. 실패 원인이 해결되었는지 확인하고 계속할까요?',
+          runAllArchivedSuccess: '실패 작업 {count}건을 대기 큐에 다시 추가했습니다',
+          runAllArchivedError: '실패 작업 일괄 실행에 실패했습니다',
           purgeArchived: '실패 작업 모두 지우기',
           purgeArchivedConfirm: '현재 큐의 실패 기록 {count}건을 한 번에 제거합니다. 큐의 실패 작업만 정리하며 실행 중이거나 대기 중인 작업에는 영향이 없고, 이미 실패한 문서의 비즈니스 상태도 되돌리지 않습니다. 지울까요?',
           purgeArchivedSuccess: '실패 작업 {count}건을 지웠습니다',

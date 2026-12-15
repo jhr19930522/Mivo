@@ -469,7 +469,8 @@ const isImageUploadEnabledByAgent = computed(() => {
   return currentAgentConfig.value?.image_upload_enabled === true;
 });
 
-// Input 工具栏：仅当智能体已启用且搜索引擎可用时才显示
+// Input 工具栏：共享智能体依赖源空间就绪态；本地智能体只要自身开启了 web_search_enabled 即展示按钮
+// （未配置默认搜索引擎时呈提示态，点击可一键跳转至网络搜索配置）
 const showWebSearchButton = computed(() => {
   if (hasAgentConfig.value && settingsStore.selectedAgentSourceTenantId && !isWebSearchReadinessKnown.value) {
     return false;
@@ -477,11 +478,14 @@ const showWebSearchButton = computed(() => {
   if (!hasAgentConfig.value) {
     return isTenantWebSearchReady(webSearchProviders.value);
   }
-  return isAgentWebSearchReady(
-    currentAgentConfig.value,
-    webSearchProviders.value,
-    selectedSharedAgent.value?.web_search_ready,
-  );
+  if (settingsStore.selectedAgentSourceTenantId) {
+    return isAgentWebSearchReady(
+      currentAgentConfig.value,
+      webSearchProviders.value,
+      selectedSharedAgent.value?.web_search_ready,
+    );
+  }
+  return isAgentWebSearchEnabled(currentAgentConfig.value);
 });
 const showImageUploadButton = computed(() => isImageUploadEnabledByAgent.value);
 
@@ -1304,21 +1308,18 @@ const agentReasoningLevel = computed(() => clampLevel(
   levelFromLegacy(currentAgentConfig.value?.thinking, currentAgentConfig.value?.reasoning_effort),
   reasoningLevels.value,
 ));
-// Show the effective level while leaving the request unset until the user
-// chooses a different level. Selecting the agent's level restores inheritance.
 const displayedReasoningLevel = computed(() => settingsStore.reasoningEffortOverride || agentReasoningLevel.value);
 const showReasoningSelector = ref(false);
 const selectReasoningLevel = (level: ReasoningLevel) => {
-  settingsStore.reasoningEffortOverride = level === agentReasoningLevel.value ? '' : level;
+  settingsStore.reasoningEffortOverride = level;
   showReasoningSelector.value = false;
 };
 watch([selectedModel, reasoningLevels, () => settingsStore.reasoningEffortOverride, () => settingsStore._isApplyingSessionState], () => {
-  // Wait for model resources during session restoration. Once known, an
-  // unsupported override returns to inheritance instead of inventing a level.
-  if (!settingsStore._isApplyingSessionState && selectedModel.value && settingsStore.reasoningEffortOverride
-    && !reasoningLevels.value.includes(settingsStore.reasoningEffortOverride)) {
-    settingsStore.reasoningEffortOverride = '';
-  }
+  if (props.embeddedMode || settingsStore._isApplyingSessionState || !selectedModel.value) return;
+  const choice = settingsStore.reasoningEffortOverride;
+  if (choice && reasoningLevels.value.includes(choice)) return;
+  // The first message reads this session value directly from the store.
+  settingsStore.reasoningEffortOverride = reasoningLevels.value.includes('high') ? 'high' : '';
 }, { immediate: true, flush: 'sync' });
 
 // 模型展示名：本空间列表中有则用名称；若为共享智能体且其 model_id 不在本空间列表中则显示“共享智能体配置的模型”
@@ -2912,7 +2913,7 @@ const toggleWebSearch = () => {
         onMouseleave: (e: Event) => {
           (e.target as HTMLElement).style.textDecoration = 'none';
         }
-      }, t('input.goToAgentSettings'))
+      }, workbenchOnly ? t('settings.webSearchConfig') : t('input.goToAgentSettings'))
     ]);
     MessagePlugin.warning({
       content: () => messageContent,

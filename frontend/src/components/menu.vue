@@ -124,7 +124,7 @@
             </div>
 
             <!-- 历史会话：按来源筛选后统一按日期分组展示 -->
-            <div class="submenu" v-if="!workbenchOnly && !uiStore.sidebarCollapsed">
+            <div class="submenu" v-if="!uiStore.sidebarCollapsed">
                 <!-- Stable, always-mounted source filter: reserving its row here
                      (instead of embedding it in the first date group, which
                      appears/disappears while a bucket loads) prevents the
@@ -196,7 +196,7 @@
         </div>
 
         <!-- 批量管理底部操作条：固定在侧栏底部、用户头像上方 -->
-        <div v-if="!workbenchOnly && batchMode && !uiStore.sidebarCollapsed" class="batch-inline-footer">
+        <div v-if="batchMode && !uiStore.sidebarCollapsed" class="batch-inline-footer">
             <div class="batch-footer-left">
                 <t-checkbox :checked="isAllBatchSelected" :indeterminate="isBatchIndeterminate"
                     :disabled="batchDeleting" @change="toggleBatchSelectAll">
@@ -1086,20 +1086,16 @@ const handleSessionMutation = (event: Event) => {
 };
 
 onMounted(async () => {
-    if (!workbenchOnly) {
-        sessionActivity.restore();
-        void sessionActivity.refresh();
-        sessionActivityTimer = setInterval(() => { void sessionActivity.refresh(); }, 5000);
-    }
+    sessionActivity.restore();
+    void sessionActivity.refresh();
+    sessionActivityTimer = setInterval(() => { void sessionActivity.refresh(); }, 5000);
     const routeName = typeof route.name === 'string' ? route.name : (route.name ? String(route.name) : '')
     currentpath.value = routeName;
     if (route.params.chatid) {
         currentSecondpath.value = `chat/${route.params.chatid}`;
     }
 
-    if (!workbenchOnly) {
-        window.addEventListener(SESSION_MUTATION_EVENT, handleSessionMutation);
-    }
+    window.addEventListener(SESSION_MUTATION_EVENT, handleSessionMutation);
 
     isLiteEdition.value = authStore.isLiteMode
     editorResources.ensureSystemInfo().then(() => {
@@ -1113,12 +1109,12 @@ onMounted(async () => {
 
     if (!workbenchOnly) {
         await loadSessionOriginMeta();
-        await getMessageList();
-        const initialChatId = route.params.chatid as string | undefined;
-        if (initialChatId) {
-            ensureSessionInSidebar(initialChatId);
-            await syncActiveBucketFromChat(initialChatId);
-        }
+    }
+    await getMessageList();
+    const initialChatId = route.params.chatid as string | undefined;
+    if (initialChatId) {
+        ensureSessionInSidebar(initialChatId);
+        await syncActiveBucketFromChat(initialChatId);
     }
     // 若组织列表未加载则拉取一次，用于侧栏「待审批」角标
     if (deploymentCapabilities.isSupported('organizations') && orgStore.organizations.length === 0) {

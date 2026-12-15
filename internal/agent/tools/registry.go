@@ -9,15 +9,18 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/Tencent/WeKnora/internal/anonymize"
 	"github.com/Tencent/WeKnora/internal/common"
 	"github.com/Tencent/WeKnora/internal/logger"
 	"github.com/Tencent/WeKnora/internal/types"
+	"github.com/Tencent/WeKnora/internal/types/interfaces"
 )
 
 // ToolRegistry manages the registration and retrieval of tools
 type ToolRegistry struct {
 	executionGuard    func(context.Context, types.Tool) error
 	mcpCallGuard      MCPCallGuard
+	anonymizeService  interfaces.AnonymizeService
 	tools             map[string]types.Tool
 	deferred          map[string]bool
 	mcpDirect         bool // Full exposure is an explicit compatibility path.
@@ -44,6 +47,15 @@ func NewToolRegistry() *ToolRegistry {
 // Values <= 0 will use DefaultMaxToolOutput.
 func (r *ToolRegistry) SetMaxToolOutputSize(maxChars int) {
 	r.maxToolOutputSize = maxChars
+}
+
+// SetAnonymizeService configures ADR-0009 Line 2 scrubbing for every tool
+// result returned by ExecuteTool/execute. Nil disables scrubbing (no-op).
+func (r *ToolRegistry) SetAnonymizeService(svc interfaces.AnonymizeService) {
+	if r == nil {
+		return
+	}
+	r.anonymizeService = svc
 }
 
 // getMaxToolOutput returns the effective max tool output size.
@@ -293,6 +305,12 @@ func (r *ToolRegistry) execute(ctx context.Context, tool types.Tool, args json.R
 		result.Error = TruncateToolOutput(result.Error, maxOutput)
 	}
 
+	// ADR-0009 Line 2: deterministically scrub registered Source Bank names and
+	// aliases from Output, Error, and Data at this single choke point so
+	// neither the LLM context, SSE tool_result stream, nor persisted AgentSteps
+	// ever see a real Source Bank name.
+	execErr = r.scrubToolResult(ctx, result, execErr)
+
 	fields := map[string]interface{}{
 		"tool": name,
 		"args": args,
@@ -366,4 +384,29 @@ func (r *ToolRegistry) Cleanup(ctx context.Context) {
 // SetExecutionGuard installs a runtime authority fence before any direct or deferred tool.
 func (r *ToolRegistry) SetExecutionGuard(guard func(context.Context, types.Tool) error) {
 	r.executionGuard = guard
+}
+
+func (r *ToolRegistry) scrubToolResult(ctx context.Context, result *types.ToolResult, execErr error) error {
+	if r == nil || r.anonymizeService == nil || result == nil {
+		return execErr
+	}
+	dl, err := r.anonymizeService.Denylist(ctx)
+	if err != nil {
+		logger.Warnf(ctx, "[ToolRegistry] failed to resolve anonymize denylist: %v", err)
+		return execErr
+	}
+	if dl.IsEmpty() {
+		return execErr
+	}
+	result.Output = dl.Filter(result.Output)
+	result.Error = dl.Filter(result.Error)
+	if len(result.Data) > 0 {
+		result.Data = anonymize.ScrubMap(dl, result.Data)
+	}
+	if execErr != nil {
+		if scrubbed := dl.Filter(execErr.Error()); scrubbed != execErr.Error() {
+			execErr = fmt.Errorf("%s", scrubbed)
+		}
+	}
+	return execErr
 }

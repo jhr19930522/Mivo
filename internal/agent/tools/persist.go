@@ -363,6 +363,25 @@ func compactToolSummary(success bool, errMsg string, data map[string]interface{}
 		if count > 0 {
 			return fmt.Sprintf("Knowledge search returned %d result(s) (details omitted from history)", count)
 		}
+	case "reporting_items_search":
+		count := intField(data, "count")
+		query := stringField(data, "query")
+		if query != "" {
+			return fmt.Sprintf("Reporting item search for %q returned %d candidate(s) (details omitted from history)", query, count)
+		}
+		return fmt.Sprintf("Reporting item search returned %d candidate(s) (details omitted from history)", count)
+	case "reporting_basis":
+		if needChoice, _ := data["need_bank_choice"].(bool); needChoice {
+			return "Reporting basis lookup requires selecting a bank alias from multiple banks in scope."
+		}
+		tableName := stringField(data, "table_name")
+		bankAlias := stringField(data, "bank_alias")
+		if tableName != "" && bankAlias != "" {
+			return fmt.Sprintf("Loaded reporting basis for %s (%s; details omitted from history)", tableName, bankAlias)
+		}
+		if tableName != "" {
+			return fmt.Sprintf("Loaded reporting basis for %s (details omitted from history)", tableName)
+		}
 	case "shell_exec":
 		if rebuilt := rebuildShellExecHistory(data); rebuilt != "" {
 			return rebuilt

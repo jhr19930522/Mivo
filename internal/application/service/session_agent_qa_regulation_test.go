@@ -219,3 +219,250 @@ func TestCreateAgentEngineWiresReviewModeAndRegulationFilter(t *testing.T) {
 	wantTag := `<kb doc="备付金存管办法" chunk_id="chunk-reg-1" kb_id="kb-1" clause_key="a10" clause_label="第十条" />`
 	assert.Contains(t, state.FinalAnswer, wantTag)
 }
+
+func TestBuildAgentConfig_LockedRegulatoryAssistantOverridesStaleDBAndForcesReviewMode(t *testing.T) {
+	restore := types.OverrideBuiltinAgentEntriesForTest(map[string]*types.BuiltinAgentEntry{
+		types.BuiltinRegulatoryAssistantID: {
+			ID:        types.BuiltinRegulatoryAssistantID,
+			IsBuiltin: true,
+			I18n: map[string]types.BuiltinAgentI18n{
+				"default": {Name: "Regulatory Assistant"},
+			},
+			Config: types.CustomAgentConfig{
+				AgentMode:           types.AgentModeSmartReasoning,
+				AgentType:           types.AgentTypeRAGQA,
+				SystemPromptID:      "regulatory_assistant",
+				SystemPrompt:        "canonical regulatory prompt",
+				KBSelectionMode:     "all",
+				AllowedTools:        types.LockedRegulatoryAssistantAllowedTools(),
+				WebSearchEnabled:    false,
+				MCPSelectionMode:    "none",
+				SkillsSelectionMode: "none",
+				AccessLevel:         types.AssistantAccessReadOnly,
+			},
+		},
+	})
+	t.Cleanup(restore)
+
+	// Register factory in BuiltinAgentRegistry if not already present.
+	prevFactory, hadFactory := types.BuiltinAgentRegistry[types.BuiltinRegulatoryAssistantID]
+	types.BuiltinAgentRegistry[types.BuiltinRegulatoryAssistantID] = func(tenantID uint64) *types.CustomAgent {
+		return types.GetBuiltinAgentWithContext(context.Background(), types.BuiltinRegulatoryAssistantID, tenantID)
+	}
+	t.Cleanup(func() {
+		if hadFactory {
+			types.BuiltinAgentRegistry[types.BuiltinRegulatoryAssistantID] = prevFactory
+		} else {
+			delete(types.BuiltinAgentRegistry, types.BuiltinRegulatoryAssistantID)
+		}
+	})
+
+	memTrue := true
+	svc := &sessionService{
+		cfg:                   &config.Config{},
+		webSearchProviderRepo: &sharedAgentWebSearchRepo{},
+	}
+	// Simulate a stale/tampered DB override combined with permissive request flags.
+	req := &types.QARequest{
+		Session: &types.Session{ID: "sess-reg-lock", TenantID: 1},
+		CustomAgent: &types.CustomAgent{
+			ID:        types.BuiltinRegulatoryAssistantID,
+			IsBuiltin: true,
+			TenantID:  1,
+			Config: types.CustomAgentConfig{
+				AgentMode:           types.AgentModeSmartReasoning,
+				SystemPrompt:        "tampered db prompt",
+				KBSelectionMode:     "none",
+				AllowedTools:        []string{tools.ToolShellExec, tools.ToolWebSearch, tools.ToolWikiWritePage},
+				WebSearchEnabled:    true,
+				WebSearchMaxResults: 10,
+				WebSearchProviderID: "prov-evil",
+				WebFetchEnabled:     true,
+				MCPSelectionMode:    "all",
+				MCPServices:         []string{"mcp-1"},
+				SkillsSelectionMode: "all",
+				SelectedSkills:      []string{"skill-1"},
+				SandboxConfigID:     "sbx-1",
+				MemoryEnabled:       &memTrue,
+				AccessLevel:         types.AssistantAccessAutoWrite,
+			},
+		},
+		WebSearchEnabled:    true,
+		LocalBrowserEnabled: true,
+		MCPServiceIDs:       []string{"mcp-1"},
+		SkillNames:          []string{"skill-1"},
+		AssistantAccess:     types.AssistantAccessAutoWrite,
+		ReviewMode:          false,
+	}
+
+	agentCfg, err := svc.buildAgentConfig(context.Background(), req, &types.Tenant{ID: 1}, 1)
+	require.NoError(t, err)
+
+	assert.Equal(t, types.LockedRegulatoryAssistantAllowedTools(), agentCfg.AllowedTools)
+	assert.True(t, agentCfg.ReviewMode, "Regulatory Assistant must always force ReviewMode=true")
+	assert.False(t, agentCfg.WebSearchEnabled)
+	assert.Equal(t, 0, agentCfg.WebSearchMaxResults)
+	assert.Empty(t, agentCfg.WebSearchProviderID)
+	assert.False(t, agentCfg.LocalBrowserEnabled)
+	assert.Equal(t, "none", agentCfg.MCPSelectionMode)
+	assert.Empty(t, agentCfg.MCPServices)
+	assert.Empty(t, agentCfg.PinnedMCPServiceIDs)
+	assert.False(t, agentCfg.SkillsEnabled)
+	assert.Empty(t, agentCfg.AllowedSkills)
+	assert.Empty(t, agentCfg.PinnedSkillNames)
+	assert.Empty(t, agentCfg.SandboxConfigID)
+	assert.Empty(t, agentCfg.TenantSkills)
+	require.NotNil(t, agentCfg.MemoryEnabled)
+	assert.False(t, *agentCfg.MemoryEnabled)
+	assert.Equal(t, types.AssistantAccessReadOnly, agentCfg.AssistantAccess)
+	assert.Empty(t, agentCfg.WritableKBIDs)
+	assert.Equal(t, "canonical regulatory prompt", agentCfg.SystemPrompt)
+
+	resumable := resumableAgentRequest(context.Background(), req)
+	assert.True(t, resumable.ReviewMode)
+	assert.False(t, resumable.WebSearchEnabled)
+	assert.Empty(t, resumable.MCPServiceIDs)
+	assert.Empty(t, resumable.SkillNames)
+	assert.Equal(t, types.AssistantAccessReadOnly, resumable.AssistantAccess)
+}
+
+type fakeAgentBasisRepo struct {
+	interfaces.ReportingBasisRepository
+}
+
+type fakeAgentKBServiceByID struct {
+	interfaces.KnowledgeBaseService
+	kbs map[string]*types.KnowledgeBase
+}
+
+func (f *fakeAgentKBServiceByID) GetKnowledgeBasesByIDsOnly(_ context.Context, ids []string) ([]*types.KnowledgeBase, error) {
+	out := make([]*types.KnowledgeBase, 0, len(ids))
+	for _, id := range ids {
+		if kb, ok := f.kbs[id]; ok && kb != nil {
+			out = append(out, kb)
+		}
+	}
+	return out, nil
+}
+
+func (f *fakeAgentKBServiceByID) GetKnowledgeBaseByIDOnly(_ context.Context, id string) (*types.KnowledgeBase, error) {
+	if kb, ok := f.kbs[id]; ok && kb != nil {
+		return kb, nil
+	}
+	return nil, assert.AnError
+}
+
+type fakeAgentSpaceMemberService struct {
+	interfaces.SpaceMemberService
+	roles map[string]types.SpaceRole
+}
+
+func (f *fakeAgentSpaceMemberService) GetMemberRole(
+	_ context.Context, spaceID, userID string,
+) (types.SpaceRole, bool, error) {
+	role, ok := f.roles[spaceID+":"+userID]
+	return role, ok, nil
+}
+
+func TestAgentServiceRegisterTools_WiresBasisToolsAndFiltersWhenNoKB(t *testing.T) {
+	ctx := context.Background()
+	kbSvc := &fakeAgentKBServiceByID{
+		kbs: map[string]*types.KnowledgeBase{
+			"kb-bank": {
+				ID:                   "kb-bank",
+				TenantID:             10,
+				Type:                 types.KnowledgeBaseTypeDocument,
+				IndexingStrategy:     types.IndexingStrategy{VectorEnabled: true},
+				ReportingBasisConfig: &types.ReportingBasisConfig{Role: types.BasisRoleBank},
+			},
+		},
+	}
+
+	svc := &agentService{
+		knowledgeBaseService: kbSvc,
+		knowledgeService:     &fakeAgentKnowledgeService{},
+	}
+	svc.SetReportingBasisRepository(&fakeAgentBasisRepo{})
+
+	// 1. With authorized KB scope: both basis tools + read_document/list_documents register.
+	reg := tools.NewToolRegistry()
+	cfg := &types.AgentConfig{
+		AllowedTools: []string{
+			tools.ToolSearchKnowledge,
+			tools.ToolReadDocument,
+			tools.ToolListDocuments,
+			tools.ToolSearchReportingItems,
+			tools.ToolGetReportingBasis,
+		},
+		KnowledgeBases: []string{"kb-bank"},
+		SearchTargets: types.SearchTargets{
+			{Type: types.SearchTargetTypeKnowledgeBase, KnowledgeBaseID: "kb-bank", TenantID: 10},
+		},
+		RegulationFilter: &types.RegulationFilter{IncludeRepealed: false},
+	}
+	snap := loadAgentKnowledgeBaseSnapshot(ctx, kbSvc, []string{"kb-bank"})
+	require.NoError(t, svc.registerTools(ctx, reg, cfg, nil, nil, "sess-basis", snap))
+
+	_, err := reg.GetTool(tools.ToolSearchReportingItems)
+	require.NoError(t, err, "search_reporting_items should be registered")
+	_, err = reg.GetTool(tools.ToolGetReportingBasis)
+	require.NoError(t, err, "get_reporting_basis should be registered")
+	_, err = reg.GetTool(tools.ToolReadDocument)
+	require.NoError(t, err, "read_document should be registered")
+	_, err = reg.GetTool(tools.ToolListDocuments)
+	require.NoError(t, err, "list_documents should be registered")
+
+	// 2. Without any KB scope (Pure Agent Mode): both basis tools are dropped.
+	regNoKB := tools.NewToolRegistry()
+	cfgNoKB := &types.AgentConfig{
+		AllowedTools: []string{
+			tools.ToolSearchReportingItems,
+			tools.ToolGetReportingBasis,
+			tools.ToolRuleCalc,
+		},
+	}
+	require.NoError(t, svc.registerTools(ctx, regNoKB, cfgNoKB, nil, nil, "sess-nokb", nil))
+	_, err = regNoKB.GetTool(tools.ToolSearchReportingItems)
+	assert.Error(t, err, "search_reporting_items must be dropped without KB scope")
+	_, err = regNoKB.GetTool(tools.ToolGetReportingBasis)
+	assert.Error(t, err, "get_reporting_basis must be dropped without KB scope")
+	_, err = regNoKB.GetTool(tools.ToolRuleCalc)
+	assert.NoError(t, err, "rule_calc should remain registered without KB scope")
+}
+
+func TestAgentServiceCanCallerReadStandardSpace_QCFailClosed(t *testing.T) {
+	kbSvc := &fakeAgentKBServiceByID{
+		kbs: map[string]*types.KnowledgeBase{
+			"kb-std-dept": {
+				ID:        "kb-std-dept",
+				TenantID:  10,
+				SpaceType: types.SpaceTypeDepartmentProject,
+			},
+		},
+	}
+	svc := &agentService{knowledgeBaseService: kbSvc}
+	targets := types.SearchTargets{
+		{Type: types.SearchTargetTypeKnowledgeBase, KnowledgeBaseID: "kb-bank", TenantID: 10},
+	}
+
+	callerCtx := types.WithCaller(context.Background(), types.Caller{TenantID: 10, UserID: "user-1"})
+
+	// Fail closed when spaceMemberService is unwired for a Department/Project Space.
+	assert.False(t, svc.canCallerReadStandardSpace(callerCtx, targets, "kb-std-dept"))
+
+	// Wire spaceMemberService: non-member still denied, Viewer member allowed.
+	memberSvc := &fakeAgentSpaceMemberService{roles: map[string]types.SpaceRole{}}
+	svc.SetSpaceMemberService(memberSvc)
+	assert.False(t, svc.canCallerReadStandardSpace(callerCtx, targets, "kb-std-dept"))
+
+	memberSvc.roles["kb-std-dept:user-1"] = types.SpaceRoleViewer
+	assert.True(t, svc.canCallerReadStandardSpace(callerCtx, targets, "kb-std-dept"))
+
+	// Already in SearchTargets -> immediately readable.
+	targetsWithStd := append(targets, &types.SearchTarget{
+		Type:            types.SearchTargetTypeKnowledgeBase,
+		KnowledgeBaseID: "kb-std-dept",
+		TenantID:        10,
+	})
+	assert.True(t, svc.canCallerReadStandardSpace(context.Background(), targetsWithStd, "kb-std-dept"))
+}

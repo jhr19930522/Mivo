@@ -122,9 +122,10 @@ func snapshotEventForHandler(event Event) Event {
 
 // EventBus manages event publishing and subscription
 type EventBus struct {
-	mu        sync.RWMutex
-	handlers  map[EventType][]EventHandler
-	asyncMode bool // 是否异步处理事件
+	mu         sync.RWMutex
+	handlers   map[EventType][]EventHandler
+	asyncMode  bool // 是否异步处理事件
+	emitFilter func(Event) []Event
 }
 
 // NewEventBus creates a new EventBus instance
@@ -160,10 +161,42 @@ func (eb *EventBus) Off(eventType EventType) {
 	delete(eb.handlers, eventType)
 }
 
+// SetEmitFilter installs an optional interceptor executed on every emitted event
+// before handlers are invoked. Returning multiple events emits them in order;
+// returning an empty slice suppresses dispatch (e.g. while a streaming filter
+// holds back a partial suffix). Passing nil clears the interceptor.
+func (eb *EventBus) SetEmitFilter(filter func(Event) []Event) {
+	if eb == nil {
+		return
+	}
+	eb.mu.Lock()
+	defer eb.mu.Unlock()
+	eb.emitFilter = filter
+}
+
+func (eb *EventBus) getEmitFilter() func(Event) []Event {
+	eb.mu.RLock()
+	defer eb.mu.RUnlock()
+	return eb.emitFilter
+}
+
 // Emit publishes an event to all registered handlers
 // Returns error if any handler fails (in sync mode)
 // Automatically generates an ID for the event if not provided (from source)
 func (eb *EventBus) Emit(ctx context.Context, event Event) error {
+	if filter := eb.getEmitFilter(); filter != nil {
+		events := filter(event)
+		for _, filtered := range events {
+			if err := eb.dispatch(ctx, filtered); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+	return eb.dispatch(ctx, event)
+}
+
+func (eb *EventBus) dispatch(ctx context.Context, event Event) error {
 	// Auto-generate ID if not provided (from source)
 	if event.ID == "" {
 		event.ID = uuid.New().String()
@@ -213,6 +246,19 @@ func (eb *EventBus) Emit(ctx context.Context, event Event) error {
 // This method works in both sync and async mode
 // Automatically generates an ID for the event if not provided (from source)
 func (eb *EventBus) EmitAndWait(ctx context.Context, event Event) error {
+	if filter := eb.getEmitFilter(); filter != nil {
+		events := filter(event)
+		for _, filtered := range events {
+			if err := eb.dispatchAndWait(ctx, filtered); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+	return eb.dispatchAndWait(ctx, event)
+}
+
+func (eb *EventBus) dispatchAndWait(ctx context.Context, event Event) error {
 	// Auto-generate ID if not provided (from source)
 	if event.ID == "" {
 		event.ID = uuid.New().String()

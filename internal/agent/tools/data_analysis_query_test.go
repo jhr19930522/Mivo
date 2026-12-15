@@ -241,3 +241,70 @@ func TestDataAnalysisExecuteAggregatesTextNumbers(t *testing.T) {
 		})
 	}
 }
+
+func TestDataAnalysisCapsModelOutputAt20RowsWhileKeepingFullData(t *testing.T) {
+	db := newPlainDuckDB(t)
+	var csvBuilder strings.Builder
+	csvBuilder.WriteString("id,label,amount\n")
+	for i := 1; i <= 50; i++ {
+		fmt.Fprintf(&csvBuilder, "%d,row_item_%02d,%d\n", i, i, i*10)
+	}
+
+	knowledge := &types.Knowledge{ID: "cap-doc", FileName: "ledger.csv", FileType: "csv", FilePath: "ledger.csv"}
+	tool := NewDataAnalysisTool(
+		nil,
+		&mapKnowledgeService{docs: map[string]*types.Knowledge{knowledge.ID: knowledge}},
+		nil,
+		&csvFileService{files: map[string]string{"ledger.csv": csvBuilder.String()}},
+		db,
+		"test-row-cap",
+	)
+	ctx := context.Background()
+	t.Cleanup(func() { tool.Cleanup(ctx) })
+
+	args, err := json.Marshal(DataAnalysisInput{
+		KnowledgeID: knowledge.ID,
+		SQL:         `SELECT id, label, amount FROM dataset`,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, err := tool.Execute(ctx, args)
+	if err != nil || res == nil || !res.Success {
+		t.Fatalf("execute failed: res=%+v err=%v", res, err)
+	}
+
+	// Data retains full rows and column order for user-facing UI rendering.
+	rows, ok := res.Data["rows"].([]map[string]string)
+	if !ok || len(rows) != 50 {
+		t.Fatalf("Data[rows] must retain all 50 rows, got %T len=%d", res.Data["rows"], len(rows))
+	}
+	cols, ok := res.Data["columns"].([]string)
+	if !ok || strings.Join(cols, ",") != "id,label,amount" {
+		t.Fatalf("Data[columns] = %#v, want [id label amount]", res.Data["columns"])
+	}
+	if res.Data["row_count"] != 50 {
+		t.Fatalf("Data[row_count] = %v, want 50", res.Data["row_count"])
+	}
+
+	// LLM-bound Output contains schema, total count, full-table numeric summary,
+	// and at most 20 sample rows (rows 21..50 must never appear in Output).
+	for _, want := range []string{
+		"Total rows: 50",
+		"Columns (3): id, label, amount",
+		"- amount: count=50, min=10, max=500, sum=12750",
+		"showing 20 of 50 rows",
+		"record 1:",
+		"record 20:",
+		"row_item_20",
+	} {
+		if !strings.Contains(res.Output, want) {
+			t.Fatalf("Output missing %q:\n%s", want, res.Output)
+		}
+	}
+	for _, forbidden := range []string{"record 21:", "row_item_21", "row_item_50"} {
+		if strings.Contains(res.Output, forbidden) {
+			t.Fatalf("Output must not expose rows beyond 20 (%q found):\n%s", forbidden, res.Output)
+		}
+	}
+}

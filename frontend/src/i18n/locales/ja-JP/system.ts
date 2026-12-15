@@ -246,6 +246,10 @@ export default {
           runNowConfirm: 'このタスクは再試行回数をリセットせずに、すぐ保留中に移動します。続行しますか？',
           deleteRecord: 'レコードを削除',
           deleteConfirm: 'このキューからレコードを削除するだけです。元のタスクが実行・完了されることはなく、履歴ログは残ります。削除しますか？',
+          runAllArchived: 'すべて実行',
+          runAllArchivedConfirm: 'このキュー内の失敗タスク{count}件をすべて直ちに待機キューへ戻します。リトライ回数はリセットされません。失敗原因が解消されていることを確認して続行しますか？',
+          runAllArchivedSuccess: '失敗タスク{count}件を実行キューに追加しました',
+          runAllArchivedError: '失敗タスクの一括実行に失敗しました',
           purgeArchived: '失敗したタスクをすべて削除',
           purgeArchivedConfirm: 'このキューから失敗レコード{count}件をまとめて削除します。キュー内の失敗タスクのみを削除するもので、実行中や保留中のタスクには影響せず、すでに失敗したドキュメントの業務ステータスも戻りません。削除しますか？',
           purgeArchivedSuccess: '失敗したタスク{count}件を削除しました',
@@ -601,7 +605,8 @@ export default {
           'system.queue_task_deleted': '失敗タスクのレコード削除',
           'system.queue_task_run_now': 'キュータスクの即時実行',
           'system.queue_task_cancelled': 'キュータスクの中止',
-          'system.queue_archived_purged': '失敗タスクの一括削除'
+          'system.queue_archived_purged': '失敗タスクの一括削除',
+          'system.queue_archived_run_all': '失敗タスクの一括再実行'
         },
         outcome: {
           success: '成功',

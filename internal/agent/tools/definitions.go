@@ -27,17 +27,19 @@ const (
 	// and hybrid retrieval over chunk-indexed knowledge bases; read_document
 	// reads a document's metadata and chunks (by page, by chunk handle, or by
 	// an in-document text search); list_documents browses one knowledge base.
-	ToolSearchKnowledge     = "search_knowledge"
-	ToolReadDocument        = "read_document"
-	ToolListDocuments       = "list_documents"
-	ToolQueryKnowledgeGraph = "query_knowledge_graph"
-	ToolSearchConversations = "search_conversations"
-	ToolSearchMemory        = "search_memory"
-	ToolDatabaseQuery       = "database_query"
-	ToolDataAnalysis        = "data_analysis"
-	ToolDataSchema          = "data_schema"
-	ToolWebSearch           = "web_search"
-	ToolWebFetch            = "web_fetch"
+	ToolSearchKnowledge      = "search_knowledge"
+	ToolReadDocument         = "read_document"
+	ToolListDocuments        = "list_documents"
+	ToolQueryKnowledgeGraph  = "query_knowledge_graph"
+	ToolSearchReportingItems = "search_reporting_items"
+	ToolGetReportingBasis    = "get_reporting_basis"
+	ToolSearchConversations  = "search_conversations"
+	ToolSearchMemory         = "search_memory"
+	ToolDatabaseQuery        = "database_query"
+	ToolDataAnalysis         = "data_analysis"
+	ToolDataSchema           = "data_schema"
+	ToolWebSearch            = "web_search"
+	ToolWebFetch             = "web_fetch"
 	// Unified reading: workspace access follows sandbox file capability;
 	// skill resources follow SkillsEnabled and do not require a sandbox.
 	// attachment:// is added whenever the session has stored attachments,
@@ -142,6 +144,8 @@ func AvailableToolDefinitions() []AvailableTool {
 		{Name: ToolSearchKnowledge, Label: "检索知识库", Description: "语义、关键词或混合检索知识库分块", Group: ToolGroupRAG},
 		{Name: ToolReadDocument, Label: "阅读文档", Description: "读取文档元数据与分块内容，支持分页和文内查找", Group: ToolGroupRAG},
 		{Name: ToolListDocuments, Label: "浏览文档列表", Description: "分页列出知识库中的文档", Group: ToolGroupRAG},
+		{Name: ToolSearchReportingItems, Label: "搜索报送项", Description: "按中文名、编码、拼音或口径段名称搜索授权口径库中的候选报送项", Group: ToolGroupRAG},
+		{Name: ToolGetReportingBasis, Label: "查询报送口径", Description: "查询报送表的监管口径、银行版本化口径段映射、原文锚点及跨体系对应关系", Group: ToolGroupRAG},
 		{Name: ToolQueryKnowledgeGraph, Label: "查询知识图谱", Description: "从知识图谱中查询关系", Group: ToolGroupRAG},
 		{Name: ToolDatabaseQuery, Label: "查询数据库", Description: "查询数据库中的信息", Group: ToolGroupRAG},
 		{Name: ToolWikiSearch, Label: "搜索Wiki", Description: "在Wiki中搜索页面", Group: ToolGroupWikiRead},

@@ -508,6 +508,13 @@ func resumableAgentRequest(ctx context.Context, req *types.QARequest) types.Resu
 	}
 	if req.CustomAgent != nil {
 		r.AgentID, r.AgentTenantID = req.CustomAgent.ID, req.CustomAgent.TenantID
+		if types.IsBuiltinToolsLocked(req.CustomAgent.ID) {
+			r.ReviewMode = true
+			r.WebSearchEnabled = false
+			r.MCPServiceIDs = nil
+			r.SkillNames = nil
+			r.AssistantAccess = types.AssistantAccessReadOnly
+		}
 	}
 	return r
 }
@@ -526,11 +533,20 @@ func (s *sessionService) buildAgentConfig(
 		return s.restoreInheritedConfig(ctx, inherited, tenantInfo)
 	}
 	customAgent := req.CustomAgent
+	toolsLocked := customAgent != nil && types.IsBuiltinToolsLocked(customAgent.ID)
+	if toolsLocked {
+		// Runtime defense-in-depth (ADR-0012): override any stale or tampered
+		// persisted DB config with the registry-defined immutable tool and
+		// capability settings before building AgentConfig.
+		cloned := *customAgent
+		types.ApplyLockedBuiltinAgentConfig(&cloned, types.GetBuiltinAgent(customAgent.ID, agentTenantID))
+		customAgent = &cloned
+	}
 	agentConfig := &types.AgentConfig{
 		MaxIterations:                 customAgent.Config.MaxIterations,
 		Temperature:                   customAgent.Config.Temperature,
 		WebSearchEnabled:              customAgent.Config.WebSearchEnabled && req.WebSearchEnabled,
-		LocalBrowserEnabled:           req.LocalBrowserEnabled,
+		LocalBrowserEnabled:           req.LocalBrowserEnabled && !toolsLocked,
 		WebSearchMaxResults:           customAgent.Config.WebSearchMaxResults,
 		WebSearchProviderID:           customAgent.Config.WebSearchProviderID,
 		MultiTurnEnabled:              customAgent.Config.MultiTurnEnabled,
@@ -549,13 +565,26 @@ func (s *sessionService) buildAgentConfig(
 		SharedAgentReadOnly:           req.SharedAgentReadOnly,
 		AssistantAccess:               types.CapAccessLevel(req.AssistantAccess, customAgent.Config.AccessLevel),
 		RegulationFilter:              req.RegulationFilter.Clone(),
-		ReviewMode:                    req.ReviewMode,
+		ReviewMode:                    req.ReviewMode || toolsLocked,
 		// The model is always told it may call tools in parallel; without
 		// this the engine still ran them one by one, so three searches in
 		// one reply cost three sequential embed/retrieve/rerank rounds.
 		// Only read-only tools overlap (agenttools.CanRunConcurrently);
 		// anything else is a barrier that runs alone, in model order.
 		ParallelToolCalls: true,
+	}
+	if toolsLocked {
+		memOff := false
+		agentConfig.WebSearchEnabled = false
+		agentConfig.WebSearchMaxResults = 0
+		agentConfig.WebSearchProviderID = ""
+		agentConfig.LocalBrowserEnabled = false
+		agentConfig.MemoryEnabled = &memOff
+		agentConfig.MCPSelectionMode = "none"
+		agentConfig.MCPServices = nil
+		agentConfig.MCPAuthWaitTimeout = 0
+		agentConfig.AssistantAccess = types.AssistantAccessReadOnly
+		agentConfig.ReviewMode = true
 	}
 	applyRequestReasoningEffort(req.ReasoningEffort, &agentConfig.Thinking, &agentConfig.ReasoningEffort)
 	// An unset MCP mode means "all" at runtime, but the share scope and the
@@ -571,34 +600,41 @@ func (s *sessionService) buildAgentConfig(
 		agentConfig.LLMCallTimeout = s.cfg.Agent.LLMCallTimeout
 	}
 
-	// Configure skills based on CustomAgentConfig
-	s.configureSkillsFromAgent(ctx, agentConfig, customAgent)
+	// Configure skills based on CustomAgentConfig (disabled for locked read-only agents)
+	if !toolsLocked {
+		s.configureSkillsFromAgent(ctx, agentConfig, customAgent)
 
-	// Then add the skills installed into the sandbox config this run boots.
-	//
-	// The workspace is the one on the context rather than the agent's owner,
-	// because that is where resolveSandboxForExecution reads it; skillsForRun
-	// picks the config the same way the sandbox resolution does.
-	sandboxTenantID, _ := types.TenantIDFromContext(ctx)
-	var (
-		skillConfigID string
-		tenantSkills  []*types.TenantSkillEntity
-	)
-	if s.hostDesktop {
-		skillConfigID, tenantSkills = hostSkillsForRun(ctx, s.tenantSkillRepo, s.hostSkillTree, sandboxTenantID)
-	} else {
-		skillConfigID, tenantSkills = skillsForRun(
-			ctx, s.sandboxPinner, s.sandboxConfigRepo, s.tenantSkillRepo,
-			sandboxTenantID, req.Session.ID, agentConfig.SandboxConfigID,
+		// Then add the skills installed into the sandbox config this run boots.
+		//
+		// The workspace is the one on the context rather than the agent's owner,
+		// because that is where resolveSandboxForExecution reads it; skillsForRun
+		// picks the config the same way the sandbox resolution does.
+		sandboxTenantID, _ := types.TenantIDFromContext(ctx)
+		var (
+			skillConfigID string
+			tenantSkills  []*types.TenantSkillEntity
 		)
-	}
-	agentConfig.TenantSkills = tenantSkills
-	if len(tenantSkills) > 0 {
-		// The config named here is the one the skills came from, which is the
-		// pinned one whenever it differs from the agent's - the only case the
-		// line is worth reading.
-		logger.Infof(ctx, "Sandbox config %s offers %d installed skill(s) to this run",
-			skillConfigID, len(tenantSkills))
+		if s.hostDesktop {
+			skillConfigID, tenantSkills = hostSkillsForRun(ctx, s.tenantSkillRepo, s.hostSkillTree, sandboxTenantID)
+		} else {
+			skillConfigID, tenantSkills = skillsForRun(
+				ctx, s.sandboxPinner, s.sandboxConfigRepo, s.tenantSkillRepo,
+				sandboxTenantID, req.Session.ID, agentConfig.SandboxConfigID,
+			)
+		}
+		agentConfig.TenantSkills = tenantSkills
+		if len(tenantSkills) > 0 {
+			// The config named here is the one the skills came from, which is the
+			// pinned one whenever it differs from the agent's - the only case the
+			// line is worth reading.
+			logger.Infof(ctx, "Sandbox config %s offers %d installed skill(s) to this run",
+				skillConfigID, len(tenantSkills))
+		}
+	} else {
+		agentConfig.SkillsEnabled = false
+		agentConfig.AllowedSkills = nil
+		agentConfig.SandboxConfigID = ""
+		agentConfig.TenantSkills = nil
 	}
 
 	// Resolve knowledge bases using shared helper
@@ -610,13 +646,17 @@ func (s *sessionService) buildAgentConfig(
 	agentConfig.KnowledgeIDs = knowledgeIDs
 
 	// An unset list selects the default tools; an empty one means none.
-	agentConfig.AllowedTools = tools.EffectiveAllowedTools(customAgent.Config.AllowedTools)
-	// Apply per-turn @Skill / @MCP scope. Each helper narrows the agent's
-	// whitelist to the mentioned items and records the pinned set used for the
-	// <must_use> hint, keeping all scope logic in one place per resource type.
-	isSharedAgent := req.SharedAgentReadOnly
-	applyPerRequestSkillScope(ctx, agentConfig, customAgent.Config.SkillsSelectionMode, req.SkillNames)
-	applyPerRequestMCPScope(ctx, agentConfig, customAgent.Config.MCPServices, isSharedAgent, req.MCPServiceIDs)
+	if toolsLocked {
+		agentConfig.AllowedTools = append([]string(nil), customAgent.Config.AllowedTools...)
+	} else {
+		agentConfig.AllowedTools = tools.EffectiveAllowedTools(customAgent.Config.AllowedTools)
+		// Apply per-turn @Skill / @MCP scope. Each helper narrows the agent's
+		// whitelist to the mentioned items and records the pinned set used for the
+		// <must_use> hint, keeping all scope logic in one place per resource type.
+		isSharedAgent := req.SharedAgentReadOnly
+		applyPerRequestSkillScope(ctx, agentConfig, customAgent.Config.SkillsSelectionMode, req.SkillNames)
+		applyPerRequestMCPScope(ctx, agentConfig, customAgent.Config.MCPServices, isSharedAgent, req.MCPServiceIDs)
+	}
 
 	// Use custom agent's system prompt if specified
 	if systemPrompt, _ := s.cfg.ResolveCustomAgentPrompts(customAgent); systemPrompt != "" {
@@ -628,7 +668,7 @@ func (s *sessionService) buildAgentConfig(
 		agentConfig.MaxIterations, agentConfig.Temperature, agentConfig.AllowedTools, agentConfig.WebSearchEnabled)
 
 	// Set web search max results from tenant config if not set (default: 5)
-	if agentConfig.WebSearchMaxResults == 0 {
+	if !toolsLocked && agentConfig.WebSearchMaxResults == 0 {
 		agentConfig.WebSearchMaxResults = 5
 		if tenantInfo.WebSearchConfig != nil && tenantInfo.WebSearchConfig.MaxResults > 0 {
 			agentConfig.WebSearchMaxResults = tenantInfo.WebSearchConfig.MaxResults
@@ -636,7 +676,7 @@ func (s *sessionService) buildAgentConfig(
 	}
 
 	// Resolve web search provider ID: agent-level > tenant default (is_default=true)
-	if agentConfig.WebSearchProviderID == "" {
+	if !toolsLocked && agentConfig.WebSearchProviderID == "" && s.webSearchProviderRepo != nil {
 		if defaultProvider, err := s.webSearchProviderRepo.GetDefault(ctx, tenantInfo.ID); err == nil && defaultProvider != nil {
 			agentConfig.WebSearchProviderID = defaultProvider.ID
 		}
@@ -662,7 +702,7 @@ func (s *sessionService) buildAgentConfig(
 		return nil, fmt.Errorf("build search targets: %w", err)
 	}
 	agentConfig.SearchTargets = searchTargets
-	if !req.SharedAgentReadOnly {
+	if !req.SharedAgentReadOnly && !toolsLocked {
 		roleEnforced := s.cfg != nil && s.cfg.Tenant.IsRBACEnforced()
 		agentConfig.WritableKBIDs = kbWritableIDs(ctx, s.kbShareService, searchTargets, roleEnforced)
 		if types.GrantsOperationCatalog(req.CustomAgent) {
@@ -679,7 +719,7 @@ func (s *sessionService) buildAgentConfig(
 	}
 	agentConfig.QuestionOrigin = questionOriginInTargets(ctx, req.QuestionOrigin, searchTargets)
 	agentConfig.PageContext = pageContextInTargets(ctx, req.PageContext, searchTargets)
-	agentConfig.ProductDocs = types.GrantsProductDocs(req.CustomAgent)
+	agentConfig.ProductDocs = !toolsLocked && types.GrantsProductDocs(req.CustomAgent)
 	// Document tags are stored in knowledge_tag_relations, so document-KB tag
 	// scopes are resolved to concrete knowledge IDs before retrieval. Preserve
 	// those resolved IDs as this turn's pinned documents as well: otherwise the

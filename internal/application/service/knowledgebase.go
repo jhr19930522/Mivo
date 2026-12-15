@@ -192,6 +192,11 @@ func (s *knowledgeBaseService) CreateKnowledgeBase(ctx context.Context,
 	if err := types.ValidateIndexSchedule(kb.IndexScheduleMode, kb.IndexCronExpr); err != nil {
 		return nil, apperrors.NewBadRequestError(err.Error())
 	}
+	normalizedBasisCfg, err := validateAndNormalizeReportingBasisConfig(kb.ReportingBasisConfig)
+	if err != nil {
+		return nil, err
+	}
+	kb.ReportingBasisConfig = normalizedBasisCfg
 	if strings.TrimSpace(kb.EmbeddingModelID) != "" && s.modelService != nil {
 		if err := s.validateEmbeddingModelCompat(ctx, strings.TrimSpace(kb.EmbeddingModelID)); err != nil {
 			return nil, err
@@ -803,6 +808,21 @@ func (s *knowledgeBaseService) UpdateKnowledgeBase(ctx context.Context,
 			}
 			kb.RegulationConfig = &regCfg
 		}
+		if config.ReportingBasisConfig != nil {
+			normalizedBasisCfg, err := validateAndNormalizeReportingBasisConfig(config.ReportingBasisConfig)
+			if err != nil {
+				return nil, err
+			}
+			prevRole := kb.ReportingBasisRole()
+			nextRole := types.ReportingBasisRole("")
+			if normalizedBasisCfg != nil {
+				nextRole = normalizedBasisCfg.Role
+			}
+			if prevRole != nextRole {
+				changedFields = append(changedFields, "reporting_basis_config")
+			}
+			kb.ReportingBasisConfig = normalizedBasisCfg
+		}
 		if config.ProfileConfig != nil {
 			profileWasEnabled = kb.ProfileConfig.IsEnabled()
 			kb.ProfileConfig = config.ProfileConfig
@@ -964,6 +984,22 @@ func (s *knowledgeBaseService) UpdateKnowledgeBase(ctx context.Context,
 
 	logger.Infof(ctx, "Knowledge base updated successfully, ID: %s, name: %s", kb.ID, kb.Name)
 	return kb, nil
+}
+
+// validateAndNormalizeReportingBasisConfig ensures ReportingBasisConfig.Role is
+// empty (clear), "standard", or "bank". Empty role normalizes to nil so DB stores NULL.
+func validateAndNormalizeReportingBasisConfig(cfg *types.ReportingBasisConfig) (*types.ReportingBasisConfig, error) {
+	if cfg == nil {
+		return nil, nil
+	}
+	role := types.ReportingBasisRole(strings.TrimSpace(string(cfg.Role)))
+	if role == "" {
+		return nil, nil
+	}
+	if !role.IsValid() {
+		return nil, apperrors.NewBadRequestError("invalid reporting_basis_config.role: must be empty, standard, or bank")
+	}
+	return &types.ReportingBasisConfig{Role: role}, nil
 }
 
 // updateStorageBackend preserves existing file locations. Echoing a binding is

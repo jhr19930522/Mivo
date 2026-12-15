@@ -257,16 +257,17 @@ type SyncTaskParams struct {
 	TagService           interfaces.KnowledgeTagService
 	DataSourceService    interfaces.DataSourceService
 	SpanTracker          service.SpanTracker
-	ChunkExtractor       interfaces.TaskHandler `name:"chunkExtractor"`
-	DataTableSummary     interfaces.TaskHandler `name:"dataTableSummary"`
-	ImageMultimodal      interfaces.TaskHandler `name:"imageMultimodal"`
-	KnowledgePostProcess interfaces.TaskHandler `name:"knowledgePostProcess"`
-	KnowledgeAutoTag     interfaces.TaskHandler `name:"knowledgeAutoTag"`
-	SpaceAutoTagBackfill interfaces.TaskHandler `name:"spaceAutoTagBackfill"`
-	KnowledgeRegulation  interfaces.TaskHandler `name:"knowledgeRegulation"`
-	KnowledgeTraining    interfaces.TaskHandler `name:"knowledgeTraining"`
-	KnowledgeBaseProfile interfaces.TaskHandler `name:"knowledgeBaseProfile"`
-	WikiIngest           interfaces.TaskHandler `name:"wikiIngest"`
+	ChunkExtractor       interfaces.TaskHandler        `name:"chunkExtractor"`
+	DataTableSummary     interfaces.TaskHandler        `name:"dataTableSummary"`
+	ImageMultimodal      interfaces.TaskHandler        `name:"imageMultimodal"`
+	KnowledgePostProcess interfaces.TaskHandler        `name:"knowledgePostProcess"`
+	KnowledgeAutoTag     interfaces.TaskHandler        `name:"knowledgeAutoTag"`
+	SpaceAutoTagBackfill interfaces.TaskHandler        `name:"spaceAutoTagBackfill"`
+	KnowledgeRegulation  interfaces.TaskHandler        `name:"knowledgeRegulation"`
+	KnowledgeTraining    interfaces.TaskHandler        `name:"knowledgeTraining"`
+	BasisImportService   interfaces.BasisImportService `optional:"true"`
+	KnowledgeBaseProfile interfaces.TaskHandler        `name:"knowledgeBaseProfile"`
+	WikiIngest           interfaces.TaskHandler        `name:"wikiIngest"`
 	TemporaryDocument    interfaces.TemporaryDocumentService
 	MemoryService        interfaces.MemoryService
 }
@@ -309,6 +310,9 @@ func RegisterSyncHandlers(params SyncTaskParams) {
 	if params.KnowledgeTraining != nil {
 		params.Executor.RegisterHandler(types.TypeRegulationSynthesize, params.KnowledgeTraining.Handle)
 		params.Executor.RegisterHandler(types.TypeRegulationMineNegatives, params.KnowledgeTraining.Handle)
+	}
+	if params.BasisImportService != nil {
+		params.Executor.RegisterHandler(types.TypeBasisAnalyze, params.BasisImportService.HandleBasisAnalyzeTask)
 	}
 	params.Executor.RegisterHandler(types.TypeKnowledgeBaseProfile, params.KnowledgeBaseProfile.Handle)
 	params.Executor.RegisterHandler(types.TypeDataSourceSync, params.DataSourceService.ProcessSync)

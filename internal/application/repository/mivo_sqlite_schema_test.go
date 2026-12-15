@@ -41,6 +41,16 @@ var mivoCoreModels = []mivoModelSpec{
 	{table: "golden_items", model: &types.GoldenItem{}},
 	{table: "training_exports", model: &types.TrainingExport{}},
 	{table: "model_versions", model: &types.ModelVersion{}},
+	{table: "space_source_banks", model: &types.SpaceSourceBank{}},
+	{table: "reporting_system_versions", model: &types.ReportingSystemVersion{}},
+	{table: "reporting_tables", model: &types.ReportingTable{}},
+	{table: "reporting_items", model: &types.ReportingItem{}},
+	{table: "reporting_item_correspondences", model: &types.ReportingItemCorrespondence{}},
+	{table: "bank_bases", model: &types.BankBasis{}},
+	{table: "basis_segments", model: &types.BasisSegment{}},
+	{table: "item_mappings", model: &types.ItemMapping{}},
+	{table: "basis_format_profiles", model: &types.BasisFormatProfile{}},
+	{table: "basis_import_jobs", model: &types.BasisImportJob{}},
 }
 
 func sqliteTableColumns(t *testing.T, db *gorm.DB, table string) map[string]bool {
@@ -123,20 +133,21 @@ func TestMivoSQLiteSchemaCoversAllGORMModelColumns(t *testing.T) {
 	// Verify live GORM Create + First round-trip for every core model against the shared DDL.
 	now := time.Now().UTC().Truncate(time.Second)
 	kb := &types.KnowledgeBase{
-		ID:                 uuid.NewString(),
-		Name:               "Engineering",
-		Type:               types.KnowledgeBaseTypeDocument,
-		SpaceType:          types.SpaceTypeDepartmentProject,
-		ExternalAPIEnabled: true,
-		IndexScheduleMode:  types.IndexScheduleModeCron,
-		IndexCronExpr:      "0 2 * * *",
-		TenantID:           1,
-		CreatorID:          "alice",
-		EmbeddingModelID:   "mivo-bge-m3-1024",
-		SummaryModelID:     "summary-model",
-		RegulationConfig:   &types.RegulationConfig{Enabled: true},
-		CreatedAt:          now,
-		UpdatedAt:          now,
+		ID:                   uuid.NewString(),
+		Name:                 "Engineering",
+		Type:                 types.KnowledgeBaseTypeDocument,
+		SpaceType:            types.SpaceTypeDepartmentProject,
+		ExternalAPIEnabled:   true,
+		IndexScheduleMode:    types.IndexScheduleModeCron,
+		IndexCronExpr:        "0 2 * * *",
+		TenantID:             1,
+		CreatorID:            "alice",
+		EmbeddingModelID:     "mivo-bge-m3-1024",
+		SummaryModelID:       "summary-model",
+		RegulationConfig:     &types.RegulationConfig{Enabled: true},
+		ReportingBasisConfig: &types.ReportingBasisConfig{Role: types.BasisRoleBank},
+		CreatedAt:            now,
+		UpdatedAt:            now,
 	}
 	require.NoError(t, db.Create(kb).Error)
 	var gotKB types.KnowledgeBase
@@ -146,6 +157,8 @@ func TestMivoSQLiteSchemaCoversAllGORMModelColumns(t *testing.T) {
 	assert.Equal(t, kb.IndexScheduleMode, gotKB.IndexScheduleMode)
 	assert.Equal(t, kb.IndexCronExpr, gotKB.IndexCronExpr)
 	assert.True(t, gotKB.IsRegulationModeEnabled())
+	assert.True(t, gotKB.IsBankBasisSpace())
+	assert.Equal(t, types.BasisRoleBank, gotKB.ReportingBasisRole())
 
 	effectiveDate := time.Date(2024, 5, 1, 0, 0, 0, 0, time.UTC)
 	effStatus := types.EffectivenessEffective
@@ -430,6 +443,230 @@ func TestMivoSQLiteSchemaCoversAllGORMModelColumns(t *testing.T) {
 	require.NotNil(t, gotMV.EvalReport)
 	assert.True(t, gotMV.EvalReport.GatePassed)
 	assert.InDelta(t, 0.85, gotMV.EvalReport.CandidateMRR10, 1e-9)
+
+	// Stage 1 Regulatory Reporting Basis tables (migration 000146)
+	srcBank := &types.SpaceSourceBank{
+		KnowledgeBaseID: kb.ID,
+		TenantID:        1,
+		RealName:        "示例银行",
+		Aliases:         types.StringSliceJSON{"示例商行", "示例易贷"},
+		CreatedAt:       now,
+		UpdatedAt:       now,
+	}
+	require.NoError(t, db.Create(srcBank).Error)
+	var gotSrcBank types.SpaceSourceBank
+	require.NoError(t, db.First(&gotSrcBank, "knowledge_base_id = ?", kb.ID).Error)
+	assert.Equal(t, "示例银行", gotSrcBank.RealName)
+	assert.Equal(t, types.StringSliceJSON{"示例商行", "示例易贷"}, gotSrcBank.Aliases)
+
+	sysVer := &types.ReportingSystemVersion{
+		ID:                  uuid.NewString(),
+		TenantID:            1,
+		KnowledgeBaseID:     kb.ID,
+		SystemCode:          types.SystemCodeEAST,
+		VersionLabel:        "EAST5.0",
+		EffectiveFrom:       &effectiveDate,
+		SourceKnowledgeIDs:  types.StringSliceJSON{doc.ID},
+		PendingVerification: false,
+		CreatedAt:           now,
+		UpdatedAt:           now,
+	}
+	require.NoError(t, db.Create(sysVer).Error)
+	var gotSysVer types.ReportingSystemVersion
+	require.NoError(t, db.First(&gotSysVer, "id = ?", sysVer.ID).Error)
+	assert.Equal(t, types.SystemCodeEAST, gotSysVer.SystemCode)
+	assert.Equal(t, "EAST5.0", gotSysVer.VersionLabel)
+	assert.Equal(t, types.StringSliceJSON{doc.ID}, gotSysVer.SourceKnowledgeIDs)
+
+	repTable := &types.ReportingTable{
+		ID:              uuid.NewString(),
+		TenantID:        1,
+		KnowledgeBaseID: kb.ID,
+		SystemVersionID: sysVer.ID,
+		Code:            "DGXDFHZ",
+		Name:            "对公信贷分户账",
+		CollectionScope: "表内对公信贷业务",
+		Frequency:       "月",
+		LoadType:        "全量",
+		Seq:             1,
+		SourceAnchor:    &types.BasisSourceAnchor{KnowledgeID: doc.ID, Sheet: "目录", Row: 3},
+		CreatedAt:       now,
+		UpdatedAt:       now,
+	}
+	require.NoError(t, db.Create(repTable).Error)
+	var gotRepTable types.ReportingTable
+	require.NoError(t, db.First(&gotRepTable, "id = ?", repTable.ID).Error)
+	assert.Equal(t, "对公信贷分户账", gotRepTable.Name)
+	assert.NotEmpty(t, gotRepTable.Pinyin)
+	assert.NotEmpty(t, gotRepTable.PinyinInitials)
+	require.NotNil(t, gotRepTable.SourceAnchor)
+	assert.Equal(t, "目录", gotRepTable.SourceAnchor.Sheet)
+
+	repItem1 := &types.ReportingItem{
+		ID:              uuid.NewString(),
+		TenantID:        1,
+		KnowledgeBaseID: kb.ID,
+		TableID:         repTable.ID,
+		Code:            "MXKMBH",
+		Name:            "明细科目编号",
+		NameEN:          "detail_subject_code",
+		DataFormat:      "C..60",
+		Definition:      "核算该笔信贷资产的明细会计科目编号",
+		Seq:             1,
+		SourceAnchor:    &types.BasisSourceAnchor{KnowledgeID: doc.ID, Sheet: "对公信贷分户账", Row: 6},
+		CreatedAt:       now,
+		UpdatedAt:       now,
+	}
+	repItem2 := &types.ReportingItem{
+		ID:              uuid.NewString(),
+		TenantID:        1,
+		KnowledgeBaseID: kb.ID,
+		TableID:         repTable.ID,
+		Code:            "DKYE",
+		Name:            "贷款余额",
+		DataFormat:      "N(20,2)",
+		Seq:             2,
+		CreatedAt:       now,
+		UpdatedAt:       now,
+	}
+	require.NoError(t, db.Create(repItem1).Error)
+	require.NoError(t, db.Create(repItem2).Error)
+	var gotRepItem types.ReportingItem
+	require.NoError(t, db.First(&gotRepItem, "id = ?", repItem1.ID).Error)
+	assert.Equal(t, "明细科目编号", gotRepItem.Name)
+	assert.NotEmpty(t, gotRepItem.Pinyin)
+	assert.NotEmpty(t, gotRepItem.PinyinInitials)
+	require.NotNil(t, gotRepItem.SourceAnchor)
+	assert.Equal(t, 6, gotRepItem.SourceAnchor.Row)
+
+	corr := &types.ReportingItemCorrespondence{
+		ID:              uuid.NewString(),
+		TenantID:        1,
+		KnowledgeBaseID: kb.ID,
+		FromItemID:      repItem1.ID,
+		ToItemID:        repItem2.ID,
+		FromVersionID:   sysVer.ID,
+		ToVersionID:     sysVer.ID,
+		Relation:        types.CorrespondenceDiffers,
+		DiffNote:        "口径存在差异",
+		CreatedAt:       now,
+		UpdatedAt:       now,
+	}
+	require.NoError(t, db.Create(corr).Error)
+	var gotCorr types.ReportingItemCorrespondence
+	require.NoError(t, db.First(&gotCorr, "id = ?", corr.ID).Error)
+	assert.Equal(t, types.CorrespondenceDiffers, gotCorr.Relation)
+
+	pubBy := "alice"
+	bankBasis := &types.BankBasis{
+		ID:               uuid.NewString(),
+		TenantID:         1,
+		KnowledgeBaseID:  kb.ID,
+		ReportingTableID: repTable.ID,
+		VersionNo:        1,
+		Status:           types.BasisStatusPublished,
+		EffectiveFrom:    &effectiveDate,
+		ChangeNote:       "初版发布",
+		CreatedBy:        "alice",
+		PublishedBy:      &pubBy,
+		PublishedAt:      &now,
+		CreatedAt:        now,
+		UpdatedAt:        now,
+	}
+	require.NoError(t, db.Create(bankBasis).Error)
+	var gotBankBasis types.BankBasis
+	require.NoError(t, db.First(&gotBankBasis, "id = ?", bankBasis.ID).Error)
+	assert.Equal(t, types.BasisStatusPublished, gotBankBasis.Status)
+	assert.Equal(t, 1, gotBankBasis.VersionNo)
+
+	seg := &types.BasisSegment{
+		ID:              uuid.NewString(),
+		TenantID:        1,
+		KnowledgeBaseID: kb.ID,
+		BankBasisID:     bankBasis.ID,
+		Seq:             1,
+		Name:            "票据贴现",
+		SourceSystems:   "票据系统",
+		CollectionScope: "贴现业务台账",
+		TechMainTable:   "ods_bill_discount",
+		CreatedAt:       now,
+		UpdatedAt:       now,
+	}
+	require.NoError(t, db.Create(seg).Error)
+	var gotSeg types.BasisSegment
+	require.NoError(t, db.First(&gotSeg, "id = ?", seg.ID).Error)
+	assert.Equal(t, "票据贴现", gotSeg.Name)
+
+	method := types.MappingMethodDirect
+	sat := types.BasisSatisfactionFull
+	mapping := &types.ItemMapping{
+		ID:              uuid.NewString(),
+		TenantID:        1,
+		KnowledgeBaseID: kb.ID,
+		SegmentID:       seg.ID,
+		ReportingItemID: repItem1.ID,
+		SourceSystem:    "核心系统",
+		Screen:          "分户账查询",
+		ScreenField:     "科目号",
+		MappingMethod:   &method,
+		Expression:      "t.acct_subject_no",
+		SourceFields: types.SourceFieldRefList{
+			{Table: "ods_core_acct", Field: "acct_subject_no", Label: "科目号"},
+		},
+		Satisfaction: &sat,
+		CreatedAt:    now,
+		UpdatedAt:    now,
+	}
+	require.NoError(t, db.Create(mapping).Error)
+	var gotMapping types.ItemMapping
+	require.NoError(t, db.First(&gotMapping, "id = ?", mapping.ID).Error)
+	require.NotNil(t, gotMapping.MappingMethod)
+	assert.Equal(t, types.MappingMethodDirect, *gotMapping.MappingMethod)
+	require.NotNil(t, gotMapping.Satisfaction)
+	assert.Equal(t, types.BasisSatisfactionFull, *gotMapping.Satisfaction)
+	require.Len(t, gotMapping.SourceFields, 1)
+	assert.Equal(t, "ods_core_acct", gotMapping.SourceFields[0].Table)
+
+	profile := &types.BasisFormatProfile{
+		ID:          uuid.NewString(),
+		TenantID:    1,
+		Name:        "EAST标准宽表",
+		Fingerprint: strings.Repeat("d", 64),
+		Plan:        types.JSONObjectMap{"layout": "column_block_segments"},
+		UseCount:    2,
+		CreatedAt:   now,
+		UpdatedAt:   now,
+	}
+	require.NoError(t, db.Create(profile).Error)
+	var gotProfile types.BasisFormatProfile
+	require.NoError(t, db.First(&gotProfile, "id = ?", profile.ID).Error)
+	assert.Equal(t, "column_block_segments", gotProfile.Plan["layout"])
+
+	jobPlan := types.JSONObjectMap{"version": float64(1)}
+	jobPreview := types.JSONObjectMap{"tables": float64(1)}
+	importJob := &types.BasisImportJob{
+		ID:              uuid.NewString(),
+		TenantID:        1,
+		KnowledgeBaseID: kb.ID,
+		Source:          types.BasisImportSourceKnowledge,
+		KnowledgeID:     &doc.ID,
+		Target:          types.BasisImportTargetBank,
+		Status:          types.BasisImportStatusAwaitingReview,
+		Plan:            &jobPlan,
+		Preview:         &jobPreview,
+		DeidentifyHits:  types.JSON(`[{"sheet":"S1","matched":"示例银行"}]`),
+		ProfileID:       &profile.ID,
+		CreatedBy:       "alice",
+		CreatedAt:       now,
+		UpdatedAt:       now,
+	}
+	require.NoError(t, db.Create(importJob).Error)
+	var gotImportJob types.BasisImportJob
+	require.NoError(t, db.First(&gotImportJob, "id = ?", importJob.ID).Error)
+	assert.Equal(t, types.BasisImportStatusAwaitingReview, gotImportJob.Status)
+	require.NotNil(t, gotImportJob.Plan)
+	assert.Equal(t, float64(1), (*gotImportJob.Plan)["version"])
+	assert.Contains(t, string(gotImportJob.DeidentifyHits), "示例银行")
 }
 
 var (
@@ -570,8 +807,8 @@ func TestMivoSQLiteSchemaMatchesMivoMigrations(t *testing.T) {
 	require.NoError(t, err)
 	sort.Strings(matches)
 
-	// Confirm baseline Mivo migrations 000138..000145 are all inspected.
-	requiredPrefixes := []string{"000138_", "000139_", "000140_", "000141_", "000142_", "000143_", "000144_", "000145_"}
+	// Confirm baseline Mivo migrations 000138..000146 are all inspected.
+	requiredPrefixes := []string{"000138_", "000139_", "000140_", "000141_", "000142_", "000143_", "000144_", "000145_", "000146_"}
 	for _, prefix := range requiredPrefixes {
 		found := false
 		for _, p := range matches {
@@ -639,7 +876,7 @@ func TestMivoSQLiteSchemaMatchesMivoMigrations(t *testing.T) {
 }
 
 var reInlineMivoCreateTable = regexp.MustCompile(
-	`(?i)CREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?(knowledge_bases|knowledges|space_members|member_api_keys|global_tag_dictionary|knowledge_tag_relations|regulation_clauses|supersede_candidates|clause_relations|citation_corrections|training_samples|golden_items|training_exports|model_versions)\s*\(`,
+	`(?i)CREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?(knowledge_bases|knowledges|space_members|member_api_keys|global_tag_dictionary|knowledge_tag_relations|regulation_clauses|supersede_candidates|clause_relations|citation_corrections|training_samples|golden_items|training_exports|model_versions|space_source_banks|reporting_system_versions|reporting_tables|reporting_items|reporting_item_correspondences|bank_bases|basis_segments|item_mappings|basis_format_profiles|basis_import_jobs)\s*\(`,
 )
 
 // TestMivoSQLiteNoDuplicateHandwrittenTestDDLs prevents handwritten SQLite DDL

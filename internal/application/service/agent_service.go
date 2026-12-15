@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"slices"
+	"sort"
 	"strings"
 
 	"github.com/Tencent/WeKnora/internal/agent"
@@ -15,6 +16,7 @@ import (
 	"github.com/Tencent/WeKnora/internal/agent/operations"
 	"github.com/Tencent/WeKnora/internal/agent/skills"
 	"github.com/Tencent/WeKnora/internal/agent/tools"
+	"github.com/Tencent/WeKnora/internal/anonymize"
 	"github.com/Tencent/WeKnora/internal/application/access"
 	"github.com/Tencent/WeKnora/internal/application/attachment"
 	"github.com/Tencent/WeKnora/internal/application/repository"
@@ -241,6 +243,120 @@ type agentService struct {
 	// mcpRevalidator re-lists saved MCP tool directories that may be out of
 	// date. It is shared by every agent engine so its cooldown spans turns.
 	mcpRevalidator *tools.MCPDirectoryRevalidator
+
+	// anonymizeService enforces ADR-0009 Line 2 scrubbing on every ToolRegistry
+	// built by CreateAgentEngine.
+	anonymizeService interfaces.AnonymizeService
+
+	// Regulatory reporting basis & clause relation dependencies (wired via setters
+	// so NewAgentService signature remains backward-compatible).
+	reportingBasisRepo interfaces.ReportingBasisRepository
+	clauseRelationRepo interfaces.ClauseRelationRepository
+	regulationRepo     interfaces.RegulationRepository
+	knowledgeRepo      interfaces.KnowledgeRepository
+	spaceMemberService interfaces.SpaceMemberService
+	kbShareService     interfaces.KBShareService
+}
+
+// SetAnonymizeService configures ADR-0009 Line 2 output scrubbing for all agent
+// tool executions created by this service.
+func (s *agentService) SetAnonymizeService(svc interfaces.AnonymizeService) {
+	if s == nil {
+		return
+	}
+	s.anonymizeService = svc
+}
+
+// SetReportingBasisRepository wires the Reporting Basis repository used by
+// search_reporting_items and get_reporting_basis tools (ADR-0011, ADR-0012).
+func (s *agentService) SetReportingBasisRepository(repo interfaces.ReportingBasisRepository) {
+	if s == nil {
+		return
+	}
+	s.reportingBasisRepo = repo
+}
+
+// SetClauseRelationRepository wires the Clause Relation repository used by
+// search_knowledge for 1-2 hop ACL-filtered related clause expansion.
+func (s *agentService) SetClauseRelationRepository(repo interfaces.ClauseRelationRepository) {
+	if s == nil {
+		return
+	}
+	s.clauseRelationRepo = repo
+}
+
+// SetRegulationRepository wires the Regulation repository used alongside
+// clauseRelationRepo during related clause expansion.
+func (s *agentService) SetRegulationRepository(repo interfaces.RegulationRepository) {
+	if s == nil {
+		return
+	}
+	s.regulationRepo = repo
+}
+
+// SetKnowledgeRepository wires the Knowledge repository used alongside
+// clauseRelationRepo for fail-closed Space ACL and Effectiveness Status checks.
+func (s *agentService) SetKnowledgeRepository(repo interfaces.KnowledgeRepository) {
+	if s == nil {
+		return
+	}
+	s.knowledgeRepo = repo
+}
+
+// SetSpaceMemberService wires Space Role lookup used by get_reporting_basis for
+// Q-C fail-closed read permission checks on referenced Standard Basis Spaces.
+func (s *agentService) SetSpaceMemberService(svc interfaces.SpaceMemberService) {
+	if s == nil {
+		return
+	}
+	s.spaceMemberService = svc
+}
+
+// SetKBShareService wires KB share lookup used alongside spaceMemberService for
+// Q-C fail-closed read permission checks on shared Standard Basis Spaces.
+func (s *agentService) SetKBShareService(svc interfaces.KBShareService) {
+	if s == nil {
+		return
+	}
+	s.kbShareService = svc
+}
+
+// canCallerReadStandardSpace implements Q-C fail-closed authorization for a
+// Standard Basis Space referenced by a Bank Basis: returns true when the Space
+// is already in the authorized SearchTargets, or when access.ResolveKB grants
+// Viewer+ permission on standardKBID.
+func (s *agentService) canCallerReadStandardSpace(
+	ctx context.Context,
+	targets types.SearchTargets,
+	standardKBID string,
+) bool {
+	standardKBID = strings.TrimSpace(standardKBID)
+	if standardKBID == "" {
+		return false
+	}
+	if targets.ContainsKB(standardKBID) {
+		return true
+	}
+	if s == nil || s.knowledgeBaseService == nil {
+		return false
+	}
+	caller := types.CallerFromContext(ctx)
+	if caller.TenantID == 0 {
+		return false
+	}
+	stdKB, err := s.knowledgeBaseService.GetKnowledgeBaseByIDOnly(ctx, standardKBID)
+	if err != nil || stdKB == nil {
+		return false
+	}
+	var spaceRoles access.SpaceRoleLookup
+	if s.spaceMemberService != nil {
+		spaceRoles = s.spaceMemberService
+	}
+	grant, err := access.ResolveKB(ctx, access.KBRequest{
+		Caller:     caller,
+		SpaceRoles: spaceRoles,
+	}, stdKB, types.OrgRoleViewer, s.kbShareService, nil)
+	return err == nil && grant != nil && grant.SpaceRole.HasPermission(types.SpaceRoleViewer)
 }
 
 // shellJobSource is the part of *ShellJobService the agent asks about
@@ -365,6 +481,9 @@ func (s *agentService) CreateAgentEngine(
 
 	// 2. Build tool registry
 	toolRegistry := tools.NewToolRegistry()
+	if s.anonymizeService != nil {
+		toolRegistry.SetAnonymizeService(s.anonymizeService)
+	}
 	if config.MaxToolOutputChars > 0 {
 		toolRegistry.SetMaxToolOutputSize(config.MaxToolOutputChars)
 	}
@@ -1403,6 +1522,8 @@ func (s *agentService) registerTools(
 	var hasVectorKB bool
 	var hasGraphKB bool
 	var wikiKBIDs []string
+	var bankKBIDs []string
+	resolvedBasisKBs := make(map[string]*types.KnowledgeBase, len(config.SearchTargets))
 	wikiRoutes := tools.NewWikiRouteResolver()
 	for _, target := range config.SearchTargets {
 		if target == nil || target.KnowledgeBaseID == "" {
@@ -1411,6 +1532,12 @@ func (s *agentService) registerTools(
 		kb, err := snapshot.resolve(ctx, target.KnowledgeBaseID, false)
 		if err != nil {
 			continue
+		}
+		if kb != nil {
+			resolvedBasisKBs[kb.ID] = kb
+			if kb.ReportingBasisConfig.IsBank() {
+				bankKBIDs = append(bankKBIDs, kb.ID)
+			}
 		}
 		if kb.IsVectorEnabled() || kb.IsKeywordEnabled() {
 			hasVectorKB = true
@@ -1422,6 +1549,9 @@ func (s *agentService) registerTools(
 			wikiKBIDs = append(wikiKBIDs, kb.ID)
 		}
 	}
+	bankKBIDs = dedupStrings(bankKBIDs)
+	sort.Strings(bankKBIDs)
+	basisAliasBook := anonymize.NewAliasBook(bankKBIDs)
 	wikiKBIDs = dedupStrings(wikiKBIDs)
 	wikiScopes := tools.NewWikiScopesFromSearchTargets(config.SearchTargets, wikiKBIDs)
 	// Narrow to the KBs that survived scope resolution. Build a fresh slice
@@ -1446,13 +1576,15 @@ func (s *agentService) registerTools(
 	if !hasKnowledge {
 		filteredTools := make([]string, 0)
 		kbTools := map[string]bool{
-			tools.ToolSearchKnowledge:     true,
-			tools.ToolReadDocument:        true,
-			tools.ToolListDocuments:       true,
-			tools.ToolQueryKnowledgeGraph: true,
-			tools.ToolDatabaseQuery:       true,
-			tools.ToolDataAnalysis:        true,
-			tools.ToolDataSchema:          true,
+			tools.ToolSearchKnowledge:      true,
+			tools.ToolReadDocument:         true,
+			tools.ToolListDocuments:        true,
+			tools.ToolSearchReportingItems: true,
+			tools.ToolGetReportingBasis:    true,
+			tools.ToolQueryKnowledgeGraph:  true,
+			tools.ToolDatabaseQuery:        true,
+			tools.ToolDataAnalysis:         true,
+			tools.ToolDataSchema:           true,
 			// Wiki tools also require at least one KB in scope.
 			tools.ToolWikiReadPage:    true,
 			tools.ToolWikiSearch:      true,
@@ -1610,7 +1742,7 @@ func (s *agentService) registerTools(
 			}
 			toolToRegister = tools.NewAskUserTool(asker)
 		case tools.ToolSearchKnowledge:
-			toolToRegister = tools.NewSearchKnowledgeTool(
+			searchTool := tools.NewSearchKnowledgeTool(
 				s.knowledgeBaseService,
 				s.knowledgeService,
 				s.chunkService,
@@ -1619,10 +1751,36 @@ func (s *agentService) registerTools(
 				s.cfg,
 			).WithContextImages(config.ChatModelSupportsVision).
 				WithRegulationFilter(config.RegulationFilter)
+			if s.clauseRelationRepo != nil {
+				searchTool = searchTool.WithClauseExpansion(s.clauseRelationRepo, s.regulationRepo, s.knowledgeRepo)
+			}
+			toolToRegister = searchTool
 		case tools.ToolReadDocument:
-			toolToRegister = tools.NewReadDocumentTool(s.knowledgeService, s.chunkService, config.SearchTargets)
+			toolToRegister = tools.NewReadDocumentTool(s.knowledgeService, s.chunkService, config.SearchTargets).
+				WithRegulationFilter(config.RegulationFilter)
 		case tools.ToolListDocuments:
-			toolToRegister = tools.NewListDocumentsTool(s.knowledgeService, config.SearchTargets)
+			toolToRegister = tools.NewListDocumentsTool(s.knowledgeService, config.SearchTargets).
+				WithRegulationFilter(config.RegulationFilter)
+		case tools.ToolSearchReportingItems:
+			if s.reportingBasisRepo == nil {
+				logger.Warnf(ctx, "search_reporting_items not registered: reporting basis repository is not configured")
+				continue
+			}
+			toolToRegister = tools.NewSearchReportingItemsTool(s.reportingBasisRepo, config.SearchTargets)
+		case tools.ToolGetReportingBasis:
+			if s.reportingBasisRepo == nil {
+				logger.Warnf(ctx, "get_reporting_basis not registered: reporting basis repository is not configured")
+				continue
+			}
+			toolToRegister = tools.NewGetReportingBasisTool(
+				s.reportingBasisRepo,
+				s.knowledgeBaseService,
+				config.SearchTargets,
+			).WithAliasBook(basisAliasBook).
+				WithResolvedKnowledgeBases(resolvedBasisKBs).
+				WithStandardAccessCheck(func(checkCtx context.Context, standardKBID string) bool {
+					return s.canCallerReadStandardSpace(checkCtx, config.SearchTargets, standardKBID)
+				})
 		case tools.ToolQueryKnowledgeGraph:
 			var chunkRepo interfaces.ChunkRepository
 			if s.chunkService != nil {

@@ -7,6 +7,7 @@ import type {
   RegulationConfig,
   RegulationMetaSource,
 } from '../regulation';
+import type { ReportingBasisConfig } from '../basis';
 import { buildListKnowledgeFilesQuery } from './knowledgeFileListQuery';
 import { withKnowledgeReadContext, type KnowledgeReadOptions } from './knowledgeReadOptions';
 export type { KnowledgeReadOptions } from './knowledgeReadOptions';
@@ -16,9 +17,11 @@ export type {
   RegulationConfig,
   RegulationMetaSource,
 } from '../regulation';
+export type { ReportingBasisConfig } from '../basis';
 
 export interface SpaceRegulationFields {
   regulation_config?: RegulationConfig;
+  reporting_basis_config?: ReportingBasisConfig | null;
 }
 
 export interface KnowledgeRegulationFields {
@@ -361,6 +364,7 @@ export function createKnowledgeBase(data: {
   summary_model_id?: string;
   auto_tag_config?: { enabled: boolean; model_id?: string; max_tags?: number; skip_if_tagged?: boolean };
   regulation_config?: RegulationConfig;
+  reporting_basis_config?: ReportingBasisConfig | null;
   // Opt-in binding to a specific tenant-owned VectorStore. Omit (or
   // send undefined / empty string) to fall back to the env-configured
   // store. Immutable after creation — UpdateKnowledgeBase intentionally
@@ -431,6 +435,7 @@ export function updateKnowledgeBase(id: string, data: {
     };
     auto_tag_config?: { enabled: boolean; model_id?: string; max_tags?: number; skip_if_tagged?: boolean };
     regulation_config?: RegulationConfig;
+    reporting_basis_config?: ReportingBasisConfig | null;
     profile_config?: KnowledgeBaseProfileConfig;
     index_schedule_mode?: 'realtime' | 'cron';
     index_cron_expr?: string;

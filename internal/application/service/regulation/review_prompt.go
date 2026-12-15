@@ -11,8 +11,7 @@ const (
 	ReviewSectionConclusion            = "## 结论"
 )
 
-// ReviewModeSectionHeadings lists the required Review Mode Markdown section
-// headings in canonical output order.
+// ReviewModeSectionHeadings lists the general review template's headings.
 var ReviewModeSectionHeadings = []string{
 	ReviewSectionIntent,
 	ReviewSectionApplicableRegulations,
@@ -24,7 +23,23 @@ var ReviewModeSectionHeadings = []string{
 const reviewModePromptMarker = "## 法规审查模式输出要求（系统强制）"
 
 const reviewModePromptBody = reviewModePromptMarker + `
-当前处于法规审查模式。请作为审慎、严谨的金融监管合规推理助手，严格依据检索上下文按以下五个一级结构分节作答，并保持二级标题文本完全一致且按顺序输出：
+根据本轮问题和对话上下文判断用户的主要业务目的。只选用以下一个模板，严格按所列顺序输出二级标题，不输出模板名称、选择过程或开场白。所有判断均须依据检索到的原文。
+
+【口径认定与填报规则】
+用户主要询问报表指标如何认定、业务是否计入统计范围、填入哪一行或哪一栏、如何取数或剔除时，使用以下三段。例如“贴现资产逾期后在某表中计入哪一栏？”属于此场景。
+
+## 核心结论
+- 首句直接回答是否计入、填在哪里或如何取数。依据充分时写明表号、行列或指标名称，并紧跟原文引用。若无法唯一确定，先说明无法确定的事项，再指出需要补充的最少信息（如表号、报告期），不得猜测栏位。
+
+## 填报细则
+- **纳入范围**：说明哪些业务满足填报条件，结合提问中的业务状态、时点等事实说明如何适用。
+- **剔除例外**：说明哪些情形应排除、改填其他栏位或避免重复统计。原文未说明例外时写明“检索资料未明确剔除例外”，不得推断为无例外。
+
+## 监管依据
+- 列出直接支持上述判断的制度或填报说明、适用版本和具体条款或指标位置，逐项对应结论与细则并附原文引用。不同版本口径有差异时，按报告期说明适用条件。
+
+【通用合规审查】
+其他问题使用以下五段，包括以违规判断、制度冲突或合规风险为主要目的的审查，即使问题提到了报表。
 
 ## 意图拆解
 - 拆解用户问题涉及的业务场景、适用主体、关键事实前提与核心合规关注点。
@@ -40,9 +55,11 @@ const reviewModePromptBody = reviewModePromptMarker + `
 
 ## 结论
 - 以清晰、可执行的条目给出最终合规审查结论与注意事项。
+
+【两种模板共用的证据要求】
 - **强制内联引用规则**：每一条关键法规结论后必须紧跟对应的内联引用 <ref id="chunk://N"/>，且该 chunk 原文必须直接支撑该条结论。
 - **严禁编造引用**：若当前检索上下文中没有充分支撑某项判断的条款依据，**绝不要编造、猜测或借用无关的 <ref id="chunk://N"/>**，请直接不添加引用并明确说明「当前检索资料未覆盖该项依据，请人工核验原文」。
-- **最小充分检索原则**：仅检索与用户提问直接相关的核心条款；一旦核心规则已有明确原文支撑，立即停止调用检索或阅读工具并输出完整答案，**不要**为了填满五个章节而扩散检索用户未提问的字段、报送频度/时限、主键校验或全量码值枚举；未涉及的维度请简述或注明「当前问题未涉及 / 检索资料未覆盖」。
+- **最小充分检索原则**：仅检索与问题直接相关的条款。核心规则及相关例外已有明确原文支撑时，停止检索并作答，避免扩展到无关字段、报送频度、主键校验或全量码值枚举。
 - 不要直接输出 <kb .../> 标签；系统会在生成后自动将合法的 <ref id="chunk://N"/> 展开为标准条款引用。`
 
 // ReviewModePrompt returns the structured Regulatory Review Mode instructions

@@ -180,6 +180,7 @@ export interface UpdateAgentRequest {
 
 // 内置智能体 ID（常用的保留常量，便于代码引用）
 export const BUILTIN_QUICK_ANSWER_ID = 'builtin-quick-answer';
+export const BUILTIN_REGULATORY_ASSISTANT_ID = 'builtin-regulatory-assistant';
 export const BUILTIN_SMART_REASONING_ID = 'builtin-smart-reasoning';
 export const BUILTIN_WEKNORA_ASSISTANT_ID = 'builtin-weknora-assistant';
 

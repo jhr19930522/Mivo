@@ -3,6 +3,7 @@ package handler
 import (
 	"context"
 	"encoding/json"
+	stderrors "errors"
 	"fmt"
 	"net/http"
 	"strconv"
@@ -593,7 +594,7 @@ func (h *CustomAgentHandler) PatchAgent(c *gin.Context) {
 		_ = c.Error(errors.NewInternalServerError("Failed to update agent"))
 		return
 	}
-	if patch.WebSearchProviderID != nil && *patch.WebSearchProviderID != "" {
+	if !types.IsBuiltinToolsLocked(id) && patch.WebSearchProviderID != nil && *patch.WebSearchProviderID != "" {
 		if h.webSearchProviders == nil {
 			_ = c.Error(errors.NewServiceUnavailableError("Search provider lookup unavailable"))
 			return
@@ -620,7 +621,9 @@ func (h *CustomAgentHandler) PatchAgent(c *gin.Context) {
 	}
 	// Skills already saved are not re-checked: a skill uninstalled since must
 	// not block an unrelated change such as a rename.
-	if patch.SkillsSelectionMode != nil || patch.SelectedSkills != nil {
+	// Locked built-in agents skip the early 400 checks so attempts to enable
+	// skills reach UpdateAgent and return 403 Forbidden (ADR-0012).
+	if !types.IsBuiltinToolsLocked(id) && (patch.SkillsSelectionMode != nil || patch.SelectedSkills != nil) {
 		if (req.Config.SkillsSelectionMode == "all" || req.Config.SkillsSelectionMode == "selected") &&
 			skillTarget == "" {
 			_ = c.Error(errors.NewBadRequestError("Choose a sandbox in the agent editor before selecting skills"))
@@ -673,9 +676,12 @@ func (h *CustomAgentHandler) saveAgentUpdate(c *gin.Context, id string, req Upda
 		_ = c.Error(err)
 		return
 	}
-	if err := h.validateAgentSandboxConfig(ctx, req.Config); err != nil {
-		_ = c.Error(err)
-		return
+	toolsLocked := types.IsBuiltinToolsLocked(id)
+	if !toolsLocked {
+		if err := h.validateAgentSandboxConfig(ctx, req.Config); err != nil {
+			_ = c.Error(err)
+			return
+		}
 	}
 	if err := normalizeAgentReasoningEffort(&req.Config); err != nil {
 		_ = c.Error(err)
@@ -685,7 +691,7 @@ func (h *CustomAgentHandler) saveAgentUpdate(c *gin.Context, id string, req Upda
 	existing, err := h.service.GetAgentByID(ctx, id)
 	if err != nil {
 		logger.ErrorWithFields(ctx, err, map[string]interface{}{"agent_id": id})
-		if err == service.ErrAgentNotFound {
+		if stderrors.Is(err, service.ErrAgentNotFound) {
 			_ = c.Error(errors.NewNotFoundError("Agent not found"))
 			return
 		}
@@ -696,10 +702,16 @@ func (h *CustomAgentHandler) saveAgentUpdate(c *gin.Context, id string, req Upda
 		_ = c.Error(err)
 		return
 	}
-	toolWarnings, err := checkAgentAllowedTools(existing.Config.AllowedTools, &req.Config)
-	if err != nil {
-		_ = c.Error(err)
-		return
+	var toolWarnings *allowedToolsWarnings
+	// Locked built-in agents must not have switch-managed tools (e.g. web_search,
+	// shell_exec) silently dropped before UpdateAgent checks the lock; any
+	// deviation from the locked tool set must fail with 403 Forbidden (ADR-0012).
+	if !toolsLocked {
+		toolWarnings, err = checkAgentAllowedTools(existing.Config.AllowedTools, &req.Config)
+		if err != nil {
+			_ = c.Error(err)
+			return
+		}
 	}
 
 	// Only a sent avatar is validated: nil means the caller never touched the
@@ -737,14 +749,16 @@ func (h *CustomAgentHandler) saveAgentUpdate(c *gin.Context, id string, req Upda
 		logger.ErrorWithFields(ctx, err, map[string]interface{}{
 			"agent_id": id,
 		})
-		switch err {
-		case service.ErrAgentNotFound:
+		switch {
+		case stderrors.Is(err, service.ErrAgentNotFound):
 			c.Error(errors.NewNotFoundError("Agent not found"))
-		case service.ErrCannotModifyBuiltin:
+		case stderrors.Is(err, service.ErrCannotModifyBuiltin):
 			c.Error(errors.NewForbiddenError("Cannot modify built-in agent"))
-		case service.ErrAgentNameRequired:
+		case stderrors.Is(err, service.ErrBuiltinAgentToolsLocked):
+			c.Error(errors.NewForbiddenError("Cannot modify locked built-in agent tools or capabilities"))
+		case stderrors.Is(err, service.ErrAgentNameRequired):
 			c.Error(errors.NewBadRequestError(err.Error()))
-		case service.ErrAgentKBScopeNotShareable:
+		case stderrors.Is(err, service.ErrAgentKBScopeNotShareable):
 			_ = c.Error(errors.NewForbiddenError(err.Error()))
 		default:
 			// Reached only after the typed sentinels and *errors.AppError above, so

@@ -821,8 +821,10 @@ onMounted(async () => {
 .login-layout {
   display: flex;
   width: 100%;
-  min-height: 100%;
+  height: 100%;
+  max-height: 100dvh;
   overflow: hidden;
+  box-sizing: border-box;
   position: relative;
   background: linear-gradient(225deg, #022c22 0%, #064e3b 15%, #065f46 25%, #047857 38%, #059669 50%, #07C05F 65%, #10B981 78%, #34D399 90%, #6EE7B7 100%);
 
@@ -1052,8 +1054,9 @@ onMounted(async () => {
 .showcase-section {
   flex: 0 0 52%;
   display: flex;
-  align-items: flex-end;
-  padding: 100px 30px 100px 50px;
+  align-items: center;
+  min-height: 0;
+  padding: clamp(72px, 8vh, 100px) 30px clamp(24px, 4vh, 56px) 50px;
   box-sizing: border-box;
   position: relative;
 }
@@ -1061,11 +1064,13 @@ onMounted(async () => {
 .showcase-content {
   width: 100%;
   max-width: 600px;
+  max-height: 100%;
+  min-height: 0;
   position: relative;
   z-index: 2;
   display: flex;
   flex-direction: column;
-  margin-bottom: 60px;
+  margin-bottom: 0;
 }
 
 .showcase-subtitle {
@@ -1081,7 +1086,7 @@ onMounted(async () => {
 .showcase-description {
   font-size: var(--app-text-lg);
   color: rgba(255, 255, 255, 0.8);
-  margin: 0 0 28px 0;
+  margin: 0 0 clamp(12px, 2vh, 24px) 0;
   font-family: var(--app-font-family);
   line-height: 1.5;
 }
@@ -1089,7 +1094,7 @@ onMounted(async () => {
 .feature-tags {
   display: flex;
   gap: 12px;
-  margin-bottom: 40px;
+  margin-bottom: clamp(14px, 2.5vh, 32px);
   flex-wrap: wrap;
 }
 
@@ -1107,7 +1112,8 @@ onMounted(async () => {
 /* Carousel */
 .carousel-container {
   width: 100%;
-  margin-top: 48px;
+  min-height: 0;
+  margin-top: clamp(8px, 2vh, 32px);
 }
 
 .screenshot-swiper {
@@ -1155,7 +1161,8 @@ onMounted(async () => {
 
 .slide-image {
   width: 100%;
-  height: 100%;
+  height: auto;
+  max-height: clamp(220px, 44vh, 420px);
   display: block;
   object-fit: contain;
 }
@@ -1164,9 +1171,10 @@ onMounted(async () => {
 .form-section {
   flex: 0 0 48%;
   display: flex;
-  align-items: flex-end;
+  align-items: center;
   justify-content: center;
-  padding: 112px 50px 100px 30px;
+  min-height: 0;
+  padding: clamp(72px, 8vh, 100px) 50px clamp(24px, 4vh, 56px) 30px;
   box-sizing: border-box;
   position: relative;
 }
@@ -1174,9 +1182,16 @@ onMounted(async () => {
 .form-panel {
   width: 100%;
   max-width: 480px;
-  margin-bottom: 60px;
+  max-height: 100%;
+  overflow-y: auto;
+  scrollbar-width: none;
+  margin-bottom: 0;
   position: relative;
   z-index: 2;
+
+  &::-webkit-scrollbar {
+    display: none;
+  }
 }
 
 .header-logo {
@@ -1306,7 +1321,7 @@ onMounted(async () => {
 .form-card {
   background: rgba(255, 255, 255, 0.97);
   border-radius: 16px;
-  padding: 40px;
+  padding: clamp(24px, 3.2vh, 40px) 40px;
   box-shadow: 0 10px 40px rgba(0, 0, 0, 0.15);
   box-sizing: border-box;
   border: none;
@@ -1366,7 +1381,7 @@ onMounted(async () => {
 
 .form-header {
   text-align: center;
-  margin-bottom: 32px;
+  margin-bottom: clamp(16px, 2.4vh, 32px);
 }
 
 .form-title {
@@ -1496,7 +1511,7 @@ onMounted(async () => {
   }
 
   :deep(.t-form-item) {
-    margin-bottom: 18px;
+    margin-bottom: clamp(12px, 1.8vh, 18px);
 
     &:last-child {
       margin-bottom: 0;
@@ -1514,7 +1529,7 @@ onMounted(async () => {
   font-size: var(--app-text-xl);
   font-weight: 500;
   font-family: var(--app-font-family);
-  margin: 20px 0 16px 0;
+  margin: clamp(12px, 1.8vh, 20px) 0 clamp(10px, 1.5vh, 16px) 0;
 }
 
 .oidc-divider {
@@ -1578,13 +1593,13 @@ onMounted(async () => {
 }
 
 .login-features {
-  margin-top: 20px;
+  margin-top: clamp(12px, 2vh, 20px);
   padding: 0;
 
   .feature-item {
     display: flex;
     align-items: center;
-    margin-bottom: 12px;
+    margin-bottom: clamp(6px, 1vh, 12px);
     font-size: var(--app-text-md);
     color: var(--td-text-color-secondary);
     font-family: var(--app-font-family);
@@ -1656,8 +1671,18 @@ onMounted(async () => {
 @media (max-width: 768px) {
   .login-layout {
     flex-direction: column;
+    height: auto;
+    max-height: none;
+    min-height: 100dvh;
+    overflow-x: hidden;
+    overflow-y: auto;
+    scrollbar-width: none;
     padding-top: 64px;
     box-sizing: border-box;
+
+    &::-webkit-scrollbar {
+      display: none;
+    }
   }
 
   .knowledge-node:nth-of-type(n + 9) {

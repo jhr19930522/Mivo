@@ -147,4 +147,69 @@ func TestListPagedKnowledge_RegulationFiltersAndMultiPageCounts(t *testing.T) {
 		assert.Equal(t, int64(0), total)
 		assert.Empty(t, rows)
 	})
+
+	t.Run("RegulationFilter excludes repealed and not_yet_effective at SQL layer while keeping NULL with zero pagination holes", func(t *testing.T) {
+		// Seeded docs: doc-1..4 (effective), doc-5 (repealed), doc-6 (partially_amended),
+		// doc-7 (not_yet_effective), doc-8 (NULL), doc-legacy-empty (NULL).
+		// Expected visible under default RegulationFilter: 7 docs (all except doc-5 and doc-7).
+		p1, total1, err := repo.ListPagedKnowledgeByKnowledgeBaseID(
+			ctx, tenantID, kbID,
+			&types.Pagination{Page: 1, PageSize: 3},
+			types.KnowledgeListFilter{
+				RegulationFilter: &types.RegulationFilter{},
+				SortBy:           types.KnowledgeListSortByCreatedAt,
+				SortOrder:        types.KnowledgeListSortAscending,
+			},
+		)
+		require.NoError(t, err)
+		assert.Equal(t, int64(7), total1)
+		require.Len(t, p1, 3)
+		assert.Equal(t, []string{"doc-1", "doc-2", "doc-3"}, []string{p1[0].ID, p1[1].ID, p1[2].ID})
+
+		p2, total2, err := repo.ListPagedKnowledgeByKnowledgeBaseID(
+			ctx, tenantID, kbID,
+			&types.Pagination{Page: 2, PageSize: 3},
+			types.KnowledgeListFilter{
+				RegulationFilter: &types.RegulationFilter{},
+				SortBy:           types.KnowledgeListSortByCreatedAt,
+				SortOrder:        types.KnowledgeListSortAscending,
+			},
+		)
+		require.NoError(t, err)
+		assert.Equal(t, int64(7), total2)
+		require.Len(t, p2, 3)
+		// Skips doc-5 (repealed) and doc-7 (not_yet_effective) cleanly without holes!
+		assert.Equal(t, []string{"doc-4", "doc-6", "doc-8"}, []string{p2[0].ID, p2[1].ID, p2[2].ID})
+
+		p3, total3, err := repo.ListPagedKnowledgeByKnowledgeBaseID(
+			ctx, tenantID, kbID,
+			&types.Pagination{Page: 3, PageSize: 3},
+			types.KnowledgeListFilter{
+				RegulationFilter: &types.RegulationFilter{},
+				SortBy:           types.KnowledgeListSortByCreatedAt,
+				SortOrder:        types.KnowledgeListSortAscending,
+			},
+		)
+		require.NoError(t, err)
+		assert.Equal(t, int64(7), total3)
+		require.Len(t, p3, 1)
+		assert.Equal(t, "doc-legacy-empty", p3[0].ID)
+
+		// Opt-in include_repealed with business_lines narrows cleanly.
+		optedIn, totalOptedIn, err := repo.ListPagedKnowledgeByKnowledgeBaseID(
+			ctx, tenantID, kbID,
+			&types.Pagination{Page: 1, PageSize: 10},
+			types.KnowledgeListFilter{
+				RegulationFilter: &types.RegulationFilter{
+					IncludeRepealed: true,
+					BusinessLines:   []string{"信贷"},
+				},
+				SortBy:    types.KnowledgeListSortByCreatedAt,
+				SortOrder: types.KnowledgeListSortAscending,
+			},
+		)
+		require.NoError(t, err)
+		assert.Equal(t, int64(4), totalOptedIn)
+		assert.Equal(t, []string{"doc-1", "doc-2", "doc-4", "doc-5"}, []string{optedIn[0].ID, optedIn[1].ID, optedIn[2].ID, optedIn[3].ID})
+	})
 }

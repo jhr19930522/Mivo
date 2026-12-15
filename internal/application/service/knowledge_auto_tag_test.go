@@ -425,3 +425,114 @@ func TestAutoTagHandleFeedsOCRChunksToClassifier(t *testing.T) {
 		"the placeholder itself is still part of the document")
 	assert.Equal(t, []string{"tag-a"}, fixture.repo.added)
 }
+
+type autoTagDictServiceStub struct {
+	interfaces.TagDictionaryService
+	baseURL    string
+	modelName  string
+	apiKey     string
+	configured bool
+}
+
+func (s *autoTagDictServiceStub) ResolveAutoTagLLMSettings(context.Context) (string, string, string, bool, error) {
+	return s.baseURL, s.modelName, s.apiKey, s.configured, nil
+}
+
+type autoTagMatchingModelServiceStub struct {
+	interfaces.ModelService
+	models       []*types.Model
+	chatByID     map[string]chat.Chat
+	requestedIDs []string
+}
+
+func (s *autoTagMatchingModelServiceStub) ListModels(context.Context) ([]*types.Model, error) {
+	return s.models, nil
+}
+
+func (s *autoTagMatchingModelServiceStub) GetChatModel(_ context.Context, modelID string) (chat.Chat, error) {
+	s.requestedIDs = append(s.requestedIDs, modelID)
+	return s.chatByID[modelID], nil
+}
+
+func TestResolveAutoTagModelReusesMatchingRegisteredModel(t *testing.T) {
+	expectedClient := &autoTagChatModel{response: `{"matches":[]}`}
+	modelSvc := &autoTagMatchingModelServiceStub{
+		models: []*types.Model{
+			{
+				ID:     "other-key-model",
+				Name:   "deepseek-v4.1-flash",
+				Type:   types.ModelTypeKnowledgeQA,
+				Source: types.ModelSourceRemote,
+				Status: types.ModelStatusActive,
+				Parameters: types.ModelParameters{
+					BaseURL: "https://opencode.ai/inference/go/openai/v1/",
+					APIKey:  "different-secret",
+				},
+			},
+			{
+				ID:     "opencode-go-deepseek-v4-1-flash",
+				Name:   "deepseek-v4.1-flash",
+				Type:   types.ModelTypeKnowledgeQA,
+				Source: types.ModelSourceRemote,
+				Status: types.ModelStatusActive,
+				Parameters: types.ModelParameters{
+					BaseURL:       "HTTPS://OpenCode.ai/inference/go/openai/v1/",
+					APIKey:        "matching-secret",
+					CustomHeaders: map[string]string{"x-opencode-session": "sess"},
+				},
+			},
+		},
+		chatByID: map[string]chat.Chat{
+			"opencode-go-deepseek-v4-1-flash": expectedClient,
+		},
+	}
+	svc := &KnowledgeAutoTagService{
+		tagDictSvc: &autoTagDictServiceStub{
+			baseURL:    "https://opencode.ai/inference/go/openai/v1",
+			modelName:  "deepseek-v4.1-flash",
+			apiKey:     "matching-secret",
+			configured: true,
+		},
+		modelService: modelSvc,
+	}
+	ctx := types.WithExecutionTenant(context.Background(), 10000)
+	client, modelID, err := svc.resolveAutoTagModel(ctx, &types.KnowledgeBase{}, &types.AutoTagConfig{Enabled: true})
+	require.NoError(t, err)
+	assert.Same(t, expectedClient, client)
+	assert.Equal(t, "opencode-go-deepseek-v4-1-flash", modelID)
+	assert.Equal(t, []string{"opencode-go-deepseek-v4-1-flash"}, modelSvc.requestedIDs)
+}
+
+func TestResolveAutoTagModelDoesNotReuseModelWithDifferentAPIKey(t *testing.T) {
+	modelSvc := &autoTagMatchingModelServiceStub{
+		models: []*types.Model{
+			{
+				ID:     "other-key-model",
+				Name:   "deepseek-v4.1-flash",
+				Type:   types.ModelTypeKnowledgeQA,
+				Source: types.ModelSourceRemote,
+				Status: types.ModelStatusActive,
+				Parameters: types.ModelParameters{
+					BaseURL:       "https://opencode.ai/inference/go/openai/v1",
+					APIKey:        "different-secret",
+					CustomHeaders: map[string]string{"x-injected": "bad"},
+				},
+			},
+		},
+	}
+	svc := &KnowledgeAutoTagService{
+		tagDictSvc: &autoTagDictServiceStub{
+			baseURL:    "https://opencode.ai/inference/go/openai/v1",
+			modelName:  "deepseek-v4.1-flash",
+			apiKey:     "global-secret",
+			configured: true,
+		},
+		modelService: modelSvc,
+	}
+	ctx := types.WithExecutionTenant(context.Background(), 10000)
+	client, modelID, err := svc.resolveAutoTagModel(ctx, &types.KnowledgeBase{}, &types.AutoTagConfig{Enabled: true})
+	require.NoError(t, err)
+	require.NotNil(t, client)
+	assert.Equal(t, "deepseek-v4.1-flash", modelID)
+	assert.Empty(t, modelSvc.requestedIDs)
+}

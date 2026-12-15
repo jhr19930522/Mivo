@@ -14,6 +14,8 @@ import type {
   EffectivenessStatus,
   RegulationMetaSource,
 } from '@/api/regulation';
+import type { DocumentBasisSummary } from '@/api/basis';
+import { formatDocumentBasisBadge } from '../basis/basisState';
 import { shownStall } from '@/utils/knowledgeProcessingStall';
 import {
   isFailedParseStatus as isFailedStatus,
@@ -82,6 +84,8 @@ const props = defineProps<{
    * the grid spans several folders, i.e. while filtering.
    */
   showFolderPath?: boolean;
+  /** Optional Q46 Standard Basis summary map keyed by document knowledge_id. */
+  basisSummaries?: Record<string, DocumentBasisSummary>;
   // Move sub-flow state
   moveMenuMode: 'normal' | 'targets' | 'confirm';
   moveTargetKbs: any[];
@@ -100,6 +104,7 @@ const emit = defineEmits<{
   (e: 'open-folder', path: string): void;
   (e: 'delete-folder', folder: FolderEntry): void;
   (e: 'move-to-folder', item: KnowledgeCard, folderPath: string): void;
+  (e: 'open-basis', item: KnowledgeCard, summary: DocumentBasisSummary): void;
   // Move sub-flow emits
   (e: 'move-select-target', kb: any): void;
   (e: 'move-back'): void;
@@ -113,6 +118,25 @@ const subFolderCards = computed(() => props.subFolders || []);
 const canMutateCard = (item: KnowledgeCard): boolean =>
   props.canMutateDocument ? props.canMutateDocument(item) : props.canMutateKnowledge;
 const cardSummaries = computed(() => new Map(props.items.map(item => [item.id, formatReferenceSnippet(item.description)])));
+
+const basisBadgeByCard = computed(() => {
+  const map = new Map<string, { summary: DocumentBasisSummary; label: string }>();
+  const summaries = props.basisSummaries;
+  if (!summaries) return map;
+  const tableUnit = t('basis.docBadge.tableUnit');
+  const itemUnit = t('basis.docBadge.itemUnit');
+  for (const item of props.items) {
+    const summary = summaries[item.id];
+    const formatted = formatDocumentBasisBadge(summary, { tableUnit, itemUnit });
+    if (summary && formatted) {
+      map.set(item.id, {
+        summary,
+        label: t('basis.docBadge.generatedPrefix', { summary: formatted.text }),
+      });
+    }
+  }
+  return map;
+});
 
 // Which row's action popup is currently showing the folder picker. Kept local so
 // picking a folder stays inside the menu the user already opened, exactly like
@@ -558,7 +582,7 @@ const handleAction = (action: 'download' | 'edit' | 'view-trace' | 'reparse' | '
         </div>
 
         <div
-          v-if="item.effectiveness_status || item.doc_number"
+          v-if="item.effectiveness_status || item.doc_number || basisBadgeByCard.get(item.id)"
           class="card-regulation-row"
         >
           <EffectivenessBadge
@@ -571,6 +595,17 @@ const handleAction = (action: 'download' | 'edit' | 'view-trace' | 'reparse' | '
             class="card-doc-number"
             :title="item.doc_number"
           >{{ item.doc_number }}</span>
+          <button
+            v-if="basisBadgeByCard.get(item.id)"
+            type="button"
+            class="card-basis-badge"
+            data-testid="doc-basis-badge"
+            :data-basis-doc-id="item.id"
+            :title="basisBadgeByCard.get(item.id)!.label"
+            @click.stop="emit('open-basis', item, basisBadgeByCard.get(item.id)!.summary)"
+          >
+            <span class="card-basis-badge__text">{{ basisBadgeByCard.get(item.id)!.label }}</span>
+          </button>
         </div>
 
         <div class="card-preview" @mouseenter="onCardMouseEnter($event, item)" @mouseleave="onCardMouseLeave">
@@ -1275,5 +1310,38 @@ const handleAction = (action: 'download' | 'edit' | 'view-trace' | 'reparse' | '
   white-space: nowrap;
   font-size: var(--app-text-xs);
   color: var(--td-text-color-secondary);
+}
+
+.card-basis-badge {
+  display: inline-flex;
+  align-items: center;
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 100%;
+  height: 18px;
+  padding: 0 6px;
+  border: 1px solid var(--td-brand-color-3);
+  border-radius: var(--app-radius-pill);
+  background: var(--td-brand-color-1);
+  color: var(--td-brand-color-7);
+  font-family: inherit;
+  font-size: var(--app-text-xs);
+  font-weight: 500;
+  line-height: 16px;
+  white-space: nowrap;
+  overflow: hidden;
+  cursor: pointer;
+
+  &:hover {
+    background: var(--td-brand-color-2);
+    border-color: var(--td-brand-color);
+  }
+}
+
+.card-basis-badge__text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 </style>

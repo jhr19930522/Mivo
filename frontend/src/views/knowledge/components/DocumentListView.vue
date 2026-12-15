@@ -13,6 +13,8 @@ import type {
   EffectivenessStatus,
   RegulationMetaSource,
 } from '@/api/regulation';
+import type { DocumentBasisSummary } from '@/api/basis';
+import { formatDocumentBasisBadge } from '../basis/basisState';
 import { shownStall } from '@/utils/knowledgeProcessingStall';
 import {
   canOneClickReindex,
@@ -88,6 +90,8 @@ const props = defineProps<{
    * identical on every row.
    */
   showFolderPath?: boolean;
+  /** Optional Q46 Standard Basis summary map keyed by document knowledge_id. */
+  basisSummaries?: Record<string, DocumentBasisSummary>;
   // Move sub-flow state
   moveMenuMode: 'normal' | 'targets' | 'confirm';
   moveTargetKbs: any[];
@@ -107,6 +111,7 @@ const emit = defineEmits<{
   (e: 'open-folder', path: string): void;
   (e: 'delete-folder', folder: FolderEntry): void;
   (e: 'move-to-folder', item: KnowledgeItem, folderPath: string): void;
+  (e: 'open-basis', item: KnowledgeItem, summary: DocumentBasisSummary): void;
   // Move sub-flow emits
   (e: 'move-select-target', kb: any): void;
   (e: 'move-back'): void;
@@ -249,6 +254,25 @@ const computeStatus = (item: KnowledgeItem): StatusInfo => {
 const statusByRow = computed(() => {
   const map = new Map<string, StatusInfo>();
   for (const item of props.items) map.set(item.id, computeStatus(item));
+  return map;
+});
+
+const basisBadgeByRow = computed(() => {
+  const map = new Map<string, { summary: DocumentBasisSummary; label: string }>();
+  const summaries = props.basisSummaries;
+  if (!summaries) return map;
+  const tableUnit = t('basis.docBadge.tableUnit');
+  const itemUnit = t('basis.docBadge.itemUnit');
+  for (const item of props.items) {
+    const summary = summaries[item.id];
+    const formatted = formatDocumentBasisBadge(summary, { tableUnit, itemUnit });
+    if (summary && formatted) {
+      map.set(item.id, {
+        summary,
+        label: t('basis.docBadge.generatedPrefix', { summary: formatted.text }),
+      });
+    }
+  }
   return map;
 });
 
@@ -405,7 +429,8 @@ const handleAction = (action: 'download' | 'edit' | 'reparse' | 'reindex-now' | 
         }" :data-select-id="item.id"
         role="row" @click="emit('open', item)">
         <div class="cell cell-check" role="cell" @click.stop>
-          <t-checkbox v-if="canEdit || canDownload" class="doc-list-check" size="small" :checked="selectedIds.has(item.id)" :title="item.file_name"
+          <!-- Key by item.id: RecycleScroller reuses slot views by pool nr.id while TDesign's useVModel captures props.onChange once in setup(). -->
+          <t-checkbox v-if="canEdit || canDownload" :key="item.id" class="doc-list-check" size="small" :checked="selectedIds.has(item.id)" :title="item.file_name"
             @change="(c: boolean, ctx?: { e?: Event }) => onRowCheckboxChange(item, c, ctx)" />
         </div>
 
@@ -434,6 +459,19 @@ const handleAction = (action: 'download' | 'edit' | 'reparse' | 'reindex-now' | 
               </template>
               <span class="meta-sep" aria-hidden="true">·</span>
               <span :title="t('knowledgeBase.columnUpdatedAt')">{{ formatTime(item.updated_at) }}</span>
+              <template v-if="basisBadgeByRow.get(item.id)">
+                <span class="meta-sep" aria-hidden="true">·</span>
+                <button
+                  type="button"
+                  class="row-basis-badge"
+                  data-testid="doc-basis-badge"
+                  :data-basis-doc-id="item.id"
+                  :title="basisBadgeByRow.get(item.id)!.label"
+                  @click.stop="emit('open-basis', item, basisBadgeByRow.get(item.id)!.summary)"
+                >
+                  <span class="row-basis-badge__text">{{ basisBadgeByRow.get(item.id)!.label }}</span>
+                </button>
+              </template>
             </span>
             <button v-if="showFolderPath && item.folder_path" type="button" class="row-file-folder"
               :title="item.folder_path" @click.stop="emit('open-folder', item.folder_path)">
@@ -498,7 +536,8 @@ const handleAction = (action: 'download' | 'edit' | 'reparse' | 'reindex-now' | 
         </div>
 
         <div class="cell cell-actions" role="cell" v-if="showActionsColumn" @click.stop>
-          <t-popup v-if="canDownload || canMutateRow(item)" :visible="moreOpen === item.id" placement="bottom-right" trigger="click" destroy-on-close overlay-class-name="card-more"
+          <!-- Key by item.id for the same RecycleScroller + TDesign useVModel props.onVisibleChange capture. -->
+          <t-popup v-if="canDownload || canMutateRow(item)" :key="item.id" :visible="moreOpen === item.id" placement="bottom-right" trigger="click" destroy-on-close overlay-class-name="card-more"
             :on-visible-change="(v: boolean) => onMoreVisible(item.id, v)">
             <button class="row-more-btn" :class="{ active: moreOpen === item.id }" type="button"
               :aria-label="`${item.file_name} · ${t('knowledgeBase.columnActions')}`" :aria-expanded="moreOpen === item.id">
@@ -1118,6 +1157,38 @@ const handleAction = (action: 'download' | 'edit' | 'reparse' | 'reindex-now' | 
   white-space: nowrap;
   color: var(--td-text-color-secondary);
 }
+.row-basis-badge {
+  display: inline-flex;
+  align-items: center;
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 240px;
+  height: 18px;
+  padding: 0 6px;
+  border: 1px solid var(--td-brand-color-3);
+  border-radius: var(--app-radius-pill);
+  background: var(--td-brand-color-1);
+  color: var(--td-brand-color-7);
+  font-family: inherit;
+  font-size: var(--app-text-xs);
+  font-weight: 500;
+  line-height: 16px;
+  white-space: nowrap;
+  overflow: hidden;
+  cursor: pointer;
+  transition: background-color var(--app-motion-fast) ease, border-color var(--app-motion-fast) ease;
+
+  &:hover {
+    background: var(--td-brand-color-2);
+    border-color: var(--td-brand-color);
+  }
+}
+.row-basis-badge__text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .meta-sep { opacity: 0.6; }
 .doc-list-row.selected { background: var(--app-selection-bg); }
 .row-file-name:focus-visible,
@@ -1142,6 +1213,7 @@ const handleAction = (action: 'download' | 'edit' | 'reparse' | 'reindex-now' | 
   .cell-actions { grid-column: 4; grid-row: 1; }
   .row-file-meta { flex-wrap: nowrap; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; gap: 4px; }
   .row-doc-number { max-width: 140px; }
+  .row-basis-badge { max-width: 160px; }
 }
 @media (hover: none) {
   .row-more-btn { opacity: 1; }

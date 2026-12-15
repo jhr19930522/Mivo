@@ -9,6 +9,26 @@ import {
   splitConclusionParagraphSentences,
 } from './reviewSections.ts'
 
+test('reporting answers keep both filing rules together and audit the opening conclusion', () => {
+  const parsed = parseReviewAnswer([
+    '## 核心结论',
+    '按适用的填报说明确定栏位。<kb chunk_id="c1"/>',
+    '## 填报细则',
+    '- **纳入范围**：按报告期认定。',
+    '- **剔除例外**：检索资料未明确剔除例外。',
+    '## 监管依据',
+    '填报说明 <kb chunk_id="c1"/>',
+  ].join('\n'))
+  assert.deepEqual(parsed.sections.map(s => s.kind), ['conclusion', 'rules', 'regulations'])
+  assert.equal(parsed.sections[0]?.items[0]?.cited, true)
+  assert.match(parsed.sections[1]!.body, /纳入范围[\s\S]*剔除例外/)
+  assert.deepEqual(parsed.sections[1]!.filingRules, [
+    { label: '纳入范围', markdown: '按报告期认定。' },
+    { label: '剔除例外', markdown: '检索资料未明确剔除例外。' },
+  ])
+  assert.match(parsed.sections[2]!.body, /chunk_id="c1"/)
+})
+
 test('classifyReviewHeading detects canonical Chinese, numbered, and English review headings', () => {
   assert.equal(classifyReviewHeading('意图拆解'), 'intent')
   assert.equal(classifyReviewHeading('1. 意图拆解'), 'intent')

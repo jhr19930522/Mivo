@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import test from 'node:test'
 
 import {
@@ -93,6 +94,16 @@ test('filterTagDictionaryEntries filters by category and case-insensitive keywor
     filterTagDictionaryEntries(entries, 'soc2', '').map((e) => e.id),
     ['1'],
   )
+  // TDesign clearable <t-select> emits undefined when cleared via the × button.
+  assert.equal(filterTagDictionaryEntries(entries, undefined, undefined).length, 3)
+  assert.equal(filterTagDictionaryEntries(entries, null, null).length, 3)
+})
+
+test('tag-dictionary section stays outside overflow-hidden resource-list shell so long lists scroll', () => {
+  const settingsSource = readFileSync(new URL('../settings/Settings.vue', import.meta.url), 'utf8')
+  const match = settingsSource.match(/'content-wrapper--resource-list':\s*\[([^\]]+)\]/)
+  assert.ok(match, 'expected content-wrapper--resource-list binding in Settings.vue')
+  assert.ok(!match[1].includes("'tag-dictionary'"), 'tag-dictionary must scroll inside .settings-body instead of being clipped')
 })
 
 test('matchAutoTagLLMPreset and applyAutoTagLLMPreset support Google AI Studio native and OpenAI-compatible modes', () => {

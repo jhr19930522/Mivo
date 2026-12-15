@@ -84,6 +84,14 @@ var toolHandlePolicies = map[string]toolHandlePolicy{
 		sourceIDKeys: map[string]struct{}{"knowledge_base_id": {}},
 		sourceOutput: true,
 	},
+	// Reporting basis tools emit source_anchor knowledge_id="..." labels on
+	// readable Standard Basis rows so modelcontext compacts them to doc://N handles.
+	"search_reporting_items": {
+		sourceOutput: true,
+	},
+	"get_reporting_basis": {
+		sourceOutput: true,
+	},
 	// Retired retrieval tools keep their policies so stored histories that
 	// still carry their calls decode and compact exactly as they did.
 	"knowledge_search": {

@@ -39,16 +39,17 @@ type AsynqTaskParams struct {
 	KnowledgeBaseService interfaces.KnowledgeBaseService
 	TagService           interfaces.KnowledgeTagService
 	DataSourceService    interfaces.DataSourceService
-	ChunkExtractor       interfaces.TaskHandler `name:"chunkExtractor"`
-	DataTableSummary     interfaces.TaskHandler `name:"dataTableSummary"`
-	ImageMultimodal      interfaces.TaskHandler `name:"imageMultimodal"`
-	KnowledgePostProcess interfaces.TaskHandler `name:"knowledgePostProcess"`
-	KnowledgeAutoTag     interfaces.TaskHandler `name:"knowledgeAutoTag"`
-	SpaceAutoTagBackfill interfaces.TaskHandler `name:"spaceAutoTagBackfill"`
-	KnowledgeRegulation  interfaces.TaskHandler `name:"knowledgeRegulation"`
-	KnowledgeTraining    interfaces.TaskHandler `name:"knowledgeTraining"`
-	KnowledgeBaseProfile interfaces.TaskHandler `name:"knowledgeBaseProfile"`
-	WikiIngest           interfaces.TaskHandler `name:"wikiIngest"`
+	ChunkExtractor       interfaces.TaskHandler        `name:"chunkExtractor"`
+	DataTableSummary     interfaces.TaskHandler        `name:"dataTableSummary"`
+	ImageMultimodal      interfaces.TaskHandler        `name:"imageMultimodal"`
+	KnowledgePostProcess interfaces.TaskHandler        `name:"knowledgePostProcess"`
+	KnowledgeAutoTag     interfaces.TaskHandler        `name:"knowledgeAutoTag"`
+	SpaceAutoTagBackfill interfaces.TaskHandler        `name:"spaceAutoTagBackfill"`
+	KnowledgeRegulation  interfaces.TaskHandler        `name:"knowledgeRegulation"`
+	KnowledgeTraining    interfaces.TaskHandler        `name:"knowledgeTraining"`
+	BasisImportService   interfaces.BasisImportService `optional:"true"`
+	KnowledgeBaseProfile interfaces.TaskHandler        `name:"knowledgeBaseProfile"`
+	WikiIngest           interfaces.TaskHandler        `name:"wikiIngest"`
 	TemporaryDocument    interfaces.TemporaryDocumentService
 	MemoryService        interfaces.MemoryService
 	DeadLetterRepo       interfaces.TaskDeadLetterRepository
@@ -321,6 +322,9 @@ func RunAsynqServer(params AsynqTaskParams) *asynq.ServeMux {
 	if params.KnowledgeTraining != nil {
 		mux.HandleFunc(types.TypeRegulationSynthesize, params.KnowledgeTraining.Handle)
 		mux.HandleFunc(types.TypeRegulationMineNegatives, params.KnowledgeTraining.Handle)
+	}
+	if params.BasisImportService != nil {
+		mux.HandleFunc(types.TypeBasisAnalyze, params.BasisImportService.HandleBasisAnalyzeTask)
 	}
 	mux.HandleFunc(types.TypeKnowledgeBaseProfile, params.KnowledgeBaseProfile.Handle)
 

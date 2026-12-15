@@ -109,3 +109,57 @@ _Avoid_: Strong model, chat model
 **Teacher Model**:
 The company-wide external language model, configured by a **System Admin**, that synthesizes training queries for the shared retrieval models.
 _Avoid_: Generator model, synthetic model
+
+## Regulatory Reporting
+
+**Reporting System**:
+A family of regulatory submissions governed by one regulator's filing rules and released in numbered regulation versions, such as EAST, One-Table (一表通), 1104, Financial Base Data (金融基础数据), or PBOC Statistics Centralization (人行大集中).
+_Avoid_: Report type, regulator, channel
+
+**Reporting Table**:
+One table of a **Reporting System** that groups a set of **Reporting Item**s, such as the EAST 对公信贷分户账 or the PBOC A1411 balance sheet report; it has its own lifecycle across **Reporting Period**s.
+_Avoid_: Report, form, 报文, sheet
+
+**Reporting Item**:
+The smallest unit a **Reporting System** requires a bank to submit, such as an EAST field or a 1104 report line; an aggregate line may be defined as a formula over other **Reporting Item**s.
+_Avoid_: Field, indicator, metric, column
+
+**Item Correspondence**:
+A link between **Reporting Item**s of two different **Reporting System**s, such as a One-Table item and its EAST counterpart, marked as identical or differing, and bound to the regulation versions on both sides.
+_Avoid_: Mapping, 映射规则, cross reference
+
+**Reporting Basis**:
+The statement of what a **Reporting Table** and its **Reporting Item**s report and how they are produced, taking one of two forms: **Standard Basis** or **Bank Basis**.
+_Avoid_: Spec, field definition, 指标口径
+
+**Standard Basis**:
+The regulator's definition of a **Reporting Table**'s collection scope and of each **Reporting Item**'s meaning, format, code values, and filling rules, kept once per regulation version, shared by all banks, and grounded in **Clause**s.
+_Avoid_: Official definition, template basis, 银监口径
+
+**Bank Basis**:
+One bank's way of producing one **Reporting Table**, composed of one or more **Basis Segment**s and versioned as a whole over a range of **Reporting Period**s.
+_Avoid_: Local basis, custom basis, bank override
+
+**Basis Segment**:
+One business line or data-source slice of a **Bank Basis**, such as corporate loans or bill discounting, with its own source systems, collection scope, and filters; the rows of a **Reporting Table** are the union of its **Basis Segment**s.
+_Avoid_: 业务口径N, 加工段, part, section
+
+**Item Mapping**:
+How one **Basis Segment** fills one **Reporting Item**, with a business facet (source system, screen, screen field, business rule) and a technical facet (mapping method, expression, source data fields), plus how far the bank's data currently satisfies it.
+_Avoid_: Field mapping rule, lineage, Item Correspondence
+
+**Source Bank**:
+The bank from which a **Bank Basis** was collected, whose identity is confidential: only **Space Admin**s of the owning **Space** and **System Admin**s see it, and everywhere else it appears as 本行 (the bank in the current scope) or 某银行 (any other bank).
+_Avoid_: Client, customer, origin bank
+
+**Format Profile**:
+A confirmed extraction plan that describes how one family of basis spreadsheets lays out **Reporting Table**s, **Standard Basis**, **Basis Segment**s, and **Item Mapping**s, reused and adjusted for later imports.
+_Avoid_: Template, parser, importer
+
+**Reporting Period**:
+The date a submission's data refers to (for example a month-end or quarter-end), which selects the **Bank Basis** versions, **Standard Basis** regulation versions, and regulation **Document**s effective at that time.
+_Avoid_: As-of date, batch date, data date
+
+**Regulatory Assistant**:
+The single built-in agent of the workbench, bound to a fixed, read-only tool set for regulatory work that **Member**s cannot alter.
+_Avoid_: Copilot, smart reasoning agent, bot

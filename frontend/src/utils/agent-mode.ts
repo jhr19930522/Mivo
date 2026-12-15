@@ -1,7 +1,12 @@
 import {
   BUILTIN_QUICK_ANSWER_ID,
+  BUILTIN_REGULATORY_ASSISTANT_ID,
   BUILTIN_SMART_REASONING_ID,
 } from '@/api/agent'
+
+function isBuiltinAgentStreamId(id: string): boolean {
+  return id === BUILTIN_SMART_REASONING_ID || id === BUILTIN_REGULATORY_ASSISTANT_ID
+}
 
 /** Whether the selected agent id is the builtin quick-answer (RAG) mode. */
 export function isQuickAnswerAgentId(agentId: string | null | undefined): boolean {
@@ -15,13 +20,14 @@ export function isAgentStreamAgentId(
 ): boolean {
   const id = agentId || BUILTIN_QUICK_ANSWER_ID
   if (id === BUILTIN_QUICK_ANSWER_ID) return false
-  if (id === BUILTIN_SMART_REASONING_ID) return true
+  if (isBuiltinAgentStreamId(id)) return true
   return isAgentEnabled
 }
 
 /**
  * Stream mode a selected custom agent's config requires, or null when the id
- * already decides the mode (both builtins) or its config is unavailable.
+ * already decides the mode (built-in stream/quick-answer agents) or its config
+ * is unavailable.
  *
  * `agent_mode` is editable in the agent editor and is what the backend uses to
  * pick the pipeline, so it has to win over `isAgentEnabled`, which only records
@@ -34,7 +40,13 @@ export function customAgentStreamMode(
   config: { agent_mode?: string } | null | undefined,
 ): boolean | null {
   const id = agentId || BUILTIN_QUICK_ANSWER_ID
-  if (id === BUILTIN_QUICK_ANSWER_ID || id === BUILTIN_SMART_REASONING_ID) return null
+  if (
+    id === BUILTIN_QUICK_ANSWER_ID ||
+    id === BUILTIN_SMART_REASONING_ID ||
+    id === 'builtin-regulatory-assistant'
+  ) {
+    return null
+  }
   if (!config) return null
   return config.agent_mode === 'smart-reasoning'
 }
@@ -49,7 +61,7 @@ export function reconcileBuiltinAgentMode(settings: {
     settings.isAgentEnabled = false
     return true
   }
-  if (agentId === BUILTIN_SMART_REASONING_ID && !settings.isAgentEnabled) {
+  if (isBuiltinAgentStreamId(agentId) && !settings.isAgentEnabled) {
     settings.isAgentEnabled = true
     return true
   }

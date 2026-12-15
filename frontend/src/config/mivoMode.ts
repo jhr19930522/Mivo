@@ -54,6 +54,7 @@ export const WORKBENCH_HIDDEN_SETTINGS_SECTIONS = new Set<string>([
 ])
 
 export const WORKBENCH_HIDDEN_BUILTIN_AGENT_IDS = new Set<string>([
+  'builtin-data-analyst',
   'builtin-wiki-researcher',
   'builtin-wiki-fixer',
   'builtin-skill-installer',

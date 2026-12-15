@@ -862,6 +862,19 @@ export async function purgeArchivedRuntimeTasks(
   return response as unknown as { success: boolean; deleted: number }
 }
 
+/**
+ * Re-queue every archived (finally-failed) task in one queue for immediate execution.
+ * Backend: POST /api/v1/system/admin/runtime/queues/{queue}/archived/run.
+ */
+export async function runArchivedRuntimeTasks(
+  queue: string,
+): Promise<{ success: boolean; queued: number }> {
+  const response = await post(
+    `/api/v1/system/admin/runtime/queues/${encodeURIComponent(queue)}/archived/run`,
+  )
+  return response as unknown as { success: boolean; queued: number }
+}
+
 // --- Sandbox backend configuration (per workspace) ---
 
 export interface SandboxVolumeMountConfig {

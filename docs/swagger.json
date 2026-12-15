@@ -6833,6 +6833,1357 @@
                 "x-agent-hint": "Newest first; only the creator or a workspace admin may read it. Assistant actions carry via=agent."
             }
         },
+        "/knowledge-bases/{id}/basis/document-summaries": {
+            "get": {
+                "description": "批量查询空间内文档生成的监管口径版本、报送表数和报送项数（Q46 文档徽标，Viewer 及以上可读）",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "口径库"
+                ],
+                "summary": "获取文档生成的监管口径摘要徽标",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "空间ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "逗号分隔的文档ID列表",
+                        "name": "knowledge_ids",
+                        "in": "query",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "文档ID到口径摘要的映射",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": true
+                        }
+                    },
+                    "400": {
+                        "description": "请求参数错误",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_Tencent_WeKnora_internal_errors.AppError"
+                        }
+                    },
+                    "403": {
+                        "description": "无权限访问",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_Tencent_WeKnora_internal_errors.AppError"
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "Bearer": []
+                    }
+                ]
+            }
+        },
+        "/knowledge-bases/{id}/basis/drafts/{bbId}/mappings": {
+            "put": {
+                "description": "在草稿态银行口径下保存单个（口径段 × 报送项）单元格的业务面与技术面映射；已发布版本返回 409（Contributor 及以上可操作）",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "口径库"
+                ],
+                "summary": "创建或更新字段映射",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "空间ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "银行口径草稿ID",
+                        "name": "bbId",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "字段映射内容",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/internal_handler.UpsertItemMappingRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "保存后的字段映射",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": true
+                        }
+                    },
+                    "400": {
+                        "description": "请求参数错误",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_Tencent_WeKnora_internal_errors.AppError"
+                        }
+                    },
+                    "403": {
+                        "description": "无权限操作",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_Tencent_WeKnora_internal_errors.AppError"
+                        }
+                    },
+                    "404": {
+                        "description": "银行口径或口径段不存在",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_Tencent_WeKnora_internal_errors.AppError"
+                        }
+                    },
+                    "409": {
+                        "description": "已发布版本不可修改",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_Tencent_WeKnora_internal_errors.AppError"
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "Bearer": []
+                    }
+                ]
+            }
+        },
+        "/knowledge-bases/{id}/basis/drafts/{bbId}/mappings/{mapId}": {
+            "put": {
+                "description": "在草稿态银行口径下保存单个（口径段 × 报送项）单元格的业务面与技术面映射；已发布版本返回 409（Contributor 及以上可操作）",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "口径库"
+                ],
+                "summary": "创建或更新字段映射",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "空间ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "银行口径草稿ID",
+                        "name": "bbId",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "映射ID（更新时可传）",
+                        "name": "mapId",
+                        "in": "path"
+                    },
+                    {
+                        "description": "字段映射内容",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/internal_handler.UpsertItemMappingRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "保存后的字段映射",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": true
+                        }
+                    },
+                    "400": {
+                        "description": "请求参数错误",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_Tencent_WeKnora_internal_errors.AppError"
+                        }
+                    },
+                    "403": {
+                        "description": "无权限操作",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_Tencent_WeKnora_internal_errors.AppError"
+                        }
+                    },
+                    "404": {
+                        "description": "银行口径或口径段不存在",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_Tencent_WeKnora_internal_errors.AppError"
+                        }
+                    },
+                    "409": {
+                        "description": "已发布版本不可修改",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_Tencent_WeKnora_internal_errors.AppError"
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "Bearer": []
+                    }
+                ]
+            }
+        },
+        "/knowledge-bases/{id}/basis/drafts/{bbId}/publish": {
+            "post": {
+                "description": "将草稿发布为不可变版本，自动关闭上一开放版本的失效日期并校验生效区间不重叠（Editor 及以上可操作）",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "口径库"
+                ],
+                "summary": "发布银行口径草稿",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "空间ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "银行口径草稿ID",
+                        "name": "bbId",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "发布参数（生效日期与修订说明）",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/internal_handler.PublishBasisDraftRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "已发布版本",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": true
+                        }
+                    },
+                    "400": {
+                        "description": "请求参数错误",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_Tencent_WeKnora_internal_errors.AppError"
+                        }
+                    },
+                    "403": {
+                        "description": "无权限操作",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_Tencent_WeKnora_internal_errors.AppError"
+                        }
+                    },
+                    "404": {
+                        "description": "草稿不存在",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_Tencent_WeKnora_internal_errors.AppError"
+                        }
+                    },
+                    "409": {
+                        "description": "版本已发布或生效区间重叠",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_Tencent_WeKnora_internal_errors.AppError"
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "Bearer": []
+                    }
+                ]
+            }
+        },
+        "/knowledge-bases/{id}/basis/drafts/{bbId}/segments": {
+            "put": {
+                "description": "在草稿态银行口径下新增或编辑口径段；已发布版本拒绝修改并返回 409（Contributor 及以上可操作）",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "口径库"
+                ],
+                "summary": "创建或更新口径段",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "空间ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "银行口径草稿ID",
+                        "name": "bbId",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "口径段内容",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/internal_handler.UpsertBasisSegmentRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "保存后的口径段",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": true
+                        }
+                    },
+                    "400": {
+                        "description": "请求参数错误",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_Tencent_WeKnora_internal_errors.AppError"
+                        }
+                    },
+                    "403": {
+                        "description": "无权限操作",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_Tencent_WeKnora_internal_errors.AppError"
+                        }
+                    },
+                    "404": {
+                        "description": "银行口径不存在",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_Tencent_WeKnora_internal_errors.AppError"
+                        }
+                    },
+                    "409": {
+                        "description": "已发布版本不可修改",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_Tencent_WeKnora_internal_errors.AppError"
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "Bearer": []
+                    }
+                ]
+            }
+        },
+        "/knowledge-bases/{id}/basis/drafts/{bbId}/segments/{segId}": {
+            "put": {
+                "description": "在草稿态银行口径下新增或编辑口径段；已发布版本拒绝修改并返回 409（Contributor 及以上可操作）",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "口径库"
+                ],
+                "summary": "创建或更新口径段",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "空间ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "银行口径草稿ID",
+                        "name": "bbId",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "口径段ID（更新时可传）",
+                        "name": "segId",
+                        "in": "path"
+                    },
+                    {
+                        "description": "口径段内容",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/internal_handler.UpsertBasisSegmentRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "保存后的口径段",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": true
+                        }
+                    },
+                    "400": {
+                        "description": "请求参数错误",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_Tencent_WeKnora_internal_errors.AppError"
+                        }
+                    },
+                    "403": {
+                        "description": "无权限操作",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_Tencent_WeKnora_internal_errors.AppError"
+                        }
+                    },
+                    "404": {
+                        "description": "银行口径不存在",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_Tencent_WeKnora_internal_errors.AppError"
+                        }
+                    },
+                    "409": {
+                        "description": "已发布版本不可修改",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_Tencent_WeKnora_internal_errors.AppError"
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "Bearer": []
+                    }
+                ]
+            },
+            "delete": {
+                "description": "删除草稿态银行口径下的口径段及其全部字段映射；已发布版本拒绝修改并返回 409（Contributor 及以上可操作）",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "口径库"
+                ],
+                "summary": "删除口径段",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "空间ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "银行口径草稿ID",
+                        "name": "bbId",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "口径段ID",
+                        "name": "segId",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "删除成功",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": true
+                        }
+                    },
+                    "400": {
+                        "description": "请求参数错误",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_Tencent_WeKnora_internal_errors.AppError"
+                        }
+                    },
+                    "403": {
+                        "description": "无权限操作",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_Tencent_WeKnora_internal_errors.AppError"
+                        }
+                    },
+                    "404": {
+                        "description": "银行口径或口径段不存在",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_Tencent_WeKnora_internal_errors.AppError"
+                        }
+                    },
+                    "409": {
+                        "description": "已发布版本不可修改",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_Tencent_WeKnora_internal_errors.AppError"
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "Bearer": []
+                    }
+                ]
+            }
+        },
+        "/knowledge-bases/{id}/basis/export": {
+            "get": {
+                "description": "按 EAST/一表通宽表版式导出多张报送表口径（含目录页），所有内容均经租户来源银行匿名过滤（Viewer 及以上可导出）",
+                "produces": [
+                    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+                ],
+                "tags": [
+                    "口径库"
+                ],
+                "summary": "批量导出宽表 Excel",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "空间ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "逗号分隔的报送表ID列表，省略时导出空间内全部报送表",
+                        "name": "table_ids",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "导出样式，默认 east_wide",
+                        "name": "style",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "报送期（YYYY-MM-DD）",
+                        "name": "period",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "匿名化宽表 Excel 文件",
+                        "schema": {
+                            "type": "file"
+                        }
+                    },
+                    "400": {
+                        "description": "请求参数错误",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_Tencent_WeKnora_internal_errors.AppError"
+                        }
+                    },
+                    "403": {
+                        "description": "无权限访问",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_Tencent_WeKnora_internal_errors.AppError"
+                        }
+                    },
+                    "404": {
+                        "description": "报送表不存在",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_Tencent_WeKnora_internal_errors.AppError"
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "Bearer": []
+                    }
+                ]
+            }
+        },
+        "/knowledge-bases/{id}/basis/imports": {
+            "get": {
+                "description": "获取当前空间最近的口径导入任务列表（Viewer 及以上可读）",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "口径库"
+                ],
+                "summary": "获取口径导入任务列表",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "空间ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "integer",
+                        "description": "返回条数上限",
+                        "name": "limit",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "导入任务列表",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": true
+                        }
+                    },
+                    "400": {
+                        "description": "请求参数错误",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_Tencent_WeKnora_internal_errors.AppError"
+                        }
+                    },
+                    "403": {
+                        "description": "无权限访问",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_Tencent_WeKnora_internal_errors.AppError"
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "Bearer": []
+                    }
+                ]
+            },
+            "post": {
+                "description": "支持 multipart 上传 Excel 文件或通过 JSON 指定空间内已入库文档，创建异步分析与去标识化预览任务（Contributor 及以上可操作）",
+                "consumes": [
+                    "application/json",
+                    "multipart/form-data"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "口径库"
+                ],
+                "summary": "创建口径导入任务",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "空间ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "已入库文档导入参数（JSON）",
+                        "name": "request",
+                        "in": "body",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_Tencent_WeKnora_internal_types.CreateBasisKnowledgeImportRequest"
+                        }
+                    },
+                    {
+                        "type": "file",
+                        "description": "上传的 Excel 文件（multipart）",
+                        "name": "file",
+                        "in": "formData"
+                    },
+                    {
+                        "type": "string",
+                        "description": "导入目标：standard 或 bank",
+                        "name": "target",
+                        "in": "formData"
+                    }
+                ],
+                "responses": {
+                    "201": {
+                        "description": "导入任务",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": true
+                        }
+                    },
+                    "400": {
+                        "description": "请求参数错误",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_Tencent_WeKnora_internal_errors.AppError"
+                        }
+                    },
+                    "403": {
+                        "description": "无权限操作",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_Tencent_WeKnora_internal_errors.AppError"
+                        }
+                    },
+                    "404": {
+                        "description": "空间或文档不存在",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_Tencent_WeKnora_internal_errors.AppError"
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "Bearer": []
+                    }
+                ]
+            }
+        },
+        "/knowledge-bases/{id}/basis/imports/{jobId}": {
+            "get": {
+                "description": "查询导入任务状态、抽取方案、去标识化命中清单及预览结果（Viewer 及以上可读）",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "口径库"
+                ],
+                "summary": "获取口径导入任务详情",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "空间ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "导入任务ID",
+                        "name": "jobId",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "导入任务详情",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": true
+                        }
+                    },
+                    "400": {
+                        "description": "请求参数错误",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_Tencent_WeKnora_internal_errors.AppError"
+                        }
+                    },
+                    "403": {
+                        "description": "无权限访问",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_Tencent_WeKnora_internal_errors.AppError"
+                        }
+                    },
+                    "404": {
+                        "description": "任务不存在",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_Tencent_WeKnora_internal_errors.AppError"
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "Bearer": []
+                    }
+                ]
+            }
+        },
+        "/knowledge-bases/{id}/basis/imports/{jobId}/apply": {
+            "post": {
+                "description": "将审核后的导入结果写入银行口径草稿（Contributor 及以上）或监管标准口径库（Editor 及以上），并保存格式档案",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "口径库"
+                ],
+                "summary": "确认应用口径导入结果",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "空间ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "导入任务ID",
+                        "name": "jobId",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "应用参数与格式档案名称",
+                        "name": "request",
+                        "in": "body",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_Tencent_WeKnora_internal_types.ApplyBasisImportRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "应用结果",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": true
+                        }
+                    },
+                    "400": {
+                        "description": "请求参数错误",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_Tencent_WeKnora_internal_errors.AppError"
+                        }
+                    },
+                    "403": {
+                        "description": "无权限操作",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_Tencent_WeKnora_internal_errors.AppError"
+                        }
+                    },
+                    "404": {
+                        "description": "任务不存在",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_Tencent_WeKnora_internal_errors.AppError"
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "Bearer": []
+                    }
+                ]
+            }
+        },
+        "/knowledge-bases/{id}/basis/imports/{jobId}/plan": {
+            "post": {
+                "description": "手工调整抽取方案或补充自定义替换词并重新生成确定性预览（Contributor 及以上可操作）",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "口径库"
+                ],
+                "summary": "调整导入抽取方案或去标识化替换词",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "空间ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "导入任务ID",
+                        "name": "jobId",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "调整后的方案或自定义替换词",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/github_com_Tencent_WeKnora_internal_types.UpdateBasisImportPlanRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "更新后的导入任务",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": true
+                        }
+                    },
+                    "400": {
+                        "description": "请求参数错误",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_Tencent_WeKnora_internal_errors.AppError"
+                        }
+                    },
+                    "403": {
+                        "description": "无权限操作",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_Tencent_WeKnora_internal_errors.AppError"
+                        }
+                    },
+                    "404": {
+                        "description": "任务不存在",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_Tencent_WeKnora_internal_errors.AppError"
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "Bearer": []
+                    }
+                ]
+            }
+        },
+        "/knowledge-bases/{id}/basis/search": {
+            "get": {
+                "description": "按中文名、编码、拼音、拼音首字母和口径段名称搜索空间内的报送项与口径段（Viewer 及以上可读）",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "口径库"
+                ],
+                "summary": "模糊搜索报送项与口径段",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "空间ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "搜索关键词",
+                        "name": "q",
+                        "in": "query",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "报送体系代码（east/one_table/r1104/fin_base_data/pboc_central）",
+                        "name": "system",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "description": "返回条数上限",
+                        "name": "limit",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "搜索结果",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": true
+                        }
+                    },
+                    "400": {
+                        "description": "请求参数错误",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_Tencent_WeKnora_internal_errors.AppError"
+                        }
+                    },
+                    "403": {
+                        "description": "无权限访问",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_Tencent_WeKnora_internal_errors.AppError"
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "Bearer": []
+                    }
+                ]
+            }
+        },
+        "/knowledge-bases/{id}/basis/tables/{tableId}": {
+            "get": {
+                "description": "获取指定报送表的报送项 × 口径段矩阵、字段映射、跨体系对应与内嵌监管口径（对标准口径空间无读权限时仅返回报送项编码与名称）",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "口径库"
+                ],
+                "summary": "获取报送表口径矩阵",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "空间ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "报送表ID",
+                        "name": "tableId",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "报送期（YYYY-MM-DD），不传取当前生效版本",
+                        "name": "period",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "description": "指定银行口径版本号（可查看历史或草稿版本）",
+                        "name": "version",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "报送表口径矩阵",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": true
+                        }
+                    },
+                    "400": {
+                        "description": "请求参数错误",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_Tencent_WeKnora_internal_errors.AppError"
+                        }
+                    },
+                    "403": {
+                        "description": "无权限访问",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_Tencent_WeKnora_internal_errors.AppError"
+                        }
+                    },
+                    "404": {
+                        "description": "空间或报送表不存在",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_Tencent_WeKnora_internal_errors.AppError"
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "Bearer": []
+                    }
+                ]
+            }
+        },
+        "/knowledge-bases/{id}/basis/tables/{tableId}/drafts": {
+            "post": {
+                "description": "为指定报送表创建新草稿（未传 source_bank_basis_id 时自动深拷贝最新已发布版本；每表至多存在一个草稿，Contributor 及以上可操作）",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "口径库"
+                ],
+                "summary": "创建银行口径草稿",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "空间ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "报送表ID",
+                        "name": "tableId",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "草稿来源参数",
+                        "name": "request",
+                        "in": "body",
+                        "schema": {
+                            "$ref": "#/definitions/internal_handler.CreateBasisDraftRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "201": {
+                        "description": "新建草稿",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": true
+                        }
+                    },
+                    "400": {
+                        "description": "请求参数错误",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_Tencent_WeKnora_internal_errors.AppError"
+                        }
+                    },
+                    "403": {
+                        "description": "无权限操作",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_Tencent_WeKnora_internal_errors.AppError"
+                        }
+                    },
+                    "404": {
+                        "description": "空间或报送表不存在",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_Tencent_WeKnora_internal_errors.AppError"
+                        }
+                    },
+                    "409": {
+                        "description": "该报送表已存在草稿",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_Tencent_WeKnora_internal_errors.AppError"
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "Bearer": []
+                    }
+                ]
+            }
+        },
+        "/knowledge-bases/{id}/basis/tables/{tableId}/export": {
+            "get": {
+                "description": "按 EAST/一表通宽表版式导出单张报送表口径，所有内容均经租户来源银行匿名过滤，不输出人名列（Viewer 及以上可导出）",
+                "produces": [
+                    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+                ],
+                "tags": [
+                    "口径库"
+                ],
+                "summary": "导出单表宽表 Excel",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "空间ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "报送表ID",
+                        "name": "tableId",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "导出样式，默认 east_wide",
+                        "name": "style",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "报送期（YYYY-MM-DD）",
+                        "name": "period",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "匿名化宽表 Excel 文件",
+                        "schema": {
+                            "type": "file"
+                        }
+                    },
+                    "400": {
+                        "description": "请求参数错误",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_Tencent_WeKnora_internal_errors.AppError"
+                        }
+                    },
+                    "403": {
+                        "description": "无权限访问",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_Tencent_WeKnora_internal_errors.AppError"
+                        }
+                    },
+                    "404": {
+                        "description": "报送表不存在",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_Tencent_WeKnora_internal_errors.AppError"
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "Bearer": []
+                    }
+                ]
+            }
+        },
+        "/knowledge-bases/{id}/basis/tables/{tableId}/versions": {
+            "get": {
+                "description": "获取指定报送表在当前银行空间的所有银行口径版本与修订说明（按版本号降序）",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "口径库"
+                ],
+                "summary": "获取银行口径版本列表",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "空间ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "报送表ID",
+                        "name": "tableId",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "版本列表",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": true
+                        }
+                    },
+                    "400": {
+                        "description": "请求参数错误",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_Tencent_WeKnora_internal_errors.AppError"
+                        }
+                    },
+                    "403": {
+                        "description": "无权限访问",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_Tencent_WeKnora_internal_errors.AppError"
+                        }
+                    },
+                    "404": {
+                        "description": "空间不存在",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_Tencent_WeKnora_internal_errors.AppError"
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "Bearer": []
+                    }
+                ]
+            }
+        },
+        "/knowledge-bases/{id}/basis/tree": {
+            "get": {
+                "description": "获取空间内的报送体系版本与报送表树，银行口径空间附带各表银行口径发布与草稿状态（Viewer 及以上可读）",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "口径库"
+                ],
+                "summary": "获取口径库体系树",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "空间ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "体系与报送表树",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": true
+                        }
+                    },
+                    "400": {
+                        "description": "请求参数错误",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_Tencent_WeKnora_internal_errors.AppError"
+                        }
+                    },
+                    "403": {
+                        "description": "无权限访问",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_Tencent_WeKnora_internal_errors.AppError"
+                        }
+                    },
+                    "404": {
+                        "description": "空间不存在",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_Tencent_WeKnora_internal_errors.AppError"
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "Bearer": []
+                    }
+                ]
+            }
+        },
         "/knowledge-bases/{id}/duplicate": {
             "post": {
                 "description": "创建一个只包含设置的新知识库副本，不复制知识、FAQ 内容、分块、索引、Wiki 页面、分享或置顶状态",
@@ -9614,6 +10965,125 @@
                     },
                     "403": {
                         "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_Tencent_WeKnora_internal_errors.AppError"
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "Bearer": []
+                    }
+                ]
+            }
+        },
+        "/knowledge-bases/{id}/source-bank": {
+            "get": {
+                "description": "获取银行口径空间的受保护来源银行名称与别名（仅限该空间管理员或系统管理员可见，不对普通成员与 API Key 开放）",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "口径库"
+                ],
+                "summary": "获取空间来源银行信息",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "空间ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "来源银行信息",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": true
+                        }
+                    },
+                    "400": {
+                        "description": "请求参数错误",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_Tencent_WeKnora_internal_errors.AppError"
+                        }
+                    },
+                    "403": {
+                        "description": "无权限访问",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_Tencent_WeKnora_internal_errors.AppError"
+                        }
+                    },
+                    "404": {
+                        "description": "空间不存在",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_Tencent_WeKnora_internal_errors.AppError"
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "Bearer": []
+                    }
+                ]
+            },
+            "put": {
+                "description": "登记或更新银行口径空间的来源银行真实名称与别名，并立即刷新租户匿名过滤词表（仅限该空间管理员或系统管理员）",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "口径库"
+                ],
+                "summary": "设置空间来源银行信息",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "空间ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "来源银行信息",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/internal_handler.UpsertSourceBankRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "更新后的来源银行信息",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": true
+                        }
+                    },
+                    "400": {
+                        "description": "请求参数错误",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_Tencent_WeKnora_internal_errors.AppError"
+                        }
+                    },
+                    "403": {
+                        "description": "无权限操作",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_Tencent_WeKnora_internal_errors.AppError"
+                        }
+                    },
+                    "404": {
+                        "description": "空间不存在",
                         "schema": {
                             "$ref": "#/definitions/github_com_Tencent_WeKnora_internal_errors.AppError"
                         }
@@ -22079,6 +23549,34 @@
                 }
             }
         },
+        "/system/admin/runtime/queues/{queue}/archived/run": {
+            "post": {
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "System Admin"
+                ],
+                "summary": "Run all archived tasks in a queue",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Queue name",
+                        "name": "queue",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/internal_handler.RunArchivedRuntimeTasksResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/system/admin/runtime/queues/{queue}/tasks": {
             "get": {
                 "produces": [
@@ -27284,6 +28782,270 @@
                 }
             }
         },
+        "github_com_Tencent_WeKnora_internal_basisimport.CatalogColumns": {
+            "type": "object",
+            "properties": {
+                "collection_scope": {
+                    "type": "string"
+                },
+                "frequency": {
+                    "type": "string"
+                },
+                "load_type": {
+                    "type": "string"
+                },
+                "sheet_name": {
+                    "type": "string"
+                },
+                "table_code": {
+                    "type": "string"
+                },
+                "table_name": {
+                    "type": "string"
+                }
+            }
+        },
+        "github_com_Tencent_WeKnora_internal_basisimport.CatalogPlan": {
+            "type": "object",
+            "properties": {
+                "columns": {
+                    "$ref": "#/definitions/github_com_Tencent_WeKnora_internal_basisimport.CatalogColumns"
+                },
+                "end_row": {
+                    "type": "integer"
+                },
+                "first_row": {
+                    "type": "integer"
+                },
+                "header_row": {
+                    "type": "integer"
+                },
+                "sheet": {
+                    "type": "string"
+                }
+            }
+        },
+        "github_com_Tencent_WeKnora_internal_basisimport.ExtractionPlan": {
+            "type": "object",
+            "properties": {
+                "catalog": {
+                    "$ref": "#/definitions/github_com_Tencent_WeKnora_internal_basisimport.CatalogPlan"
+                },
+                "sheets": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/github_com_Tencent_WeKnora_internal_basisimport.SheetPlan"
+                    }
+                },
+                "system_code": {
+                    "type": "string"
+                },
+                "version_label": {
+                    "type": "string"
+                }
+            }
+        },
+        "github_com_Tencent_WeKnora_internal_basisimport.ItemColumns": {
+            "type": "object",
+            "properties": {
+                "code": {
+                    "type": "string"
+                },
+                "code_values": {
+                    "type": "string"
+                },
+                "collection_scope": {
+                    "type": "string"
+                },
+                "correspondence_code": {
+                    "type": "string"
+                },
+                "correspondence_diff": {
+                    "type": "string"
+                },
+                "correspondence_system": {
+                    "type": "string"
+                },
+                "definition": {
+                    "type": "string"
+                },
+                "filling_rule": {
+                    "type": "string"
+                },
+                "format": {
+                    "type": "string"
+                },
+                "formula": {
+                    "type": "string"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "name_en": {
+                    "type": "string"
+                },
+                "table_code": {
+                    "type": "string"
+                },
+                "table_name": {
+                    "type": "string"
+                }
+            }
+        },
+        "github_com_Tencent_WeKnora_internal_basisimport.ItemPlan": {
+            "type": "object",
+            "properties": {
+                "columns": {
+                    "$ref": "#/definitions/github_com_Tencent_WeKnora_internal_basisimport.ItemColumns"
+                },
+                "end_row": {
+                    "type": "integer"
+                },
+                "first_row": {
+                    "type": "integer"
+                },
+                "header_row": {
+                    "type": "integer"
+                }
+            }
+        },
+        "github_com_Tencent_WeKnora_internal_basisimport.SegmentPlan": {
+            "type": "object",
+            "properties": {
+                "block_columns": {
+                    "type": "object",
+                    "additionalProperties": {
+                        "type": "integer"
+                    }
+                },
+                "block_width": {
+                    "type": "integer"
+                },
+                "business_rule_col": {
+                    "type": "string"
+                },
+                "business_rules_row": {
+                    "type": "integer"
+                },
+                "default_name": {
+                    "description": "single_segment / indicator_report shared",
+                    "type": "string"
+                },
+                "dimension_filter_col": {
+                    "type": "string"
+                },
+                "filter_row": {
+                    "type": "integer"
+                },
+                "formula_col": {
+                    "type": "string"
+                },
+                "mapping_columns": {
+                    "type": "object",
+                    "additionalProperties": {
+                        "type": "string"
+                    }
+                },
+                "max_blocks": {
+                    "type": "integer"
+                },
+                "measure_col": {
+                    "type": "string"
+                },
+                "name_row": {
+                    "description": "column_block_segments (wide EAST / One-Table sheets)",
+                    "type": "integer"
+                },
+                "remarks_col": {
+                    "type": "string"
+                },
+                "remarks_row": {
+                    "type": "integer"
+                },
+                "satisfaction_col": {
+                    "type": "string"
+                },
+                "scope_row": {
+                    "type": "integer"
+                },
+                "section_col": {
+                    "type": "string"
+                },
+                "section_pattern": {
+                    "description": "row_group_segments (vertical Financial Base Data \"第N部分\" sheets)",
+                    "type": "string"
+                },
+                "source_system_col": {
+                    "description": "indicator_report (summary/indicator reports such as PBOC / 1104)",
+                    "type": "string"
+                },
+                "start_col": {
+                    "type": "string"
+                },
+                "tech_conditions_marker": {
+                    "type": "string"
+                },
+                "tech_joins_marker": {
+                    "type": "string"
+                },
+                "tech_main_table_marker": {
+                    "type": "string"
+                }
+            }
+        },
+        "github_com_Tencent_WeKnora_internal_basisimport.SheetPlan": {
+            "type": "object",
+            "properties": {
+                "items": {
+                    "$ref": "#/definitions/github_com_Tencent_WeKnora_internal_basisimport.ItemPlan"
+                },
+                "layout": {
+                    "type": "string"
+                },
+                "segments": {
+                    "$ref": "#/definitions/github_com_Tencent_WeKnora_internal_basisimport.SegmentPlan"
+                },
+                "sheet": {
+                    "type": "string"
+                },
+                "table": {
+                    "$ref": "#/definitions/github_com_Tencent_WeKnora_internal_basisimport.TablePlan"
+                }
+            }
+        },
+        "github_com_Tencent_WeKnora_internal_basisimport.TablePlan": {
+            "type": "object",
+            "properties": {
+                "code": {
+                    "type": "string"
+                },
+                "code_cell": {
+                    "type": "string"
+                },
+                "frequency": {
+                    "type": "string"
+                },
+                "load_type": {
+                    "type": "string"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "name_cell": {
+                    "type": "string"
+                },
+                "name_from": {
+                    "description": "\"sheet_name\" | \"cell\" | \"catalog\"",
+                    "type": "string"
+                },
+                "notes_cell": {
+                    "type": "string"
+                },
+                "scope_cell": {
+                    "type": "string"
+                }
+            }
+        },
         "github_com_Tencent_WeKnora_internal_config.PromptTemplate": {
             "type": "object",
             "properties": {
@@ -28817,6 +30579,26 @@
                 "AnswerStrategyRandom"
             ]
         },
+        "github_com_Tencent_WeKnora_internal_types.ApplyBasisImportRequest": {
+            "type": "object",
+            "properties": {
+                "change_note": {
+                    "type": "string"
+                },
+                "effective_from": {
+                    "type": "string"
+                },
+                "save_profile_name": {
+                    "type": "string"
+                },
+                "system_code": {
+                    "$ref": "#/definitions/github_com_Tencent_WeKnora_internal_types.ReportingSystemCode"
+                },
+                "version_label": {
+                    "type": "string"
+                }
+            }
+        },
         "github_com_Tencent_WeKnora_internal_types.ArtifactLibraryItem": {
             "type": "object",
             "properties": {
@@ -29026,6 +30808,7 @@
                 "system.queue_task_run_now",
                 "system.queue_task_cancelled",
                 "system.queue_archived_purged",
+                "system.queue_archived_run_all",
                 "kb.created",
                 "kb.updated",
                 "kb.deleted",
@@ -29096,6 +30879,7 @@
                 "AuditActionSystemQueueTaskRunNow",
                 "AuditActionSystemQueueTaskCancelled",
                 "AuditActionSystemQueueArchivedPurged",
+                "AuditActionSystemQueueArchivedRunAll",
                 "AuditActionKBCreated",
                 "AuditActionKBUpdated",
                 "AuditActionKBDeleted",
@@ -29603,6 +31387,32 @@
                     "type": "string"
                 }
             }
+        },
+        "github_com_Tencent_WeKnora_internal_types.BasisImportTarget": {
+            "type": "string",
+            "enum": [
+                "standard",
+                "bank"
+            ],
+            "x-enum-varnames": [
+                "BasisImportTargetStandard",
+                "BasisImportTargetBank"
+            ]
+        },
+        "github_com_Tencent_WeKnora_internal_types.BasisSatisfaction": {
+            "type": "string",
+            "enum": [
+                "full",
+                "partial",
+                "none",
+                "pending"
+            ],
+            "x-enum-varnames": [
+                "BasisSatisfactionFull",
+                "BasisSatisfactionPartial",
+                "BasisSatisfactionNone",
+                "BasisSatisfactionPending"
+            ]
         },
         "github_com_Tencent_WeKnora_internal_types.COSEngineConfig": {
             "type": "object",
@@ -30337,6 +32147,26 @@
                 "summarize_threshold": {
                     "description": "Summarize threshold: number of messages before summarization",
                     "type": "integer"
+                }
+            }
+        },
+        "github_com_Tencent_WeKnora_internal_types.CreateBasisKnowledgeImportRequest": {
+            "type": "object",
+            "required": [
+                "knowledge_id"
+            ],
+            "properties": {
+                "knowledge_id": {
+                    "type": "string"
+                },
+                "system_code": {
+                    "$ref": "#/definitions/github_com_Tencent_WeKnora_internal_types.ReportingSystemCode"
+                },
+                "target": {
+                    "$ref": "#/definitions/github_com_Tencent_WeKnora_internal_types.BasisImportTarget"
+                },
+                "version_label": {
+                    "type": "string"
                 }
             }
         },
@@ -33233,6 +35063,16 @@
                     "x-agent": true,
                     "x-agent-detail": true
                 },
+                "reporting_basis_config": {
+                    "description": "ReportingBasisConfig controls opt-in Reporting Basis role (\"standard\" or \"bank\") for this Space.\nSource Bank identity is stored separately in space_source_banks and NEVER attached here (ADR-0009).",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/github_com_Tencent_WeKnora_internal_types.ReportingBasisConfig"
+                        }
+                    ],
+                    "x-agent": true,
+                    "x-agent-detail": true
+                },
                 "share_count": {
                     "description": "ShareCount indicates the number of organizations this knowledge base is shared with (not stored in database)",
                     "type": "integer"
@@ -33424,6 +35264,14 @@
                     "allOf": [
                         {
                             "$ref": "#/definitions/github_com_Tencent_WeKnora_internal_types.RegulationConfig"
+                        }
+                    ]
+                },
+                "reporting_basis_config": {
+                    "description": "ReportingBasisConfig sets the Space's Reporting Basis role (\"standard\" or \"bank\"). nil means no change.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/github_com_Tencent_WeKnora_internal_types.ReportingBasisConfig"
                         }
                     ]
                 },
@@ -34383,6 +36231,25 @@
                     "x-agent": true
                 }
             }
+        },
+        "github_com_Tencent_WeKnora_internal_types.MappingMethod": {
+            "type": "string",
+            "enum": [
+                "direct",
+                "derived",
+                "fixed",
+                "manual",
+                "formula",
+                "none"
+            ],
+            "x-enum-varnames": [
+                "MappingMethodDirect",
+                "MappingMethodDerived",
+                "MappingMethodFixed",
+                "MappingMethodManual",
+                "MappingMethodFormula",
+                "MappingMethodNone"
+            ]
         },
         "github_com_Tencent_WeKnora_internal_types.MatchType": {
             "type": "integer",
@@ -36461,6 +38328,52 @@
                 }
             }
         },
+        "github_com_Tencent_WeKnora_internal_types.ReportingBasisConfig": {
+            "type": "object",
+            "properties": {
+                "role": {
+                    "description": "Role designates the Space as a Standard Basis library (\"standard\") or a Bank Basis library (\"bank\").",
+                    "enum": [
+                        "standard",
+                        "bank"
+                    ],
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/github_com_Tencent_WeKnora_internal_types.ReportingBasisRole"
+                        }
+                    ],
+                    "x-agent": "reporting_basis_role"
+                }
+            }
+        },
+        "github_com_Tencent_WeKnora_internal_types.ReportingBasisRole": {
+            "type": "string",
+            "enum": [
+                "standard",
+                "bank"
+            ],
+            "x-enum-varnames": [
+                "BasisRoleStandard",
+                "BasisRoleBank"
+            ]
+        },
+        "github_com_Tencent_WeKnora_internal_types.ReportingSystemCode": {
+            "type": "string",
+            "enum": [
+                "east",
+                "one_table",
+                "r1104",
+                "fin_base_data",
+                "pboc_central"
+            ],
+            "x-enum-varnames": [
+                "SystemCodeEAST",
+                "SystemCodeOneTable",
+                "SystemCode1104",
+                "SystemCodeFinBaseData",
+                "SystemCodePBOCCentral"
+            ]
+        },
         "github_com_Tencent_WeKnora_internal_types.RequestRoleUpgradeRequest": {
             "type": "object",
             "required": [
@@ -37723,6 +39636,20 @@
                 },
                 "snapshot_id": {
                     "description": "SnapshotID is the currently effective snapshot; empty = base template.",
+                    "type": "string"
+                }
+            }
+        },
+        "github_com_Tencent_WeKnora_internal_types.SourceFieldRef": {
+            "type": "object",
+            "properties": {
+                "field": {
+                    "type": "string"
+                },
+                "label": {
+                    "type": "string"
+                },
+                "table": {
                     "type": "string"
                 }
             }
@@ -39041,6 +40968,20 @@
                 "TrainingSampleStateActive",
                 "TrainingSampleStateRejected"
             ]
+        },
+        "github_com_Tencent_WeKnora_internal_types.UpdateBasisImportPlanRequest": {
+            "type": "object",
+            "properties": {
+                "custom_terms": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "plan": {
+                    "$ref": "#/definitions/github_com_Tencent_WeKnora_internal_basisimport.ExtractionPlan"
+                }
+            }
         },
         "github_com_Tencent_WeKnora_internal_types.UpdateMemberRoleRequest": {
             "type": "object",
@@ -41200,6 +43141,14 @@
                 }
             }
         },
+        "internal_handler.CreateBasisDraftRequest": {
+            "type": "object",
+            "properties": {
+                "source_bank_basis_id": {
+                    "type": "string"
+                }
+            }
+        },
         "internal_handler.CreateKnowledgeFromURLRequest": {
             "type": "object",
             "required": [
@@ -42480,6 +44429,16 @@
                     "x-agent": true,
                     "x-agent-detail": true
                 },
+                "reporting_basis_config": {
+                    "description": "ReportingBasisConfig controls opt-in Reporting Basis role (\"standard\" or \"bank\") for this Space.\nSource Bank identity is stored separately in space_source_banks and NEVER attached here (ADR-0009).",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/github_com_Tencent_WeKnora_internal_types.ReportingBasisConfig"
+                        }
+                    ],
+                    "x-agent": true,
+                    "x-agent-detail": true
+                },
                 "share_count": {
                     "description": "ShareCount indicates the number of organizations this knowledge base is shared with (not stored in database)",
                     "type": "integer"
@@ -43718,6 +45677,14 @@
                         }
                     ]
                 },
+                "reporting_basis_config": {
+                    "description": "Reporting Basis role (\"standard\", \"bank\", or empty/null to clear).",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/github_com_Tencent_WeKnora_internal_types.ReportingBasisConfig"
+                        }
+                    ]
+                },
                 "storage_backend_id": {
                     "description": "Storage instance to bind. Omit to keep the current one.",
                     "type": "string",
@@ -43992,6 +45959,20 @@
                 }
             }
         },
+        "internal_handler.PublishBasisDraftRequest": {
+            "type": "object",
+            "required": [
+                "effective_from"
+            ],
+            "properties": {
+                "change_note": {
+                    "type": "string"
+                },
+                "effective_from": {
+                    "type": "string"
+                }
+            }
+        },
         "internal_handler.PurgeArchivedRuntimeTasksResponse": {
             "type": "object",
             "properties": {
@@ -44162,6 +46143,18 @@
             "properties": {
                 "user_id": {
                     "type": "string"
+                }
+            }
+        },
+        "internal_handler.RunArchivedRuntimeTasksResponse": {
+            "type": "object",
+            "properties": {
+                "queued": {
+                    "type": "integer"
+                },
+                "success": {
+                    "type": "boolean",
+                    "example": true
                 }
             }
         },
@@ -44917,6 +46910,14 @@
                         }
                     ]
                 },
+                "reporting_basis_config": {
+                    "description": "ReportingBasisConfig sets the Space's Reporting Basis role (\"standard\", \"bank\", or \"\" to clear).\nOptional: nil means \"no change\". Accepted either at top level or inside config.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/github_com_Tencent_WeKnora_internal_types.ReportingBasisConfig"
+                        }
+                    ]
+                },
                 "vlm_config": {
                     "description": "VLMConfig updates the knowledge base's multimodal (vision) config.\nOptional: nil means \"no change\", mirroring how CreateKnowledgeBase\naccepts a top-level vlm_config.",
                     "allOf": [
@@ -45082,6 +47083,127 @@
                 },
                 "sort_order": {
                     "type": "integer"
+                }
+            }
+        },
+        "internal_handler.UpsertBasisSegmentRequest": {
+            "type": "object",
+            "required": [
+                "name"
+            ],
+            "properties": {
+                "business_rules": {
+                    "type": "string"
+                },
+                "collection_scope": {
+                    "type": "string"
+                },
+                "filters": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "remarks": {
+                    "type": "string"
+                },
+                "seq": {
+                    "type": "integer"
+                },
+                "source_screens": {
+                    "type": "string"
+                },
+                "source_systems": {
+                    "type": "string"
+                },
+                "tech_conditions": {
+                    "type": "string"
+                },
+                "tech_joins": {
+                    "type": "string"
+                },
+                "tech_main_table": {
+                    "type": "string"
+                }
+            }
+        },
+        "internal_handler.UpsertItemMappingRequest": {
+            "type": "object",
+            "required": [
+                "reporting_item_id",
+                "segment_id"
+            ],
+            "properties": {
+                "business_rule": {
+                    "type": "string"
+                },
+                "dimension_filter": {
+                    "type": "string"
+                },
+                "expression": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "mapping_method": {
+                    "$ref": "#/definitions/github_com_Tencent_WeKnora_internal_types.MappingMethod"
+                },
+                "measure": {
+                    "type": "string"
+                },
+                "open_question": {
+                    "type": "string"
+                },
+                "remarks": {
+                    "type": "string"
+                },
+                "reporting_item_id": {
+                    "type": "string"
+                },
+                "satisfaction": {
+                    "$ref": "#/definitions/github_com_Tencent_WeKnora_internal_types.BasisSatisfaction"
+                },
+                "satisfaction_note": {
+                    "type": "string"
+                },
+                "screen": {
+                    "type": "string"
+                },
+                "screen_field": {
+                    "type": "string"
+                },
+                "segment_id": {
+                    "type": "string"
+                },
+                "source_fields": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/github_com_Tencent_WeKnora_internal_types.SourceFieldRef"
+                    }
+                },
+                "source_system": {
+                    "type": "string"
+                }
+            }
+        },
+        "internal_handler.UpsertSourceBankRequest": {
+            "type": "object",
+            "required": [
+                "real_name"
+            ],
+            "properties": {
+                "aliases": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "real_name": {
+                    "type": "string"
                 }
             }
         },

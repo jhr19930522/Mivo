@@ -64,11 +64,13 @@ var ToolCapabilityRequirements = map[string]ToolRequirement{
 	"rule_calc":  {},
 
 	// ---- RAG / chunk retrieval (need at least one chunk-indexed KB) ----
-	"search_knowledge":      {AnyOf: []KBCapability{CapVector, CapKeyword}, ConsumesFiles: true},
-	"read_document":         documentReaderRequirement,
-	"list_documents":        documentReaderRequirement,
-	"query_knowledge_graph": {AllOf: []KBCapability{CapGraph}, ConsumesFiles: true},
-	"database_query":        {AnyOf: []KBCapability{CapVector, CapKeyword}, ConsumesFiles: true},
+	"search_knowledge":       {AnyOf: []KBCapability{CapVector, CapKeyword}, ConsumesFiles: true},
+	"read_document":          documentReaderRequirement,
+	"list_documents":         documentReaderRequirement,
+	"search_reporting_items": {},
+	"get_reporting_basis":    {},
+	"query_knowledge_graph":  {AllOf: []KBCapability{CapGraph}, ConsumesFiles: true},
+	"database_query":         {AnyOf: []KBCapability{CapVector, CapKeyword}, ConsumesFiles: true},
 	// Retired names keep their requirement so a stored allowlist that has not
 	// been normalized yet still derives the same KB filter.
 	"knowledge_search":      {AnyOf: []KBCapability{CapVector, CapKeyword}, ConsumesFiles: true},

@@ -47,6 +47,60 @@ builtin_agents:
       fallback_strategy: "fixed"
       fallback_response: "当前知识库中未检索到与该问题直接相关的有效条款依据，请尝试补充关键词、调整检索范围或人工核验原始制度文档。"
 
+  - id: "builtin-regulatory-assistant"
+    avatar: "⚖️"
+    is_builtin: true
+    i18n:
+      default:
+        name: "Regulatory Assistant"
+        description: "Regulatory document interpretation, reporting basis lookup, and submission data verification"
+      zh-CN:
+        name: "监管助手"
+        description: "监管制度解读、报送口径查询与报送数据核对"
+      zh-TW:
+        name: "監管助手"
+        description: "監管制度解讀、報送口徑查詢與報送資料核對"
+      ja-JP:
+        name: "規制アシスタント"
+        description: "規制文書の解釈、報告基準の照会、報告データの検証"
+      ko-KR:
+        name: "규제 어시스턴트"
+        description: "규제 문서 해석, 보고 기준 조회 및 보고 데이터 검증"
+    config:
+      agent_mode: "smart-reasoning"
+      agent_type: "rag-qa"
+      system_prompt_id: "regulatory_assistant"
+      temperature: 0.3
+      max_completion_tokens: 0
+      max_iterations: 20
+      kb_selection_mode: "all"
+      retrieve_kb_only_when_mentioned: false
+      retain_retrieval_history: true
+      allowed_tools:
+        - "search_knowledge"
+        - "read_document"
+        - "list_documents"
+        - "search_reporting_items"
+        - "get_reporting_basis"
+        - "data_analysis"
+        - "rule_calc"
+        - "ask_user"
+      web_search_enabled: false
+      web_search_max_results: 0
+      web_fetch_enabled: false
+      mcp_selection_mode: "none"
+      skills_selection_mode: "none"
+      sandbox_config_id: ""
+      access_level: "read_only"
+      memory_enabled: false
+      multi_turn_enabled: true
+      faq_priority_enabled: false
+      embedding_top_k: 64
+      keyword_threshold: 0.3
+      vector_threshold: 0.5
+      rerank_top_k: 10
+      rerank_threshold: 0.01
+
   - id: "builtin-smart-reasoning"
     avatar: ""
     is_builtin: true

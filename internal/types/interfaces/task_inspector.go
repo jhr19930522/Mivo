@@ -128,4 +128,8 @@ type RuntimeTaskInspector interface {
 	// document status flipped to "failed" on their last retry, mirroring the
 	// semantics of deleting archived records one by one.
 	PurgeArchivedRuntimeTasks(ctx context.Context, queue string) (deleted int, supported bool, err error)
+	// RunArchivedRuntimeTasks re-enqueues every archived (finally-failed) task
+	// in one queue onto its pending list for immediate execution and returns
+	// how many tasks were scheduled. Retry counts are preserved by asynq.
+	RunArchivedRuntimeTasks(ctx context.Context, queue string) (queued int, supported bool, err error)
 }

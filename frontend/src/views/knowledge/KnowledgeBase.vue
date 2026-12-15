@@ -59,6 +59,12 @@ import {
   type SupersedeCandidate,
   type SupersedeResolveAction,
 } from '@/api/regulation';
+import {
+  getDocumentBasisSummaries,
+  type BasisSourceAnchor,
+  type DocumentBasisSummary,
+  type ReportingBasisRole,
+} from '@/api/basis';
 import { isBatchDownloadableKnowledge } from './knowledgeDownloadFileName';
 import { waitForKnowledgeDeletion } from '@/utils/knowledgeDeletion';
 import { knowledgeSpansPayloadHasTrace } from '@/utils/knowledgeTrace';
@@ -107,6 +113,8 @@ import { useUploadConfirmStore, type UploadConfirmResult } from '@/stores/upload
 import { useUploadTasksStore } from '@/stores/uploadTasks';
 import WikiBrowser from './wiki/WikiBrowser.vue';
 import ImageGallery from './gallery/ImageGallery.vue';
+import BasisWorkspace from './basis/BasisWorkspace.vue';
+import { normalizeReportingBasisRole } from './basis/basisState';
 import { getWikiStats } from '@/api/wiki';
 import {
   isKnowledgeParseInFlight,
@@ -151,8 +159,16 @@ const kbListLoading = ref(false);
 const docListLoading = ref(true);
 const isFAQ = computed(() => (kbInfo.value?.type || '') === 'faq');
 const isRegulationMode = computed(() => !isFAQ.value && isSpaceRegulationModeEnabled(kbInfo.value));
+const reportingBasisRole = computed<ReportingBasisRole | ''>(() =>
+  isFAQ.value ? '' : normalizeReportingBasisRole(kbInfo.value?.reporting_basis_config?.role),
+);
+const hasReportingBasis = computed(() => Boolean(reportingBasisRole.value));
+const isStandardBasisSpace = computed(() => reportingBasisRole.value === 'standard');
+const isSystemAdminUser = computed(() =>
+  Boolean(authStore.isSystemAdmin || authStore.canAccessAllTenants),
+);
 const isWiki = computed(() => !workbenchOnly && !!kbInfo.value?.indexing_strategy?.wiki_enabled);
-const validTabs = ['documents', 'wiki', 'graph', 'gallery'] as const
+const validTabs = ['documents', 'basis', 'wiki', 'graph', 'gallery'] as const
 type KbTab = typeof validTabs[number]
 const rawInitTab = route.query.tab as string | undefined
 const initTab: KbTab = validTabs.includes(rawInitTab as any) && !isWorkbenchHiddenKbTab(rawInitTab, workbenchOnly)
@@ -180,6 +196,14 @@ const kbViewTabs = computed(() => {
   const tabs: Array<{ key: KbTab; icon: string; label: string; tip: string; indexing?: boolean }> = [
     { key: 'documents', icon: 'file', label: t(`${w}.tabDocuments`), tip: t(`${w}.tabDocumentsTip`) },
   ]
+  if (hasReportingBasis.value) {
+    tabs.push({
+      key: 'basis',
+      icon: 'table',
+      label: t('basis.workspace.tabLabel'),
+      tip: t('basis.workspace.tabTip'),
+    })
+  }
   if (isWiki.value) {
     const indexing = wikiIsIndexing.value
     tabs.push(
@@ -504,6 +528,66 @@ const canMutateDocument = (doc?: { id?: string; creator_id?: string } | null): b
 
 const knowledgeList = ref<WorkbenchSpaceItem[]>([]);
 let { cardList, total, moreIndex, details, getKnowled, onVisibleChange: _onVisibleChange, getCardDetails, getfDetails } = useKnowledgeBase(kbId.value)
+
+const documentBasisSummaries = ref<Record<string, DocumentBasisSummary>>({});
+let basisSummariesRequestSeq = 0;
+
+const basisImportDocuments = computed(() =>
+  (cardList.value || []).map((item: any) => ({
+    id: String(item.id),
+    title: item.title || item.file_name || String(item.id),
+    file_name: item.file_name,
+    file_type: item.file_type,
+  })),
+);
+
+const visibleBasisDocIdsKey = computed(() =>
+  (cardList.value || [])
+    .map((item: any) => String(item?.id || '').trim())
+    .filter(Boolean)
+    .join(','),
+);
+
+const loadDocumentBasisSummaries = async (targetKbId: string, docIds: string[]) => {
+  const seq = ++basisSummariesRequestSeq;
+  if (
+    !targetKbId ||
+    !isStandardBasisSpace.value ||
+    !docIds.length ||
+    typeof getDocumentBasisSummaries !== 'function'
+  ) {
+    documentBasisSummaries.value = {};
+    return;
+  }
+  try {
+    const res = await getDocumentBasisSummaries(targetKbId, docIds);
+    if (seq !== basisSummariesRequestSeq || !isCurrentKb(targetKbId)) return;
+    documentBasisSummaries.value =
+      res?.data && typeof res.data === 'object' ? res.data : {};
+  } catch {
+    if (seq === basisSummariesRequestSeq) {
+      documentBasisSummaries.value = {};
+    }
+  }
+};
+
+watch(
+  [kbId, isStandardBasisSpace, visibleBasisDocIdsKey],
+  ([newKbId, isStandard, idsKey]) => {
+    if (newKbId && isStandard && idsKey) {
+      void loadDocumentBasisSummaries(newKbId, idsKey.split(','));
+    } else {
+      basisSummariesRequestSeq++;
+      documentBasisSummaries.value = {};
+    }
+  },
+  { immediate: true },
+);
+
+const openBasisFromDocument = (_item?: any, _summary?: DocumentBasisSummary) => {
+  if (!hasReportingBasis.value) return;
+  activeKbTab.value = 'basis';
+};
 
 const showKbDetailContextualGuide = computed(() => {
   return Boolean(kbId.value)
@@ -1717,6 +1801,7 @@ const loadKnowledgeList = async () => {
       is_pinned: item.is_pinned,
       knowledge_count: item.knowledge_count,
       regulation_config: item.regulation_config,
+      reporting_basis_config: item.reporting_basis_config,
     }));
 
     // Also include shared knowledge bases from orgStore
@@ -1732,6 +1817,7 @@ const loadKnowledgeList = async () => {
         knowledge_count: s.knowledge_base.knowledge_count,
         permission: s.permission,
         regulation_config: (s.knowledge_base as any).regulation_config,
+        reporting_basis_config: (s.knowledge_base as any).reporting_basis_config,
       }));
 
     // Merge and deduplicate by id (my KBs take precedence)
@@ -2424,6 +2510,38 @@ const openSourceDoc = (knowledgeId: string) => {
   getCardDetails({ id: knowledgeId });
 };
 
+// Open source document / sheet-row / clause from Reporting Basis MappingDrawer anchor
+const openBasisSourceAnchor = (anchor: BasisSourceAnchor) => {
+  const knowledgeId = anchor?.knowledge_id?.trim();
+  if (!knowledgeId) return;
+  drawerScrollState.captureBeforeOpen(isCardDetails.value, knowledgeScroll.value);
+  if (anchor.sheet) {
+    activeDrawerLocate.value = {
+      locators: [
+        {
+          type: 'sheet',
+          sheet: anchor.sheet,
+          row_start: anchor.row || undefined,
+          row_end: anchor.row || undefined,
+        },
+      ],
+      quotes: anchor.clause_key ? [anchor.clause_key] : [],
+      token: ++drawerLocateToken,
+    };
+  } else if (anchor.clause_key) {
+    activeDrawerLocate.value = {
+      locators: [],
+      quotes: [anchor.clause_key],
+      token: ++drawerLocateToken,
+    };
+  } else {
+    activeDrawerLocate.value = null;
+  }
+  const existingCard = cardList.value.find((c: KnowledgeCard) => c.id === knowledgeId);
+  isCardDetails.value = true;
+  getCardDetails(existingCard || { id: knowledgeId });
+};
+
 const closeCardMoreMenu = (index: number) => {
   if (cardList.value?.[index]) {
     cardList.value[index].isMore = false;
@@ -2943,6 +3061,7 @@ const openSupersedeDocument = (knowledgeId: string) => {
 const toggleSelectRow = (id: string, checked: boolean, shiftKey?: boolean) => {
   const items = displayedCardList.value || [];
   const idx = items.findIndex((i: KnowledgeCard) => i.id === id);
+  if (checked && idx < 0) return;
   if (shiftKey && lastSelectedIndex >= 0 && idx >= 0) {
     const [s, e] = idx < lastSelectedIndex
       ? [idx, lastSelectedIndex]
@@ -3375,9 +3494,25 @@ const handleKBEditorSuccess = (kbIdValue: string, meta?: { autoTagBackfillTrigge
       <!-- Image Gallery (4th tab) -->
       <ImageGallery v-if="activeKbTab === 'gallery' && kbId" :knowledge-base-id="kbId" :can-edit="canEdit" @open-source-doc="openSourceDoc" />
 
-      <!-- wiki/graph tabs only exist on wiki KBs; a stale tab (?tab= or one
-           carried over from a previous KB) falls back to documents. -->
-      <template v-if="activeKbTab === 'documents' || (!isWiki && activeKbTab !== 'gallery')">
+      <!-- Reporting Basis Workspace ("口径" tab) -->
+      <div
+        v-if="shownKbTab === 'basis' && kbId && reportingBasisRole"
+        class="basis-main-area"
+        data-testid="kb-basis-workspace-pane"
+      >
+        <BasisWorkspace
+          :kb-id="kbId"
+          :basis-role="reportingBasisRole"
+          :user-role="effectiveSpaceRole || null"
+          :is-system-admin="isSystemAdminUser"
+          :documents="basisImportDocuments"
+          @open-document="openBasisSourceAnchor"
+        />
+      </div>
+
+      <!-- wiki/graph/basis tabs only exist on eligible KBs; a stale tab (?tab= or one
+           carried over from a previous KB) falls back to documents via shownKbTab. -->
+      <template v-if="shownKbTab === 'documents'">
         <div class="knowledge-main" :class="{ 'knowledge-main--workbench': workbenchOnly, 'knowledge-main--reading': workbenchOnly && isCardDetails }">
           <WorkbenchLeftPane
             v-if="workbenchOnly"
@@ -3699,7 +3834,9 @@ const handleKBEditorSuccess = (kbIdValue: string, meta?: { autoTagBackfillTrigge
                     :move-mode="moveMode"
                     :move-submitting="moveSubmitting"
                     :show-folder-path="showDocumentFolderPath"
+                    :basis-summaries="documentBasisSummaries"
                     @open="(item: any) => openKnowledgeItem(item)"
+                    @open-basis="openBasisFromDocument"
                     @open-folder="handleFolderSelect"
                     @delete-folder="requestFolderDelete"
                     @move-to-folder="(item: any, path: string) => moveKnowledgeIntoFolder([item.id], path)"
@@ -3729,7 +3866,9 @@ const handleKBEditorSuccess = (kbIdValue: string, meta?: { autoTagBackfillTrigge
                     :move-mode="moveMode"
                     :move-submitting="moveSubmitting"
                     :show-folder-path="showDocumentFolderPath"
+                    :basis-summaries="documentBasisSummaries"
                     @open-folder="handleFolderSelect"
+                    @open-basis="openBasisFromDocument"
                     @delete-folder="requestFolderDelete"
                     @move-to-folder="(item: any, path: string) => moveKnowledgeIntoFolder([item.id], path)"
                     @open="(item: any) => openKnowledgeItem(item)" @toggle-row="toggleSelectRow"
@@ -3955,7 +4094,8 @@ const handleKBEditorSuccess = (kbIdValue: string, meta?: { autoTagBackfillTrigge
   }
 }
 
-.wiki-main-area {
+.wiki-main-area,
+.basis-main-area {
   flex: 1;
   min-height: 0;
   overflow: hidden;

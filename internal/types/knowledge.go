@@ -207,6 +207,11 @@ type KnowledgeListFilter struct {
 	EffectivenessStatus EffectivenessStatus
 	// BusinessLines filters regulation Documents matching any of the requested business lines (OR semantics).
 	BusinessLines []string
+	// RegulationFilter, when non-nil, enforces regulatory Effectiveness Status
+	// exclusion (Repealed / Not Yet Effective unless opted in; NULL status is
+	// kept) and optional explicit metadata narrowing (doc_numbers, effective_from,
+	// effective_to, business_lines) at the SQL layer.
+	RegulationFilter *RegulationFilter
 }
 
 // KnowledgeListSortField 是知识文件列表允许使用的排序字段。

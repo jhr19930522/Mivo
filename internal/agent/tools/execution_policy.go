@@ -6,6 +6,7 @@ package tools
 func CanRunConcurrently(name string) bool {
 	switch name {
 	case ToolSearchKnowledge, ToolReadDocument, ToolListDocuments,
+		ToolSearchReportingItems, ToolGetReportingBasis,
 		ToolQueryKnowledgeGraph, ToolSearchConversations,
 		ToolSearchMemory, ToolDataSchema, ToolWebSearch, ToolWebFetch,
 		ToolReadFile, ToolListSandboxFiles,

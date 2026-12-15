@@ -256,6 +256,7 @@ async function mountRegulationWorkbench(
     '@/utils/knowledgeProcessingStall': stall,
     '@/api/wiki': {},
     '@/api/regulation': { listSupersedeCandidates: listSupersedeMock },
+    '@/api/basis': {},
     '@/api/knowledge-base': {},
     '@/api/knowledge-base/index': {
       listKnowledgeFolders: async () => ({ data: { folders: [] } }),

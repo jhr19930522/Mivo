@@ -777,6 +777,20 @@ func (a *asynqTaskInspector) PurgeArchivedRuntimeTasks(ctx context.Context, queu
 	return deleted, true, nil
 }
 
+// RunArchivedRuntimeTasks promotes every archived (dead-letter) task in one
+// queue back to pending via asynq's RunAllArchivedTasks without altering live
+// pending/active/scheduled/retry work or resetting retry counters.
+func (a *asynqTaskInspector) RunArchivedRuntimeTasks(ctx context.Context, queue string) (int, bool, error) {
+	if a == nil || a.inspector == nil {
+		return 0, false, nil
+	}
+	queued, err := a.inspector.RunAllArchivedTasks(queue)
+	if err != nil {
+		return 0, true, err
+	}
+	return queued, true, nil
+}
+
 func (a *asynqTaskInspector) WorkerServerStats(
 	ctx context.Context,
 ) ([]types.WorkerServerStat, bool, error) {

@@ -116,6 +116,7 @@
           clearable
           class="td-toolbar__search"
           :placeholder="t('tagDictionary.dictionary.searchPlaceholder')"
+          @clear="searchKeyword = ''"
         >
           <template #prefix-icon><t-icon name="search" size="14px" /></template>
         </t-input>
@@ -126,6 +127,7 @@
           clearable
           class="td-toolbar__category"
           :placeholder="t('tagDictionary.dictionary.allCategories')"
+          @clear="selectedCategory = ''"
         >
           <t-option v-for="cat in availableCategories" :key="cat" :value="cat" :label="cat" />
         </t-select>

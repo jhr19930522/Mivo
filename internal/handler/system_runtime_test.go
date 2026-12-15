@@ -95,6 +95,9 @@ type runtimeTaskTestInspector struct {
 	purgedQueue         string
 	purgedCount         int
 	purgeErr            error
+	runAllQueue         string
+	runAllCount         int
+	runAllErr           error
 	cancelKnowledge     string
 	cancelDeleted       int
 	mutatedQueue        string
@@ -213,6 +216,16 @@ func (r *runtimeTaskTestInspector) PurgeArchivedRuntimeTasks(
 		return 0, true, r.purgeErr
 	}
 	return r.purgedCount, true, nil
+}
+
+func (r *runtimeTaskTestInspector) RunArchivedRuntimeTasks(
+	_ context.Context, queue string,
+) (int, bool, error) {
+	r.runAllQueue = queue
+	if r.runAllErr != nil {
+		return 0, true, r.runAllErr
+	}
+	return r.runAllCount, true, nil
 }
 
 func TestGetRuntimeQueuesReportsIsolatedPoolCapacity(t *testing.T) {
@@ -456,6 +469,46 @@ func TestPurgeArchivedRuntimeTasksRejectsUnknownQueue(t *testing.T) {
 	ctx.Request = httptest.NewRequest(http.MethodDelete, "/archived", nil)
 
 	handler.PurgeArchivedRuntimeTasks(ctx)
+	if recorder.Code != http.StatusBadRequest {
+		t.Fatalf("status = %d, want %d", recorder.Code, http.StatusBadRequest)
+	}
+}
+
+func TestRunArchivedRuntimeTasksDelegatesToInspector(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	inspector := &runtimeTaskTestInspector{runAllCount: 273}
+	handler := &SystemHandler{taskInspector: inspector}
+
+	recorder := httptest.NewRecorder()
+	ctx, _ := gin.CreateTestContext(recorder)
+	ctx.Params = gin.Params{{Key: "queue", Value: types.QueueMultimodal}}
+	ctx.Request = httptest.NewRequest(http.MethodPost, "/archived/run", nil)
+
+	handler.RunArchivedRuntimeTasks(ctx)
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("status = %d, body=%s", recorder.Code, recorder.Body.String())
+	}
+	if inspector.runAllQueue != types.QueueMultimodal {
+		t.Fatalf("runAll queue = %q, want %q", inspector.runAllQueue, types.QueueMultimodal)
+	}
+	var response map[string]any
+	if err := json.Unmarshal(recorder.Body.Bytes(), &response); err != nil {
+		t.Fatalf("decode response: %v", err)
+	}
+	if response["queued"] != float64(273) {
+		t.Fatalf("queued = %v, want 273", response["queued"])
+	}
+}
+
+func TestRunArchivedRuntimeTasksRejectsUnknownQueue(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	handler := &SystemHandler{taskInspector: &runtimeTaskTestInspector{}}
+	recorder := httptest.NewRecorder()
+	ctx, _ := gin.CreateTestContext(recorder)
+	ctx.Params = gin.Params{{Key: "queue", Value: "unknown"}}
+	ctx.Request = httptest.NewRequest(http.MethodPost, "/archived/run", nil)
+
+	handler.RunArchivedRuntimeTasks(ctx)
 	if recorder.Code != http.StatusBadRequest {
 		t.Fatalf("status = %d, want %d", recorder.Code, http.StatusBadRequest)
 	}

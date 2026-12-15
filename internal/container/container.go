@@ -53,6 +53,7 @@ import (
 	tencentVectorDBRepo "github.com/Tencent/WeKnora/internal/application/repository/retriever/tencentvectordb"
 	weaviateRepo "github.com/Tencent/WeKnora/internal/application/repository/retriever/weaviate"
 	"github.com/Tencent/WeKnora/internal/application/service"
+	"github.com/Tencent/WeKnora/internal/application/service/basis"
 	chatpipeline "github.com/Tencent/WeKnora/internal/application/service/chat_pipeline"
 	"github.com/Tencent/WeKnora/internal/application/service/credential"
 	"github.com/Tencent/WeKnora/internal/application/service/file"
@@ -177,6 +178,7 @@ func BuildContainer(container *dig.Container) *dig.Container {
 	must(container.Provide(repository.NewKnowledgeRepository))
 	must(container.Provide(repository.NewRegulationRepository))
 	must(container.Provide(repository.NewClauseRelationRepository))
+	must(container.Provide(repository.NewReportingBasisRepository))
 	must(container.Provide(repository.NewTrainingRepository))
 	must(container.Provide(repository.NewKnowledgeSpanRepository))
 	must(container.Provide(repository.NewChunkRepository))
@@ -282,6 +284,9 @@ func BuildContainer(container *dig.Container) *dig.Container {
 	must(container.Provide(service.NewAuditLogRetentionRunner))
 	must(container.Provide(service.NewSpaceMemberService))
 	must(container.Provide(service.NewMemberAPIKeyService))
+	must(container.Provide(service.NewAnonymizeService))
+	must(container.Provide(basis.NewReportingBasisService))
+	must(container.Provide(basis.NewBasisImportService))
 	must(container.Provide(func(
 		repo interfaces.KnowledgeBaseRepository,
 		kgRepo interfaces.KnowledgeRepository,
@@ -461,6 +466,7 @@ func BuildContainer(container *dig.Container) *dig.Container {
 		storageResolver interfaces.StorageBackendResolver,
 		memberAPIKeyService interfaces.MemberAPIKeyService,
 		spaceMemberService interfaces.SpaceMemberService,
+		anonymizeService interfaces.AnonymizeService,
 	) *mcpserver.Server {
 		return mcpserver.NewServer(
 			kbService,
@@ -479,7 +485,9 @@ func BuildContainer(container *dig.Container) *dig.Container {
 			resourceCatalog,
 			fileService,
 			storageResolver,
-		).WithMemberAPIKeyService(memberAPIKeyService).WithSpaceMemberService(spaceMemberService)
+		).WithMemberAPIKeyService(memberAPIKeyService).
+			WithSpaceMemberService(spaceMemberService).
+			WithAnonymizeService(anonymizeService)
 	}))
 
 	// Web search service (needed by AgentService)
@@ -892,6 +900,8 @@ func BuildContainer(container *dig.Container) *dig.Container {
 	must(container.Provide(handler.NewGraphSearchHandler))
 	must(container.Provide(handler.NewKnowledgeHandler))
 	must(container.Provide(handler.NewRegulationHandler))
+	must(container.Provide(handler.NewSourceBankHandler))
+	must(container.Provide(handler.NewReportingBasisHandler))
 	must(container.Provide(handler.NewTrainingHandler))
 	must(container.Provide(handler.NewChunkHandler))
 	must(container.Provide(handler.NewFAQHandler))
@@ -934,6 +944,63 @@ func BuildContainer(container *dig.Container) *dig.Container {
 		}
 		if s, ok := agents.(interface{ SetSecretHandles(tools.SecretHandles) }); ok {
 			s.SetSecretHandles(handles)
+		}
+	}))
+	must(container.Invoke(func(
+		agents interfaces.AgentService,
+		sessions *session.Handler,
+		anonymizeSvc interfaces.AnonymizeService,
+	) {
+		if anonymizeSvc == nil {
+			return
+		}
+		if s, ok := agents.(interface {
+			SetAnonymizeService(interfaces.AnonymizeService)
+		}); ok {
+			s.SetAnonymizeService(anonymizeSvc)
+		}
+		if sessions != nil {
+			sessions.SetAnonymizeService(anonymizeSvc)
+		}
+	}))
+	must(container.Invoke(func(
+		agents interfaces.AgentService,
+		basisRepo interfaces.ReportingBasisRepository,
+		clauseRelRepo interfaces.ClauseRelationRepository,
+		regRepo interfaces.RegulationRepository,
+		knowledgeRepo interfaces.KnowledgeRepository,
+		spaceMembers interfaces.SpaceMemberService,
+		kbShares interfaces.KBShareService,
+	) {
+		if aware, ok := agents.(interface {
+			SetReportingBasisRepository(interfaces.ReportingBasisRepository)
+		}); ok && basisRepo != nil {
+			aware.SetReportingBasisRepository(basisRepo)
+		}
+		if aware, ok := agents.(interface {
+			SetClauseRelationRepository(interfaces.ClauseRelationRepository)
+		}); ok && clauseRelRepo != nil {
+			aware.SetClauseRelationRepository(clauseRelRepo)
+		}
+		if aware, ok := agents.(interface {
+			SetRegulationRepository(interfaces.RegulationRepository)
+		}); ok && regRepo != nil {
+			aware.SetRegulationRepository(regRepo)
+		}
+		if aware, ok := agents.(interface {
+			SetKnowledgeRepository(interfaces.KnowledgeRepository)
+		}); ok && knowledgeRepo != nil {
+			aware.SetKnowledgeRepository(knowledgeRepo)
+		}
+		if aware, ok := agents.(interface {
+			SetSpaceMemberService(interfaces.SpaceMemberService)
+		}); ok && spaceMembers != nil {
+			aware.SetSpaceMemberService(spaceMembers)
+		}
+		if aware, ok := agents.(interface {
+			SetKBShareService(interfaces.KBShareService)
+		}); ok && kbShares != nil {
+			aware.SetKBShareService(kbShares)
 		}
 	}))
 	must(container.Invoke(func(

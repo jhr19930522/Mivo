@@ -57,6 +57,7 @@ type Server struct {
 	endpointRepo        interfaces.MCPEndpointRepository
 	memberAPIKeyService interfaces.MemberAPIKeyService
 	spaceMemberService  interfaces.SpaceMemberService
+	anonymizeService    interfaces.AnonymizeService
 	db                  *gorm.DB
 	cfg                 *config.Config
 
@@ -142,6 +143,15 @@ func (s *Server) WithMemberAPIKeyService(svc interfaces.MemberAPIKeyService) *Se
 func (s *Server) WithSpaceMemberService(svc interfaces.SpaceMemberService) *Server {
 	if s != nil {
 		s.spaceMemberService = svc
+	}
+	return s
+}
+
+// WithAnonymizeService attaches ADR-0009 Line 2 output anonymization for MCP
+// ask turns so answers, streaming chunks, and references never leak Source Bank names.
+func (s *Server) WithAnonymizeService(svc interfaces.AnonymizeService) *Server {
+	if s != nil {
+		s.anonymizeService = svc
 	}
 	return s
 }

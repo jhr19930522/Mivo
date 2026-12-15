@@ -166,7 +166,8 @@ export default {
           'system.queue_task_deleted': '清除失敗任務記錄',
           'system.queue_task_run_now': '立即執行佇列任務',
           'system.queue_task_cancelled': '終止佇列任務',
-          'system.queue_archived_purged': '清除全部失敗任務'
+          'system.queue_archived_purged': '清除全部失敗任務',
+          'system.queue_archived_run_all': '全部失敗任務重新排隊'
         },
         columns: {
           time: '時間',
@@ -468,6 +469,10 @@ export default {
           runNowConfirm: '該任務將立即進入待執行佇列，重試次數不會重設。確認繼續？',
           deleteRecord: '清除記錄',
           deleteConfirm: '僅從當前佇列移除這條失敗記錄，不會執行或完成原任務，歷史日誌仍會保留。確認清除？',
+          runAllArchived: '全部執行',
+          runAllArchivedConfirm: '將把目前佇列中的全部 {count} 條失敗任務立即重新放入待執行佇列，重試次數不會重置。請確認失敗原因已修復後再繼續？',
+          runAllArchivedSuccess: '已將 {count} 條失敗任務重新加入排隊',
+          runAllArchivedError: '批次執行失敗任務失敗',
           purgeArchived: '清除全部失敗任務',
           purgeArchivedConfirm: '將從當前佇列免洗移除全部 {count} 條失敗記錄，僅清理佇列裡的失敗任務，不影響運行中或排隊中的任務，也不會回滾已失敗文件的業務狀態。確認清除？',
           purgeArchivedSuccess: '已清除 {count} 條失敗任務',

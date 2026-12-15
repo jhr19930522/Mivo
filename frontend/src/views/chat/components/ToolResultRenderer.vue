@@ -108,6 +108,16 @@
       :output="output" :data="toolData" :success="success"
     />
 
+    <ReportingBasisResult
+      v-else-if="displayType === 'reporting_basis'"
+      :data="toolData as ReportingBasisData"
+    />
+
+    <DataAnalysisResult
+      v-else-if="displayType === 'data_analysis'"
+      :data="toolData as DataAnalysisData"
+    />
+
     <!-- Unmatched display types still reuse the shell card when the payload is a work list. -->
     <div v-else-if="workItems.length" class="work-wait-results">
       <p v-if="workNote" class="work-wait-note">{{ workNote }}</p>
@@ -151,7 +161,9 @@ import type {
   ListSandboxFilesData,
   WriteSandboxFileData,
   ReadSkillData,
-  ImageViewData
+  ImageViewData,
+  ReportingBasisData,
+  DataAnalysisData
 } from '@/types/tool-results';
 
 import SearchResults from './tool-results/SearchResults.vue';
@@ -176,6 +188,8 @@ import McpToolResult from './tool-results/McpToolResult.vue';
 import ImageViewResult from './tool-results/ImageViewResult.vue';
 import OperationsResult from './tool-results/OperationsResult.vue';
 import WeKnoraDocResult from './tool-results/WeKnoraDocResult.vue';
+import ReportingBasisResult from './tool-results/ReportingBasisResult.vue';
+import DataAnalysisResult from './tool-results/DataAnalysisResult.vue';
 
 interface Props {
   success?: boolean;

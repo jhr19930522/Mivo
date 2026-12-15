@@ -12,6 +12,7 @@ import (
 	"sync"
 	"unicode/utf8"
 
+	"github.com/Tencent/WeKnora/internal/application/service/regulation"
 	"github.com/Tencent/WeKnora/internal/config"
 	"github.com/Tencent/WeKnora/internal/logger"
 	"github.com/Tencent/WeKnora/internal/models/rerank"
@@ -126,6 +127,11 @@ type SearchKnowledgeTool struct {
 	// Effectiveness Status opt-ins and metadata filters (doc_numbers,
 	// effective_from, effective_to, business_lines).
 	regulationFilter *types.RegulationFilter
+	// Optional regulatory repositories for 1-2 hop ACL-filtered Clause Relation
+	// expansion on authorized search hits (capped at 5 extra clauses).
+	clauseRelationRepo interfaces.ClauseRelationRepository
+	regulationRepo     interfaces.RegulationRepository
+	knowledgeRepo      interfaces.KnowledgeRepository
 }
 
 // WithContextImages attaches to the result the images of the results that
@@ -142,6 +148,21 @@ func (t *SearchKnowledgeTool) WithContextImages(enabled bool) *SearchKnowledgeTo
 // forwarded into every HybridSearch call executed by this tool.
 func (t *SearchKnowledgeTool) WithRegulationFilter(filter *types.RegulationFilter) *SearchKnowledgeTool {
 	t.regulationFilter = filter.Clone()
+	return t
+}
+
+// WithClauseExpansion wires the repositories needed for 1-2 hop ACL- and
+// Effectiveness-Status-filtered Clause Relation expansion (capped at
+// regulation.MaxExpandedRelatedClauses). Nil-safe: when clauseRelRepo is nil,
+// expansion is a no-op.
+func (t *SearchKnowledgeTool) WithClauseExpansion(
+	clauseRelRepo interfaces.ClauseRelationRepository,
+	regRepo interfaces.RegulationRepository,
+	knowledgeRepo interfaces.KnowledgeRepository,
+) *SearchKnowledgeTool {
+	t.clauseRelationRepo = clauseRelRepo
+	t.regulationRepo = regRepo
+	t.knowledgeRepo = knowledgeRepo
 	return t
 }
 
@@ -325,6 +346,10 @@ func (t *SearchKnowledgeTool) Execute(ctx context.Context, args json.RawMessage)
 		final = t.deduplicateResults(append(final, keptOutside...))
 	}
 
+	// 1-2 hop ACL-filtered and Effectiveness-Status-filtered Clause Relation
+	// expansion (capped at 5 extra clauses; nil-safe no-op when unwired).
+	final = t.expandRelatedClauses(ctx, searchTargets, query, kbTypeMap, final)
+
 	// Enrich image info for search results (lazy-loaded from child image chunks)
 	if t.chunkService != nil && len(final) > 0 {
 		byTenant := make(map[uint64][]*types.SearchResult)
@@ -356,6 +381,157 @@ func (t *SearchKnowledgeTool) Execute(ctx context.Context, args json.RawMessage)
 		result.Output = emptySearchStatement(query, result.Data, len(kbIDs))
 	}
 	return result, nil
+}
+
+// expandRelatedClauses performs 1-2 hop ACL- and Effectiveness-Status-filtered
+// Clause Relation expansion on authorized search hits, mirroring
+// chat_pipeline/merge.go while additionally respecting pinned document/tag
+// scopes on searchTargets. Capped at regulation.MaxExpandedRelatedClauses (5).
+func (t *SearchKnowledgeTool) expandRelatedClauses(
+	ctx context.Context,
+	searchTargets types.SearchTargets,
+	query string,
+	kbTypeMap map[string]string,
+	anchors []*searchResultWithMeta,
+) []*searchResultWithMeta {
+	if t.clauseRelationRepo == nil || t.chunkService == nil || t.patternFilter != nil || len(anchors) == 0 {
+		return anchors
+	}
+	chunkRepo := t.chunkService.GetRepository()
+	if chunkRepo == nil {
+		return anchors
+	}
+
+	authorizedKBIDs := collectSearchTargetAuthorizedKBIDs(searchTargets)
+	if len(authorizedKBIDs) == 0 {
+		return anchors
+	}
+
+	anchorResults := make([]*types.SearchResult, 0, len(anchors))
+	for _, a := range anchors {
+		if a != nil && a.SearchResult != nil {
+			anchorResults = append(anchorResults, a.SearchResult)
+		}
+	}
+	if len(anchorResults) == 0 {
+		return anchors
+	}
+
+	tenantID, _ := types.TenantIDFromContext(ctx)
+	if tenantID == 0 {
+		for _, st := range searchTargets {
+			if st != nil && st.TenantID != 0 {
+				tenantID = st.TenantID
+				break
+			}
+		}
+	}
+
+	expanded, err := regulation.ExpandRelatedClauses(
+		ctx,
+		t.clauseRelationRepo,
+		t.regulationRepo,
+		chunkRepo,
+		t.knowledgeRepo,
+		regulation.ClauseExpansionParams{
+			Anchors:          anchorResults,
+			AuthorizedKBIDs:  authorizedKBIDs,
+			RegulationFilter: t.regulationFilter,
+			TenantID:         tenantID,
+			MaxExtra:         regulation.MaxExpandedRelatedClauses,
+		},
+	)
+	if err != nil {
+		logger.Warnf(ctx, "[Tool][SearchKnowledge] Clause relation expansion failed: %v", err)
+		return anchors
+	}
+	if len(expanded) == 0 {
+		return anchors
+	}
+
+	regulation.HydrateSearchResultClauseLabels(ctx, t.regulationRepo, expanded)
+
+	out := make([]*searchResultWithMeta, len(anchors), len(anchors)+len(expanded))
+	copy(out, anchors)
+	added := 0
+	for _, sr := range expanded {
+		if sr == nil || added >= regulation.MaxExpandedRelatedClauses {
+			break
+		}
+		if !t.expandedResultAllowedByTargets(ctx, searchTargets, sr) {
+			continue
+		}
+		out = append(out, &searchResultWithMeta{
+			SearchResult:      sr,
+			SourceQuery:       query,
+			QueryType:         "clause_relation",
+			KnowledgeBaseID:   sr.KnowledgeBaseID,
+			KnowledgeBaseType: kbTypeMap[sr.KnowledgeBaseID],
+		})
+		added++
+	}
+	return out
+}
+
+func collectSearchTargetAuthorizedKBIDs(searchTargets types.SearchTargets) []string {
+	if len(searchTargets) == 0 {
+		return nil
+	}
+	seen := make(map[string]struct{}, len(searchTargets))
+	var kbIDs []string
+	for _, st := range searchTargets {
+		if st == nil {
+			continue
+		}
+		kbID := strings.TrimSpace(st.KnowledgeBaseID)
+		if kbID == "" {
+			continue
+		}
+		// An empty document target is not a whole-KB target (fail-closed).
+		if st.Type == types.SearchTargetTypeKnowledge && len(dedupNonEmptyStrings(st.KnowledgeIDs)) == 0 {
+			continue
+		}
+		if _, ok := seen[kbID]; !ok {
+			seen[kbID] = struct{}{}
+			kbIDs = append(kbIDs, kbID)
+		}
+	}
+	return kbIDs
+}
+
+// expandedResultAllowedByTargets enforces fine-grained document/tag pinning on
+// searchTargets so a turn pinned to @doc-1 cannot pull in unpinned @doc-2 from
+// the same Space. Fail-closed on unknown or unauthorized scopes.
+func (t *SearchKnowledgeTool) expandedResultAllowedByTargets(
+	ctx context.Context,
+	searchTargets types.SearchTargets,
+	sr *types.SearchResult,
+) bool {
+	if sr == nil || strings.TrimSpace(sr.KnowledgeBaseID) == "" || strings.TrimSpace(sr.KnowledgeID) == "" {
+		return false
+	}
+	var tagIDs []string
+	for _, st := range searchTargets {
+		if st == nil || st.KnowledgeBaseID != sr.KnowledgeBaseID {
+			continue
+		}
+		if searchTargetIsWholeKB(st) {
+			return true
+		}
+		explicitIDs, scopedTags := searchTargetScope(st)
+		for _, id := range explicitIDs {
+			if id == sr.KnowledgeID {
+				return true
+			}
+		}
+		tagIDs = append(tagIDs, scopedTags...)
+	}
+	tagIDs = dedupNonEmptyStrings(tagIDs)
+	if len(tagIDs) == 0 || t.knowledgeService == nil {
+		return false
+	}
+	matched, err := knowledgeIDsMatchingAnyTag(ctx, []string{sr.KnowledgeID}, tagIDs, t.knowledgeService.GetKnowledgeTags)
+	return err == nil && matched[sr.KnowledgeID]
 }
 
 // splitKeptOutsideTopK separates the results kept outside the rerank top-k
@@ -1116,6 +1292,14 @@ func (t *SearchKnowledgeTool) formatOutput(
 		if result.ClauseLabel != "" {
 			idAttr += fmt.Sprintf(" clause_label=\"%s\"", xmlEscape(result.ClauseLabel))
 		}
+		if result.Metadata != nil && result.Metadata[regulation.MetadataRelationContext] == regulation.MetadataRelationContextValue {
+			if relType := result.Metadata[regulation.MetadataRelationType]; relType != "" {
+				idAttr += fmt.Sprintf(" relation_type=\"%s\"", xmlEscape(relType))
+			}
+			if relFrom := result.Metadata[regulation.MetadataRelationFrom]; relFrom != "" {
+				idAttr += fmt.Sprintf(" relation_from=\"%s\"", xmlEscape(relFrom))
+			}
+		}
 		if isFAQ {
 			tag = "faq"
 			idAttr = fmt.Sprintf("faq_id=\"%s\" index=\"%d\"", xmlEscape(result.ID), result.ChunkIndex)
@@ -1183,6 +1367,19 @@ func (t *SearchKnowledgeTool) formatOutput(
 			}
 			if result.ClauseLabel != "" {
 				row["clause_label"] = result.ClauseLabel
+			}
+			if result.Metadata != nil && result.Metadata[regulation.MetadataRelationContext] == regulation.MetadataRelationContextValue {
+				row["role"] = regulation.MetadataRelationContextValue
+				row["relation_context"] = regulation.MetadataRelationContextValue
+				if relType := result.Metadata[regulation.MetadataRelationType]; relType != "" {
+					row["relation_type"] = relType
+				}
+				if relFrom := result.Metadata[regulation.MetadataRelationFrom]; relFrom != "" {
+					row["relation_from"] = relFrom
+				}
+				if relHop := result.Metadata[regulation.MetadataRelationHop]; relHop != "" {
+					row["relation_hop"] = relHop
+				}
 			}
 			if len(result.SourceLocators) > 0 {
 				row["source_locators"] = result.SourceLocators

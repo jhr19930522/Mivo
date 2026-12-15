@@ -2,9 +2,11 @@ package service
 
 import (
 	"context"
+	"crypto/subtle"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/url"
 	"regexp"
 	"sort"
 	"strings"
@@ -17,6 +19,7 @@ import (
 	"github.com/Tencent/WeKnora/internal/models/chat"
 	"github.com/Tencent/WeKnora/internal/types"
 	"github.com/Tencent/WeKnora/internal/types/interfaces"
+	"github.com/Tencent/WeKnora/internal/utils"
 	"github.com/google/uuid"
 	"github.com/hibiken/asynq"
 	"gorm.io/gorm"
@@ -358,6 +361,9 @@ func (s *KnowledgeAutoTagService) resolveAutoTagModel(
 			return nil, "", err
 		}
 		if configured {
+			if client, matchedID, matched := s.matchRegisteredAutoTagModel(ctx, baseURL, modelName, apiKey); matched {
+				return client, matchedID, nil
+			}
 			client, err := chat.NewRemoteChat(&chat.ChatConfig{
 				Source:    types.ModelSourceRemote,
 				BaseURL:   baseURL,
@@ -388,6 +394,84 @@ func (s *KnowledgeAutoTagService) resolveAutoTagModel(
 		return nil, "", err
 	}
 	return client, modelID, nil
+}
+
+// matchRegisteredAutoTagModel delegates global auto-tag calls to an active
+// remote chat/VLM model in the execution tenant when normalized base_url,
+// model_name, and decrypted api_key all match. This lets providers that need
+// custom headers (e.g. x-opencode-session), model spec compatibility overrides,
+// or per-model concurrency caps work through the global auto-tag settings
+// without exposing mismatched credentials to tenant-supplied headers.
+func (s *KnowledgeAutoTagService) matchRegisteredAutoTagModel(
+	ctx context.Context,
+	baseURL string,
+	modelName string,
+	apiKey string,
+) (chat.Chat, string, bool) {
+	if s.modelService == nil {
+		return nil, "", false
+	}
+	if _, ok := types.TenantIDFromContext(ctx); !ok {
+		return nil, "", false
+	}
+	models, err := s.modelService.ListModels(ctx)
+	if err != nil {
+		logger.Warnf(ctx, "[KnowledgeAutoTag] Failed to list models for global auto-tag override lookup: %v", err)
+		return nil, "", false
+	}
+	targetURL := normalizeAutoTagEndpointURL(baseURL)
+	targetName := strings.TrimSpace(modelName)
+	targetKey := []byte(strings.TrimSpace(apiKey))
+	var matched *types.Model
+	for _, m := range models {
+		if m == nil || m.Source != types.ModelSourceRemote {
+			continue
+		}
+		if m.Status != "" && m.Status != types.ModelStatusActive {
+			continue
+		}
+		if m.Type != types.ModelTypeKnowledgeQA && m.Type != types.ModelTypeVLLM {
+			continue
+		}
+		if strings.TrimSpace(m.Name) != targetName {
+			continue
+		}
+		if normalizeAutoTagEndpointURL(m.Parameters.BaseURL) != targetURL {
+			continue
+		}
+		candidateKey, decErr := utils.DecryptStoredSecret(strings.TrimSpace(m.Parameters.APIKey))
+		if decErr != nil {
+			continue
+		}
+		if subtle.ConstantTimeCompare([]byte(strings.TrimSpace(candidateKey)), targetKey) != 1 {
+			continue
+		}
+		matched = m
+		if m.Type == types.ModelTypeKnowledgeQA {
+			break
+		}
+	}
+	if matched == nil {
+		return nil, "", false
+	}
+	client, err := s.modelService.GetChatModel(ctx, matched.ID)
+	if err != nil || client == nil {
+		logger.Warnf(ctx, "[KnowledgeAutoTag] Matched registered model %s for global auto-tag but GetChatModel failed: %v", matched.ID, err)
+		return nil, "", false
+	}
+	return client, matched.ID, true
+}
+
+func normalizeAutoTagEndpointURL(raw string) string {
+	trimmed := strings.TrimRight(strings.TrimSpace(raw), "/")
+	parsed, err := url.Parse(trimmed)
+	if err != nil || parsed.Scheme == "" || parsed.Host == "" {
+		return trimmed
+	}
+	parsed.Scheme = strings.ToLower(parsed.Scheme)
+	parsed.Host = strings.ToLower(parsed.Host)
+	parsed.Path = strings.TrimRight(parsed.Path, "/")
+	return parsed.String()
 }
 
 func (s *KnowledgeAutoTagService) materializeMatchedTagIDs(

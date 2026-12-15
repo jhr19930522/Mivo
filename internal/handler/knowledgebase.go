@@ -520,6 +520,18 @@ func (h *KnowledgeBaseHandler) CreateKnowledgeBase(c *gin.Context) {
 		_ = c.Error(apperrors.NewBadRequestError(err.Error()))
 		return
 	}
+	if req.ReportingBasisConfig != nil {
+		normalizedBasisCfg, err := validateReportingBasisConfig(req.ReportingBasisConfig)
+		if err != nil {
+			_ = c.Error(err)
+			return
+		}
+		if normalizedBasisCfg.Role == "" {
+			req.ReportingBasisConfig = nil
+		} else {
+			req.ReportingBasisConfig = normalizedBasisCfg
+		}
+	}
 	// A partial indexing_strategy must not turn the omitted pipelines off.
 	// Missing flags keep the defaults: vector and keyword on, wiki and graph off.
 	fillOmittedIndexingFlags(body, &req)
@@ -864,6 +876,9 @@ type UpdateKnowledgeBaseRequest struct {
 	// RegulationConfig toggles opt-in Regulation Mode for this Space (GLOSSARY.md).
 	// Optional: nil means "no change". Accepted either at top level or inside config.
 	RegulationConfig *types.RegulationConfig `json:"regulation_config,omitempty"`
+	// ReportingBasisConfig sets the Space's Reporting Basis role ("standard", "bank", or "" to clear).
+	// Optional: nil means "no change". Accepted either at top level or inside config.
+	ReportingBasisConfig *types.ReportingBasisConfig `json:"reporting_basis_config,omitempty"`
 	// IndexScheduleMode / IndexCronExpr allow updating Space indexing schedule
 	// either at top level or inside config.
 	IndexScheduleMode *types.IndexScheduleMode `json:"index_schedule_mode,omitempty"`
@@ -968,6 +983,22 @@ func (h *KnowledgeBaseHandler) UpdateKnowledgeBase(c *gin.Context) {
 		if req.Config.RegulationConfig == nil {
 			req.Config.RegulationConfig = req.RegulationConfig
 		}
+	}
+	if req.ReportingBasisConfig != nil {
+		if req.Config == nil {
+			req.Config = &types.KnowledgeBaseConfig{ChunkingConfig: currentKB.ChunkingConfig}
+		}
+		if req.Config.ReportingBasisConfig == nil {
+			req.Config.ReportingBasisConfig = req.ReportingBasisConfig
+		}
+	}
+	if req.Config != nil && req.Config.ReportingBasisConfig != nil {
+		normalizedBasisCfg, err := validateReportingBasisConfig(req.Config.ReportingBasisConfig)
+		if err != nil {
+			_ = c.Error(err)
+			return
+		}
+		req.Config.ReportingBasisConfig = normalizedBasisCfg
 	}
 	if req.Config != nil && req.Config.ExternalAPIEnabled != nil && *req.Config.ExternalAPIEnabled &&
 		currentKB.SpaceType == types.SpaceTypePersonalVault {
@@ -1087,6 +1118,8 @@ type PatchKnowledgeBaseRequest struct {
 	AutoTag *types.AutoTagConfig `json:"auto_tag_config"`
 	// Regulation Mode settings.
 	Regulation *types.RegulationConfig `json:"regulation_config"`
+	// Reporting Basis role ("standard", "bank", or empty/null to clear).
+	ReportingBasis *types.ReportingBasisConfig `json:"reporting_basis_config"`
 	// AI description of the knowledge base.
 	Profile *types.KnowledgeBaseProfileConfig `json:"profile_config"`
 	// Image captions.
@@ -1245,6 +1278,26 @@ func applyKnowledgeBasePatch(
 		cfg.RegulationConfig = &regCfg
 	}
 
+	if raw, ok := sections["reporting_basis_config"]; ok {
+		if strings.TrimSpace(string(raw)) == "null" {
+			cfg.ReportingBasisConfig = &types.ReportingBasisConfig{}
+			used = true
+		} else {
+			basisCfg := types.ReportingBasisConfig{}
+			if kb.ReportingBasisConfig != nil {
+				basisCfg = *kb.ReportingBasisConfig
+			}
+			if err := merge("reporting_basis_config", &basisCfg); err != nil {
+				return out, err
+			}
+			normalizedBasisCfg, err := validateReportingBasisConfig(&basisCfg)
+			if err != nil {
+				return out, err
+			}
+			cfg.ReportingBasisConfig = normalizedBasisCfg
+		}
+	}
+
 	profile := types.KnowledgeBaseProfileConfig{}
 	if kb.ProfileConfig != nil {
 		profile = *kb.ProfileConfig
@@ -1328,6 +1381,19 @@ func applyKnowledgeBasePatch(
 		out.Config = cfg
 	}
 	return out, nil
+}
+
+// validateReportingBasisConfig trims and validates ReportingBasisConfig.Role.
+// Allowed values are "" (clear), "standard", and "bank".
+func validateReportingBasisConfig(cfg *types.ReportingBasisConfig) (*types.ReportingBasisConfig, error) {
+	if cfg == nil {
+		return nil, nil
+	}
+	role := types.ReportingBasisRole(strings.TrimSpace(string(cfg.Role)))
+	if role != "" && !role.IsValid() {
+		return nil, apperrors.NewBadRequestError("invalid reporting_basis_config.role: must be empty, standard, or bank")
+	}
+	return &types.ReportingBasisConfig{Role: role}, nil
 }
 
 // fillOmittedIndexingFlags keeps DefaultIndexingStrategy for flags the

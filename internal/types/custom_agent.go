@@ -3,6 +3,7 @@ package types
 import (
 	"database/sql/driver"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -14,6 +15,9 @@ import (
 const (
 	// BuiltinQuickAnswerID is the ID for the built-in quick answer (RAG) agent
 	BuiltinQuickAnswerID = "builtin-quick-answer"
+	// BuiltinRegulatoryAssistantID is the ID for the single read-only built-in
+	// Regulatory Assistant whose tool set is server-locked (ADR-0012).
+	BuiltinRegulatoryAssistantID = "builtin-regulatory-assistant"
 	// BuiltinSmartReasoningID is the ID for the built-in smart reasoning (ReAct) agent
 	BuiltinSmartReasoningID = "builtin-smart-reasoning"
 	// BuiltinDeepResearcherID is the ID for the built-in deep researcher agent
@@ -34,6 +38,168 @@ const (
 	// WeKnora itself (documents, parsing, Wiki health) for the signed-in user.
 	BuiltinWeKnoraAssistantID = "builtin-weknora-assistant"
 )
+
+// ErrBuiltinAgentToolsLocked is returned when an API caller tries to modify
+// the server-locked tool set or capability boundaries of a locked built-in
+// agent such as BuiltinRegulatoryAssistantID (ADR-0012).
+var ErrBuiltinAgentToolsLocked = errors.New("built-in agent tool configuration is locked")
+
+// IsBuiltinToolsLocked reports whether the built-in agent with agentID has a
+// server-locked read-only tool and capability set that members cannot alter.
+func IsBuiltinToolsLocked(agentID string) bool {
+	return agentID == BuiltinRegulatoryAssistantID
+}
+
+// LockedRegulatoryAssistantAllowedTools returns a fresh copy of the canonical
+// read-only tool allowlist for BuiltinRegulatoryAssistantID (ADR-0012).
+func LockedRegulatoryAssistantAllowedTools() []string {
+	return []string{
+		"search_knowledge",
+		"read_document",
+		"list_documents",
+		"search_reporting_items",
+		"get_reporting_basis",
+		"data_analysis",
+		"rule_calc",
+		"ask_user",
+	}
+}
+
+// canonicalLockedBuiltinConfig resolves the authoritative locked config from
+// canonical when provided, falling back to code-defined read-only defaults so
+// security invariants hold even if YAML was not loaded.
+func canonicalLockedBuiltinConfig(canonical *CustomAgent) CustomAgentConfig {
+	memOff := false
+	cfg := CustomAgentConfig{
+		AgentMode:           AgentModeSmartReasoning,
+		AgentType:           AgentTypeRAGQA,
+		SystemPromptID:      "regulatory_assistant",
+		AllowedTools:        LockedRegulatoryAssistantAllowedTools(),
+		WebSearchEnabled:    false,
+		WebFetchEnabled:     false,
+		MCPSelectionMode:    "none",
+		SkillsSelectionMode: "none",
+		SandboxConfigID:     "",
+		MemoryEnabled:       &memOff,
+		AccessLevel:         AssistantAccessReadOnly,
+		DataAnalysisEnabled: false,
+	}
+	if canonical == nil {
+		return cfg
+	}
+	if canonical.Config.AgentMode != "" {
+		cfg.AgentMode = canonical.Config.AgentMode
+	}
+	if canonical.Config.AgentType != "" {
+		cfg.AgentType = canonical.Config.AgentType
+	}
+	if canonical.Config.SystemPromptID != "" {
+		cfg.SystemPromptID = canonical.Config.SystemPromptID
+	}
+	if canonical.Config.SystemPrompt != "" {
+		cfg.SystemPrompt = canonical.Config.SystemPrompt
+	}
+	if len(canonical.Config.AllowedTools) > 0 {
+		cfg.AllowedTools = append([]string(nil), canonical.Config.AllowedTools...)
+	}
+	return cfg
+}
+
+// ValidateLockedBuiltinAgentConfig rejects any attempt to alter the tool set,
+// prompt, or capability boundaries (web, MCP, skills, sandbox, memory, write
+// access, or agent mode) of a server-locked built-in agent (ADR-0012).
+func ValidateLockedBuiltinAgentConfig(incoming CustomAgentConfig, canonical *CustomAgent) error {
+	want := canonicalLockedBuiltinConfig(canonical)
+
+	if strings.TrimSpace(incoming.AgentMode) != want.AgentMode {
+		return ErrBuiltinAgentToolsLocked
+	}
+	if incoming.AgentType != "" && want.AgentType != "" && incoming.AgentType != want.AgentType {
+		return ErrBuiltinAgentToolsLocked
+	}
+	if !sameToolSetExact(incoming.AllowedTools, want.AllowedTools) {
+		return ErrBuiltinAgentToolsLocked
+	}
+	if incoming.WebSearchEnabled || incoming.WebFetchEnabled ||
+		strings.TrimSpace(incoming.WebSearchProviderID) != "" || incoming.WebFetchTopN != 0 {
+		return ErrBuiltinAgentToolsLocked
+	}
+	// Empty MCPSelectionMode means "all" at runtime, so only explicit "none" is allowed.
+	if incoming.MCPSelectionMode != "none" || len(incoming.MCPServices) > 0 || incoming.MCPAuthWaitTimeout != 0 {
+		return ErrBuiltinAgentToolsLocked
+	}
+	if incoming.SkillsSelectionMode != "none" || len(incoming.SelectedSkills) > 0 {
+		return ErrBuiltinAgentToolsLocked
+	}
+	if strings.TrimSpace(incoming.SandboxConfigID) != "" {
+		return ErrBuiltinAgentToolsLocked
+	}
+	// Nil MemoryEnabled inherits workspace memory, so explicit false is mandatory.
+	if incoming.MemoryEnabled == nil || *incoming.MemoryEnabled {
+		return ErrBuiltinAgentToolsLocked
+	}
+	// Empty AccessLevel means auto_write at runtime, so explicit read_only is mandatory.
+	if incoming.AccessLevel != AssistantAccessReadOnly {
+		return ErrBuiltinAgentToolsLocked
+	}
+	if incoming.DataAnalysisEnabled {
+		return ErrBuiltinAgentToolsLocked
+	}
+	if incoming.SystemPromptID != want.SystemPromptID {
+		return ErrBuiltinAgentToolsLocked
+	}
+	if incoming.SystemPrompt != "" && incoming.SystemPrompt != want.SystemPrompt {
+		return ErrBuiltinAgentToolsLocked
+	}
+	return nil
+}
+
+// ApplyLockedBuiltinAgentConfig forces all server-locked tool and capability
+// settings from canonical (or code-defined read-only defaults) onto agent,
+// overriding any stale or tampered persisted fields.
+func ApplyLockedBuiltinAgentConfig(agent *CustomAgent, canonical *CustomAgent) {
+	if agent == nil || !IsBuiltinToolsLocked(agent.ID) {
+		return
+	}
+	want := canonicalLockedBuiltinConfig(canonical)
+	memOff := false
+	agent.Config.AgentMode = want.AgentMode
+	agent.Config.AgentType = want.AgentType
+	agent.Config.SystemPromptID = want.SystemPromptID
+	agent.Config.SystemPrompt = want.SystemPrompt
+	agent.Config.AllowedTools = append([]string(nil), want.AllowedTools...)
+	agent.Config.WebSearchEnabled = false
+	agent.Config.WebSearchMaxResults = 0
+	agent.Config.WebSearchProviderID = ""
+	agent.Config.WebFetchEnabled = false
+	agent.Config.WebFetchTopN = 0
+	agent.Config.MCPSelectionMode = "none"
+	agent.Config.MCPServices = nil
+	agent.Config.MCPAuthWaitTimeout = 0
+	agent.Config.SkillsSelectionMode = "none"
+	agent.Config.SelectedSkills = nil
+	agent.Config.SandboxConfigID = ""
+	agent.Config.MemoryEnabled = &memOff
+	agent.Config.AccessLevel = AssistantAccessReadOnly
+	agent.Config.DataAnalysisEnabled = false
+}
+
+func sameToolSetExact(got, want []string) bool {
+	if len(got) != len(want) {
+		return false
+	}
+	counts := make(map[string]int, len(want))
+	for _, name := range want {
+		counts[name]++
+	}
+	for _, name := range got {
+		if counts[name] == 0 {
+			return false
+		}
+		counts[name]--
+	}
+	return true
+}
 
 // GrantsOperationCatalog reports whether agent may run WeKnora management
 // operations. Only the built-in assistant does; the ID alone is not enough,
@@ -708,6 +874,7 @@ var BuiltinAgentRegistry = map[string]func(uint64) *CustomAgent{}
 // BuiltinAgentRegistry.
 var builtinAgentIDsOrdered = []string{
 	BuiltinQuickAnswerID,
+	BuiltinRegulatoryAssistantID,
 	BuiltinSmartReasoningID,
 	BuiltinWikiResearcherID,
 	BuiltinDeepResearcherID,

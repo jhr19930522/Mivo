@@ -7,6 +7,7 @@
  */
 
 import type { RegulationConfig } from '../../api/regulation'
+import type { ReportingBasisConfig } from '../../api/basis'
 import {
   groupSpacesByTier as groupCanonicalSpacesByTier,
   isSpaceType,
@@ -29,6 +30,7 @@ export interface WorkbenchSpaceItem extends SpaceTierItem {
   knowledge_count?: number
   permission?: string
   regulation_config?: RegulationConfig
+  reporting_basis_config?: ReportingBasisConfig | null
 }
 
 export interface SpaceGroup {
