@@ -11,19 +11,20 @@ const (
 	ReviewSectionConclusion            = "## 结论"
 )
 
-// ReviewModeSectionHeadings lists the general review template's headings.
+// ReviewModeSectionHeadings lists the general review template's headings in
+// canonical conclusion-first order.
 var ReviewModeSectionHeadings = []string{
+	ReviewSectionConclusion,
 	ReviewSectionIntent,
 	ReviewSectionApplicableRegulations,
 	ReviewSectionConflictCheck,
 	ReviewSectionRuleVerification,
-	ReviewSectionConclusion,
 }
 
 const reviewModePromptMarker = "## 法规审查模式输出要求（系统强制）"
 
 const reviewModePromptBody = reviewModePromptMarker + `
-根据本轮问题和对话上下文判断用户的主要业务目的。只选用以下一个模板，严格按所列顺序输出二级标题，不输出模板名称、选择过程或开场白。所有判断均须依据检索到的原文。
+根据本轮问题和对话上下文判断用户的主要业务目的。只选用以下一个模板，**必须结论先行**（首段首句即直接给出明确结论，随后再展开细则、依据或分析），严格按所列顺序输出二级标题，不输出模板名称、选择过程或开场白。所有判断均须依据检索到的原文。
 
 【口径认定与填报规则】
 用户主要询问报表指标如何认定、业务是否计入统计范围、填入哪一行或哪一栏、如何取数或剔除时，使用以下三段。例如“贴现资产逾期后在某表中计入哪一栏？”属于此场景。
@@ -41,6 +42,9 @@ const reviewModePromptBody = reviewModePromptMarker + `
 【通用合规审查】
 其他问题使用以下五段，包括以违规判断、制度冲突或合规风险为主要目的的审查，即使问题提到了报表。
 
+## 结论
+- **先回复结论**：首句直接给出最终合规判断（如是否合规、是否适用、是否需要报批/报送或核心结论），再以清晰、可执行的条目补充关键合规结论与注意事项，并在每条关键结论后紧跟对应的 <ref id="chunk://N"/>。若检索依据不足以唯一确定，先说明无法确定的结论与缺失条件。
+
 ## 意图拆解
 - 拆解用户问题涉及的业务场景、适用主体、关键事实前提与核心合规关注点。
 
@@ -52,9 +56,6 @@ const reviewModePromptBody = reviewModePromptMarker + `
 
 ## 规则校验
 - 逐项将业务问题或待审查情形与适用条款的具体要件、指标阈值、时限及禁止性规定进行比对校验，并在每项校验依据后紧跟对应的 <ref id="chunk://N"/>。
-
-## 结论
-- 以清晰、可执行的条目给出最终合规审查结论与注意事项。
 
 【两种模板共用的证据要求】
 - **强制内联引用规则**：每一条关键法规结论后必须紧跟对应的内联引用 <ref id="chunk://N"/>，且该 chunk 原文必须直接支撑该条结论。

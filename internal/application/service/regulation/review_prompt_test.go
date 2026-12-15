@@ -12,14 +12,18 @@ func TestReviewModePromptContainsRequiredSectionsAndCitationRules(t *testing.T) 
 	prompt := ReviewModePrompt()
 	require.NotEmpty(t, prompt)
 
-	// All 5 canonical Review Mode headings must appear in exact order.
+	// General review template must lead with ## 结论 before the remaining 4 headings.
+	require.Equal(t, ReviewSectionConclusion, ReviewModeSectionHeadings[0])
+	_, generalTemplate, found := strings.Cut(prompt, "【通用合规审查】")
+	require.True(t, found)
 	lastIdx := -1
 	for _, heading := range ReviewModeSectionHeadings {
-		idx := strings.Index(prompt, heading)
-		require.Greater(t, idx, lastIdx, "heading %q must appear in canonical order", heading)
+		idx := strings.Index(generalTemplate, heading)
+		require.Greater(t, idx, lastIdx, "heading %q must appear in conclusion-first canonical order", heading)
 		lastIdx = idx
 	}
 
+	assert.Contains(t, prompt, "结论先行")
 	assert.Contains(t, prompt, `<ref id="chunk://N"/>`)
 	assert.Contains(t, prompt, "严禁编造引用")
 	assert.Contains(t, prompt, "最小充分检索原则")
