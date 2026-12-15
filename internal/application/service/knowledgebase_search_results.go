@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"slices"
+	"strings"
 
 	"github.com/Tencent/WeKnora/internal/application/service/regulation"
 	"github.com/Tencent/WeKnora/internal/logger"
@@ -22,6 +23,7 @@ const defaultPrimaryPerDocCap = 4
 func selectPrimarySearchCandidates(
 	candidates []*types.IndexWithScore,
 	candidateMap map[string]*types.Chunk,
+	knowledgeMap map[string]*types.Knowledge,
 	primaryLimit int,
 	expectedRevisions map[string]int,
 	isSearchable func(*types.Chunk) bool,
@@ -38,6 +40,7 @@ func selectPrimarySearchCandidates(
 	chunks := make([]*types.Chunk, 0, capLimit)
 	var overflow []pair
 	seen := make(map[string]bool, len(candidates))
+	seenCrossKB := make(map[string]bool, len(candidates))
 	docCounts := make(map[string]int)
 	applyPerDocCap := primaryLimit > defaultPrimaryPerDocCap
 
@@ -54,14 +57,29 @@ func selectPrimarySearchCandidates(
 		if expected, ok := expectedRevisions[chunk.ID]; ok && expected != chunk.ContentRevision {
 			continue
 		}
+		var fileHash string
+		if knowledgeMap != nil {
+			if k := knowledgeMap[candidate.KnowledgeID]; k != nil {
+				fileHash = k.FileHash
+			}
+		}
+		if crossKey := searchutil.CrossKBFileChunkKey(
+			fileHash, chunk.ContentHash, string(chunk.ChunkType), chunk.ChunkIndex, chunk.Content,
+		); crossKey != "" {
+			if seenCrossKB[crossKey] {
+				continue
+			}
+			seenCrossKB[crossKey] = true
+		}
 		seen[candidate.ChunkID] = true
-		if applyPerDocCap && docCounts[candidate.KnowledgeID] >= defaultPrimaryPerDocCap {
+		docKey := searchutil.CrossKBDocKey(fileHash, candidate.KnowledgeID)
+		if applyPerDocCap && docCounts[docKey] >= defaultPrimaryPerDocCap {
 			if len(overflow) < primaryLimit {
 				overflow = append(overflow, pair{hit: candidate, chunk: chunk})
 			}
 			continue
 		}
-		docCounts[candidate.KnowledgeID]++
+		docCounts[docKey]++
 		selected = append(selected, candidate)
 		chunks = append(chunks, chunk)
 		if len(selected) == primaryLimit {
@@ -152,7 +170,7 @@ func (s *knowledgeBaseService) processSearchResultsAtRevisions(
 		candidateMap[chunk.ID] = chunk
 	}
 	selected, allChunks := selectPrimarySearchCandidates(
-		candidates, candidateMap, primaryLimit, expectedRevisions, s.isSearchableChunk,
+		candidates, candidateMap, knowledgeMap, primaryLimit, expectedRevisions, s.isSearchableChunk,
 	)
 	selectedKnowledge := make(map[string]*types.Knowledge, len(selected))
 	chunkMap := make(map[string]*types.Chunk, len(selected))
@@ -479,6 +497,8 @@ func (s *knowledgeBaseService) buildSearchResult(chunk *types.Chunk,
 		ChunkMetadata:           chunk.Metadata,
 		ContextHeader:           chunk.ContextHeader,
 		MatchedContent:          matchedContent,
+		FileHash:                strings.TrimSpace(knowledge.FileHash),
+		ChunkContentHash:        strings.TrimSpace(chunk.ContentHash),
 		KnowledgeBaseID:         knowledge.KnowledgeBaseID,
 		SourceLocators:          chunk.SourceLocators,
 		Anchor:                  types.BuildSearchHitAnchor(chunk.SourceLocators, matchedContent, chunk.Content),

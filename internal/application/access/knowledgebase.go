@@ -129,12 +129,16 @@ func ResolveKB(ctx context.Context, request KBRequest, kb *types.KnowledgeBase, 
 	memberScope, isMemberAPIKey := types.MemberAPIKeyScopeFromContext(ctx)
 
 	// Member API Keys (ADR-0005) are strictly read-only and restricted to
-	// non-Personal-Vault Spaces with External API Exposure explicitly enabled.
+	// non-Personal-Vault Spaces that are either shared with a Team the Member
+	// belongs to or have External API Exposure explicitly enabled.
 	if isMemberAPIKey {
 		if required != types.OrgRoleViewer {
 			return nil, ErrForbidden
 		}
-		if kb.SpaceType == types.SpaceTypePersonalVault || !kb.ExternalAPIEnabled {
+		if kb.SpaceType == types.SpaceTypePersonalVault {
+			return nil, ErrForbidden
+		}
+		if !kb.ExternalAPIEnabled && !isMemberAPIKeyTeamShared(ctx, memberScope, kb.ID, shares) {
 			return nil, ErrForbidden
 		}
 	}
@@ -249,6 +253,23 @@ func ResolveKB(ctx context.Context, request KBRequest, kb *types.KnowledgeBase, 
 		}
 	}
 	return nil, ErrForbidden
+}
+
+func isMemberAPIKeyTeamShared(
+	ctx context.Context,
+	scope types.MemberAPIKeyScope,
+	kbID string,
+	shares KBShareLookup,
+) bool {
+	if shares == nil || kbID == "" {
+		return false
+	}
+	for _, tid := range scope.AllTenantIDs() {
+		if _, shared, err := shares.CheckTenantKBPermission(ctx, kbID, tid, types.TenantRoleViewer); err == nil && shared {
+			return true
+		}
+	}
+	return false
 }
 
 func spaceRoleFromOrgRole(role types.OrgMemberRole) types.SpaceRole {

@@ -10,6 +10,7 @@ import (
 	"github.com/Tencent/WeKnora/internal/logger"
 	"github.com/Tencent/WeKnora/internal/models/embedding"
 	"github.com/Tencent/WeKnora/internal/models/imageprep"
+	"github.com/Tencent/WeKnora/internal/searchutil"
 	"github.com/Tencent/WeKnora/internal/tracing/langfuse"
 	"github.com/Tencent/WeKnora/internal/types"
 	secutils "github.com/Tencent/WeKnora/internal/utils"
@@ -395,7 +396,8 @@ func (s *knowledgeBaseService) hybridSearchCandidatesWithContext(ctx context.Con
 	if tenantInfo != nil {
 		retrievalCfg = tenantInfo.RetrievalConfig
 	}
-	deduplicatedChunks := fuseOrDeduplicate(ctx, vectorLists, keywordLists, retrievalCfg)
+	dedupKeys := s.resolveCrossKBDedupKeys(ctx, kbs, vectorLists, keywordLists)
+	deduplicatedChunks := fuseOrDeduplicateWithKeys(ctx, vectorLists, keywordLists, retrievalCfg, dedupKeys)
 
 	kb.EnsureDefaults()
 
@@ -407,6 +409,90 @@ func (s *knowledgeBaseService) hybridSearchCandidatesWithContext(ctx context.Con
 	postChunks, err := s.applyFAQPostProcessing(
 		ctx, kb, kbs, deduplicatedChunks, vectorLists, groups, params, matchCount)
 	return postChunks, ctx, err
+}
+
+// resolveCrossKBDedupKeys builds canonical cross-KB deduplication keys
+// (file_hash + chunk content_hash) for multi-KB retrieval so identical files
+// uploaded into multiple Spaces within a Team count their weight strictly once
+// during RRF / single-retriever fusion (ADR-0005). Single-KB searches skip
+// the extra metadata lookup.
+func (s *knowledgeBaseService) resolveCrossKBDedupKeys(
+	ctx context.Context,
+	kbs []*types.KnowledgeBase,
+	vectorLists, keywordLists [][]*types.IndexWithScore,
+) map[string]string {
+	if len(kbs) <= 1 || s.kgRepo == nil || s.chunkRepo == nil {
+		return nil
+	}
+	tenantID, ok := types.TenantIDFromContext(ctx)
+	if !ok || tenantID == 0 {
+		return nil
+	}
+
+	knowledgeIDSet := make(map[string]struct{})
+	chunkIDSet := make(map[string]struct{})
+	hitContentByChunkID := make(map[string]string)
+	collect := func(lists [][]*types.IndexWithScore) {
+		for _, list := range lists {
+			for _, hit := range list {
+				if hit == nil || hit.ChunkID == "" {
+					continue
+				}
+				if len(chunkIDSet) >= maxRetrievalPoolSize*2 {
+					continue
+				}
+				chunkIDSet[hit.ChunkID] = struct{}{}
+				if hit.KnowledgeID != "" {
+					knowledgeIDSet[hit.KnowledgeID] = struct{}{}
+				}
+				if hit.Content != "" && hitContentByChunkID[hit.ChunkID] == "" {
+					hitContentByChunkID[hit.ChunkID] = hit.Content
+				}
+			}
+		}
+	}
+	collect(vectorLists)
+	collect(keywordLists)
+	if len(chunkIDSet) <= 1 || len(knowledgeIDSet) <= 1 {
+		return nil
+	}
+
+	knowledgeIDs := make([]string, 0, len(knowledgeIDSet))
+	for id := range knowledgeIDSet {
+		knowledgeIDs = append(knowledgeIDs, id)
+	}
+	knowledgeMap, err := s.fetchKnowledgeDataWithShared(ctx, tenantID, knowledgeIDs)
+	if err != nil || len(knowledgeMap) == 0 {
+		return nil
+	}
+
+	chunkIDs := make([]string, 0, len(chunkIDSet))
+	for id := range chunkIDSet {
+		chunkIDs = append(chunkIDs, id)
+	}
+	chunks, err := s.listChunksByIDWithShared(ctx, tenantID, chunkIDs)
+	if err != nil || len(chunks) == 0 {
+		return nil
+	}
+
+	dedupKeys := make(map[string]string, len(chunks))
+	for _, ch := range chunks {
+		if ch == nil || ch.ID == "" {
+			continue
+		}
+		var fileHash string
+		if k := knowledgeMap[ch.KnowledgeID]; k != nil {
+			fileHash = k.FileHash
+		}
+		content := ch.Content
+		if content == "" {
+			content = hitContentByChunkID[ch.ID]
+		}
+		if key := searchutil.CrossKBFileChunkKey(fileHash, ch.ContentHash, string(ch.ChunkType), ch.ChunkIndex, content); key != "" {
+			dedupKeys[ch.ID] = key
+		}
+	}
+	return dedupKeys
 }
 
 // normalizedMatchCount resolves the effective primary-match cap for a search.

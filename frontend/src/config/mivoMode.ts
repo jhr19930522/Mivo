@@ -44,6 +44,8 @@ export const WORKBENCH_HIDDEN_SETTINGS_SECTIONS = new Set<string>([
   'sandbox',
   'envvars',
   'credentialvault',
+  'tenant',
+  'members',
   'integration-im',
   'integration-embed',
   'integration-api',

@@ -211,6 +211,7 @@ test('router, platform shell, and sidebar menu gate all LLM surfaces without del
   assert.match(platformSource, /<AssistantLauncher\s+v-if="!workbenchOnly"/)
   assert.match(platformSource, /<AssistantPageBridge\s+v-if="!workbenchOnly"/)
   assert.match(platformSource, /if \(!workbenchOnly\)\s*\{\s*void useChatResourcesStore\(\)\.prefetchChatInput\(\)/)
+  assert.match(menuSource, /<TenantSelector v-if="!workbenchOnly && canAccessAllTenants/)
   assert.match(menuSource, /!workbenchOnly && assistantStore\.entry === 'sidebar'/)
   assert.match(menuSource, /class="submenu"\s+v-if="!uiStore\.sidebarCollapsed"/)
   assert.match(
@@ -227,6 +228,8 @@ test('workbench-only mode hides WeKnora Cloud, gated assistant/sandbox settings,
     'sandbox',
     'envvars',
     'credentialvault',
+    'tenant',
+    'members',
     'integration-im',
     'integration-embed',
     'integration-api',
@@ -288,6 +291,11 @@ test('workbench-only mode gates out-of-scope built-in agents, WeKnora Cloud opti
   assert.match(botMsg, /!workbenchOnly/)
   assert.match(manualEditor, /<AssistantActionsButton v-if="!workbenchOnly"/)
   assert.match(userMenu, /<template v-if="!workbenchOnly">[\s\S]*@click="openDocs"/)
+  assert.match(userMenu, /v-if="!workbenchOnly && userName && !authStore\.isLiteMode"/)
+  assert.match(userMenu, /v-if="!workbenchOnly && !authStore\.isLiteMode" class="menu-item" @click="handleQuickNav\('tenant'\)"/)
+  assert.match(userMenu, /v-if="!workbenchOnly && canManageMembers" class="menu-item" @click="handleQuickNav\('members'\)"/)
+  const kbModal = readFileSync(new URL('../views/knowledge/KnowledgeBaseEditorModal.vue', import.meta.url), 'utf8')
+  assert.match(kbModal, /if \(!workbenchOnly && editorMode\.value === 'edit' && activeKbId\.value\)/)
   assert.match(parserSettings, /isWorkbenchHiddenWeKnoraCloud/)
   assert.match(kbParserSettings, /isWorkbenchHiddenWeKnoraCloud/)
   assert.match(modelEditor, /isWorkbenchHiddenWeKnoraCloud/)

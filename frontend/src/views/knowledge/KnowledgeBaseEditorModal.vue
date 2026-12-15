@@ -601,8 +601,8 @@
         <DataSourceSettings :kb-id="activeKbId" @count="dsCount = $event" />
       </div>
 
-      <!-- 空间成员角色管理（仅编辑模式） -->
-      <div v-if="editorMode === 'edit' && activeKbId && currentSection === 'members'" class="section">
+      <!-- 空间成员角色管理（仅非工作台模式编辑时展示；工作台模式下统一通过团队共享管理权限） -->
+      <div v-if="!workbenchOnly && editorMode === 'edit' && activeKbId && currentSection === 'members'" class="section">
         <SpaceMembersSettings
           :space-id="activeKbId"
           :space-type="formData?.spaceType"
@@ -610,9 +610,14 @@
         />
       </div>
 
-      <!-- 共享设置（仅编辑模式） -->
+      <!-- 共享设置（仅编辑模式；个人私密库不可共享到团队） -->
       <div v-if="editorMode === 'edit' && activeKbId && currentSection === 'share'" class="section">
-        <KBShareSettings :kb-id="activeKbId" :can-share="canShareKB" />
+        <t-alert
+          v-if="formData?.spaceType === 'personal_vault'"
+          theme="info"
+          :message="$t('space.members.personalVaultNotice')"
+        />
+        <KBShareSettings v-else :kb-id="activeKbId" :can-share="canShareKB" />
       </div>
 
       <!-- 活动记录（仅编辑模式，KB 所属租户内 Owner/Admin） -->
@@ -920,7 +925,7 @@ const navItems = computed(() => {
       items.push({ key: 'datasource', icon: 'cloud-download', label: t('knowledgeEditor.sidebar.datasource'), badge: dsCount.value || undefined })
     }
   }
-  if (editorMode.value === 'edit' && activeKbId.value) {
+  if (!workbenchOnly && editorMode.value === 'edit' && activeKbId.value) {
     items.push({ key: 'members', icon: 'usergroup', label: t('space.members.navLabel') })
   }
   if (editorMode.value === 'edit' && activeKbId.value && !authStore.isLiteMode) {

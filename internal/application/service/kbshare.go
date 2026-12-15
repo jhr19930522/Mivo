@@ -20,6 +20,8 @@ var (
 	ErrNotKBOwner            = errors.New("only knowledge base owner can share")
 	// ErrOrgRoleCannotShare: only editors and admins (in tenant's org role) may share KBs to that org; viewers cannot
 	ErrOrgRoleCannotShare = errors.New("only editors and admins can share knowledge bases to this organization")
+	// ErrPersonalVaultCannotBeShared: Personal Vaults remain strictly private and cannot be shared to any Team.
+	ErrPersonalVaultCannotBeShared = errors.New("personal vault cannot be shared to a team")
 )
 
 // kbShareService implements KBShareService.
@@ -85,6 +87,9 @@ func (s *kbShareService) ShareKnowledgeBase(ctx context.Context, kbID string, or
 	}
 	if kb.TenantID != tenantID {
 		return nil, ErrNotKBOwner
+	}
+	if kb.SpaceType == types.SpaceTypePersonalVault {
+		return nil, ErrPersonalVaultCannotBeShared
 	}
 
 	_, err = s.orgRepo.GetByID(ctx, orgID)

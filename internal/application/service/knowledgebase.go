@@ -527,13 +527,20 @@ func (s *knowledgeBaseService) ListKnowledgeBases(ctx context.Context) ([]*types
 	}
 
 	if isMemberAPIKey {
-		// ADR-0005: Member API Keys strictly see
-		// Member readable Spaces ∩ external_api_enabled = true ∩ NOT personal_vault.
+		// ADR-0005: when memberAPIKeyService is wired, ResolveExternalExposedSpaces
+		// already enforces (ExternalAPIEnabled || Team-shared) && !personal_vault;
+		// retain the Personal Vault defense-in-depth guard (and ExternalAPIEnabled
+		// on the unwired fallback path).
+		requireOptInFlag := s.memberAPIKeyService == nil
 		exposed := make([]*types.KnowledgeBase, 0, len(kbs))
 		for _, kb := range kbs {
-			if kb != nil && kb.ExternalAPIEnabled && kb.SpaceType != types.SpaceTypePersonalVault {
-				exposed = append(exposed, kb)
+			if kb == nil || kb.SpaceType == types.SpaceTypePersonalVault {
+				continue
 			}
+			if requireOptInFlag && !kb.ExternalAPIEnabled {
+				continue
+			}
+			exposed = append(exposed, kb)
 		}
 		kbs = exposed
 	}

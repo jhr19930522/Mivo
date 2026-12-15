@@ -2619,7 +2619,7 @@ func (h *KnowledgeHandler) GetKnowledgeBatch(c *gin.Context) {
 		}
 		readableSet := make(map[string]bool, len(readableKBs))
 		for _, kb := range readableKBs {
-			if kb != nil && kb.ExternalAPIEnabled && kb.SpaceType != types.SpaceTypePersonalVault {
+			if kb != nil && kb.SpaceType != types.SpaceTypePersonalVault {
 				readableSet[kb.ID] = true
 			}
 		}

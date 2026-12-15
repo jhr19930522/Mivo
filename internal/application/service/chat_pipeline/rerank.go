@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/Tencent/WeKnora/internal/reranking"
+	"github.com/Tencent/WeKnora/internal/searchutil"
 	"github.com/Tencent/WeKnora/internal/tracing/langfuse"
 	"github.com/Tencent/WeKnora/internal/types"
 	"github.com/Tencent/WeKnora/internal/types/interfaces"
@@ -116,6 +117,7 @@ func (p *PluginRerank) OnEvent(ctx context.Context,
 	})
 	ctx = rerankCtx
 
+	chatManage.SearchResult = searchutil.DeduplicateCrossKBSearchResults(chatManage.SearchResult, true)
 	logRerankInputScoreSample(ctx, chatManage.SearchResult)
 	p.skipDisabledGeneratedQuestions(ctx, chatManage.SearchResult)
 

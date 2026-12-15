@@ -123,6 +123,28 @@ func (s MemberAPIKeyScope) AllowsTenant(tenantID uint64) bool {
 	return false
 }
 
+// AllTenantIDs returns the deduplicated slice of active TenantIDs associated
+// with this Member API Key (always placing s.TenantID first when non-zero).
+func (s MemberAPIKeyScope) AllTenantIDs() []uint64 {
+	seen := make(map[uint64]struct{}, len(s.ActiveTenantIDs)+1)
+	out := make([]uint64, 0, len(s.ActiveTenantIDs)+1)
+	if s.TenantID != 0 {
+		seen[s.TenantID] = struct{}{}
+		out = append(out, s.TenantID)
+	}
+	for _, tid := range s.ActiveTenantIDs {
+		if tid == 0 {
+			continue
+		}
+		if _, dup := seen[tid]; dup {
+			continue
+		}
+		seen[tid] = struct{}{}
+		out = append(out, tid)
+	}
+	return out
+}
+
 // WithMemberAPIKeyScope attaches a MemberAPIKeyScope onto ctx.
 func WithMemberAPIKeyScope(ctx context.Context, scope MemberAPIKeyScope) context.Context {
 	return context.WithValue(ctx, MemberAPIKeyScopeContextKey, scope.Normalize())

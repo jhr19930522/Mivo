@@ -681,8 +681,17 @@ func (h *KnowledgeBaseHandler) ListKnowledgeBases(c *gin.Context) {
 		if types.IsMemberAPIKeyContext(ctx) {
 			exposed := make([]*types.KnowledgeBase, 0, len(kbs))
 			for _, kb := range kbs {
-				if kb != nil && kb.ExternalAPIEnabled && kb.SpaceType != types.SpaceTypePersonalVault {
+				if kb == nil || kb.SpaceType == types.SpaceTypePersonalVault {
+					continue
+				}
+				if kb.ExternalAPIEnabled {
 					exposed = append(exposed, kb)
+					continue
+				}
+				if h.kbShareService != nil {
+					if _, shared, shareErr := h.kbShareService.CheckTenantKBPermission(ctx, kb.ID, currentTenantID, types.TenantRoleViewer); shareErr == nil && shared {
+						exposed = append(exposed, kb)
+					}
 				}
 			}
 			kbs = exposed

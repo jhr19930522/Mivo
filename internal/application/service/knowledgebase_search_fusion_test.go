@@ -90,6 +90,48 @@ func TestFuseOrDeduplicate_KeywordOnlyRescalesUnboundedBM25(t *testing.T) {
 	require.Less(t, 0.3*got[1].Score, 0.3*got[0].Score)
 }
 
+func TestFuseOrDeduplicateWithKeys_CrossKBDuplicateFileCountsWeightOnce(t *testing.T) {
+	t.Parallel()
+
+	// File F was uploaded into 3 different KBs in the same Team (distinct ChunkIDs,
+	// identical canonical file_hash+content_hash key), while File G exists once.
+	dedupKeys := map[string]string{
+		"f-kb1": "fh:file-f|ch:chunk-1",
+		"f-kb2": "fh:file-f|ch:chunk-1",
+		"f-kb3": "fh:file-f|ch:chunk-1",
+		"g-kb2": "fh:file-g|ch:chunk-1",
+	}
+
+	vectorLists := [][]*types.IndexWithScore{{
+		{ChunkID: "f-kb1", Score: 0.92},
+		{ChunkID: "f-kb2", Score: 0.91},
+		{ChunkID: "f-kb3", Score: 0.90},
+		{ChunkID: "g-kb2", Score: 0.85},
+	}}
+	keywordLists := [][]*types.IndexWithScore{{
+		{ChunkID: "f-kb2", Score: 12.0},
+		{ChunkID: "f-kb1", Score: 11.5},
+		{ChunkID: "g-kb2", Score: 10.0},
+	}}
+
+	got := fuseOrDeduplicateWithKeys(context.Background(), vectorLists, keywordLists, nil, dedupKeys)
+	require.Len(t, got, 2, "duplicate copies across 3 KBs must collapse to 1 canonical hit")
+	require.Equal(t, "f-kb1", got[0].ChunkID, "highest-scoring vector copy must represent File F")
+	require.Equal(t, "g-kb2", got[1].ChunkID, "distinct File G must immediately follow at rank 2")
+
+	// Compare against a single-copy baseline: File F and File G must get IDENTICAL RRF scores!
+	baseline := fuseOrDeduplicateWithKeys(
+		context.Background(),
+		[][]*types.IndexWithScore{{{ChunkID: "f-kb1", Score: 0.92}, {ChunkID: "g-kb2", Score: 0.85}}},
+		[][]*types.IndexWithScore{{{ChunkID: "f-kb1", Score: 12.0}, {ChunkID: "g-kb2", Score: 10.0}}},
+		nil,
+		nil,
+	)
+	require.Len(t, baseline, 2)
+	require.InDelta(t, baseline[0].Score, got[0].Score, 1e-9, "duplicate file must not gain extra weight")
+	require.InDelta(t, baseline[1].Score, got[1].Score, 1e-9, "distinct file must not lose rank weight to duplicate copies")
+}
+
 func TestFuseOrDeduplicate_KeywordOnlyLeavesUnitIntervalScores(t *testing.T) {
 	t.Parallel()
 

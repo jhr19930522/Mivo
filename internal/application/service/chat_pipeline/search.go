@@ -133,7 +133,7 @@ func (p *PluginSearch) OnEvent(ctx context.Context,
 		})
 	}
 
-	chatManage.SearchResult = allResults
+	chatManage.SearchResult = searchutil.DeduplicateCrossKBSearchResults(allResults, true)
 
 	logSearchScoreSample(ctx, "result_score_before_normalize", chatManage.SearchResult)
 
@@ -141,7 +141,9 @@ func (p *PluginSearch) OnEvent(ctx context.Context,
 	if chatManage.EnableQueryExpansion && len(chatManage.SearchResult) < max(1, chatManage.EmbeddingTopK) {
 		expResults := p.runQueryExpansion(ctx, chatManage)
 		if len(expResults) > 0 {
-			chatManage.SearchResult = append(chatManage.SearchResult, expResults...)
+			chatManage.SearchResult = searchutil.DeduplicateCrossKBSearchResults(
+				append(chatManage.SearchResult, expResults...), true,
+			)
 		}
 	}
 

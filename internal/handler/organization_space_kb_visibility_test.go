@@ -322,7 +322,8 @@ func TestSharedKBEndpointsDefensivelyFilterForMemberAPIKey(t *testing.T) {
 		})
 	}
 
-	// ListSharedKnowledgeBases must filter out unexposed and personal_vault Spaces.
+	// ListSharedKnowledgeBases includes directly Team-shared non-Personal-Vault
+	// Spaces (even when external_api_enabled=0) and still filters out Personal Vaults.
 	gin.SetMode(gin.TestMode)
 	rec1 := httptest.NewRecorder()
 	c1, _ := gin.CreateTestContext(rec1)
@@ -334,9 +335,12 @@ func TestSharedKBEndpointsDefensivelyFilterForMemberAPIKey(t *testing.T) {
 		Data []map[string]interface{} `json:"data"`
 	}
 	require.NoError(t, json.Unmarshal(rec1.Body.Bytes(), &resp1))
-	require.Equal(t, []string{exposedKBID}, rowKBIDs(resp1.Data), "Member API Key must never see unexposed or personal_vault shared KBs")
+	require.ElementsMatch(t, []string{spaceKBShared, exposedKBID}, rowKBIDs(resp1.Data), "Member API Key sees directly Team-shared non-Personal-Vault Spaces and never Personal Vaults")
 
-	// ListOrganizationSharedKnowledgeBases must enforce the exact same defensive filter.
+	// Seed a shared agent carrying spaceKBPrivate (external_api_enabled=0, not directly shared);
+	// ListOrganizationSharedKnowledgeBases must include directly shared Spaces while excluding
+	// both personal_vault and indirect unexposed agent-carried Spaces.
+	env.seedSharedAgent("all", "")
 	rec2 := httptest.NewRecorder()
 	c2, _ := gin.CreateTestContext(rec2)
 	c2.Request = httptest.NewRequest(http.MethodGet, "/api/v1/organizations/"+spaceOrgID+"/shared-knowledge-bases", nil).WithContext(newMemberKeyCtx())
@@ -349,5 +353,5 @@ func TestSharedKBEndpointsDefensivelyFilterForMemberAPIKey(t *testing.T) {
 		Data []map[string]interface{} `json:"data"`
 	}
 	require.NoError(t, json.Unmarshal(rec2.Body.Bytes(), &resp2))
-	require.Equal(t, []string{exposedKBID}, rowKBIDs(resp2.Data), "Member API Key must never see unexposed or personal_vault org-shared KBs")
+	require.ElementsMatch(t, []string{spaceKBShared, exposedKBID}, rowKBIDs(resp2.Data), "Member API Key sees directly Team-shared Spaces but never personal_vault or unexposed agent-carried Spaces")
 }

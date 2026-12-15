@@ -59,9 +59,23 @@ func flattenLists(lists [][]*types.IndexWithScore) []*types.IndexWithScore {
 func fuseOrDeduplicate(
 	ctx context.Context, vectorLists, keywordLists [][]*types.IndexWithScore, retrievalCfg *types.RetrievalConfig,
 ) []*types.IndexWithScore {
+	return fuseOrDeduplicateWithKeys(ctx, vectorLists, keywordLists, retrievalCfg, nil)
+}
+
+// fuseOrDeduplicateWithKeys behaves identically to fuseOrDeduplicate while
+// collapsing cross-KB duplicate chunks (sharing the same canonical dedup key,
+// e.g. file_hash + content_hash) before rank assignment and RRF weighting so
+// duplicate files across multiple Spaces in a Team count their weight strictly
+// once and never displace distinct documents from TopK.
+func fuseOrDeduplicateWithKeys(
+	ctx context.Context,
+	vectorLists, keywordLists [][]*types.IndexWithScore,
+	retrievalCfg *types.RetrievalConfig,
+	dedupKeys map[string]string,
+) []*types.IndexWithScore {
 	if len(keywordLists) == 0 {
 		// Vector-only: keep original embedding scores (important for FAQ)
-		result := deduplicateByScore(flattenLists(vectorLists))
+		result := deduplicateByScoreWithKeys(flattenLists(vectorLists), dedupKeys)
 		logger.Infof(ctx, "Result count after deduplication: %d", len(result))
 		return result
 	}
@@ -74,14 +88,26 @@ func fuseOrDeduplicate(
 		for _, list := range keywordLists {
 			rescaleUnboundedScores(list)
 		}
-		result := deduplicateByScore(flattenLists(keywordLists))
+		result := deduplicateByScoreWithKeys(flattenLists(keywordLists), dedupKeys)
 		logger.Infof(ctx, "Result count after deduplication: %d", len(result))
 		return result
 	}
 	// Hybrid: use RRF fusion to merge vector + keyword results
-	result := fuseWithRRF(ctx, vectorLists, keywordLists, retrievalCfg)
+	result := fuseWithRRFWithKeys(ctx, vectorLists, keywordLists, retrievalCfg, dedupKeys)
 	logger.Infof(ctx, "Result count after RRF fusion: %d", len(result))
 	return result
+}
+
+func canonicalHitKey(r *types.IndexWithScore, dedupKeys map[string]string) string {
+	if r == nil {
+		return ""
+	}
+	if len(dedupKeys) > 0 {
+		if key := dedupKeys[r.ChunkID]; key != "" {
+			return key
+		}
+	}
+	return r.ChunkID
 }
 
 // sortByScoreDesc orders hits by descending score, then chunk ID to keep tied ranks stable.
@@ -98,10 +124,18 @@ func sortByScoreDesc(a, b *types.IndexWithScore) int {
 // for each chunk. Returns the results sorted by score descending.
 // Used when only a single retriever (e.g. vector-only for FAQ) is active.
 func deduplicateByScore(results []*types.IndexWithScore) []*types.IndexWithScore {
+	return deduplicateByScoreWithKeys(results, nil)
+}
+
+func deduplicateByScoreWithKeys(results []*types.IndexWithScore, dedupKeys map[string]string) []*types.IndexWithScore {
 	chunkInfoMap := make(map[string]*types.IndexWithScore, len(results))
 	for _, r := range results {
-		if existing, exists := chunkInfoMap[r.ChunkID]; !exists || r.Score > existing.Score {
-			chunkInfoMap[r.ChunkID] = r
+		if r == nil {
+			continue
+		}
+		key := canonicalHitKey(r, dedupKeys)
+		if existing, exists := chunkInfoMap[key]; !exists || sortByScoreDesc(r, existing) < 0 {
+			chunkInfoMap[key] = r
 		}
 	}
 	deduped := make([]*types.IndexWithScore, 0, len(chunkInfoMap))
@@ -171,34 +205,53 @@ func rescaleUnboundedScores(results []*types.IndexWithScore) {
 func fuseWithRRF(
 	ctx context.Context, vectorLists, keywordLists [][]*types.IndexWithScore, retrievalCfg *types.RetrievalConfig,
 ) []*types.IndexWithScore {
+	return fuseWithRRFWithKeys(ctx, vectorLists, keywordLists, retrievalCfg, nil)
+}
+
+func fuseWithRRFWithKeys(
+	ctx context.Context,
+	vectorLists, keywordLists [][]*types.IndexWithScore,
+	retrievalCfg *types.RetrievalConfig,
+	dedupKeys map[string]string,
+) []*types.IndexWithScore {
 	rrfK := retrievalCfg.GetEffectiveRRFK()
 	vectorWeight, keywordWeight := retrievalCfg.GetEffectiveRRFWeights()
 	maxRRF := (vectorWeight + keywordWeight) / float64(rrfK+1)
 
-	vectorRanks := bestRanks(vectorLists)
-	keywordRanks := bestRanks(keywordLists)
+	vectorRanks := bestRanksWithKeys(vectorLists, dedupKeys)
+	keywordRanks := bestRanksWithKeys(keywordLists, dedupKeys)
 
-	// Collect all unique chunks — prefer vector result's metadata for each chunk
+	// Collect all unique hits by canonical key — prefer vector result's metadata.
 	chunkInfoMap := make(map[string]*types.IndexWithScore)
 	for _, r := range flattenLists(vectorLists) {
-		if existing, exists := chunkInfoMap[r.ChunkID]; !exists || r.Score > existing.Score {
-			chunkInfoMap[r.ChunkID] = r
+		if r == nil {
+			continue
+		}
+		key := canonicalHitKey(r, dedupKeys)
+		if existing, exists := chunkInfoMap[key]; !exists || sortByScoreDesc(r, existing) < 0 {
+			chunkInfoMap[key] = r
 		}
 	}
 	for _, r := range flattenLists(keywordLists) {
-		if _, exists := chunkInfoMap[r.ChunkID]; !exists {
-			chunkInfoMap[r.ChunkID] = r
+		if r == nil {
+			continue
+		}
+		key := canonicalHitKey(r, dedupKeys)
+		if existing, exists := chunkInfoMap[key]; !exists {
+			chunkInfoMap[key] = r
+		} else if existing.MatchType == types.MatchTypeKeywords && sortByScoreDesc(r, existing) < 0 {
+			chunkInfoMap[key] = r
 		}
 	}
 
-	// Compute weighted RRF scores and assign to each chunk
+	// Compute weighted RRF scores once per canonical chunk identity.
 	result := make([]*types.IndexWithScore, 0, len(chunkInfoMap))
-	for chunkID, info := range chunkInfoMap {
+	for key, info := range chunkInfoMap {
 		rrfScore := 0.0
-		if rank, ok := vectorRanks[chunkID]; ok {
+		if rank, ok := vectorRanks[key]; ok {
 			rrfScore += vectorWeight / float64(rrfK+rank)
 		}
-		if rank, ok := keywordRanks[chunkID]; ok {
+		if rank, ok := keywordRanks[key]; ok {
 			rrfScore += keywordWeight / float64(rrfK+rank)
 		}
 		info.Score = rrfScore / maxRRF
@@ -211,8 +264,9 @@ func fuseWithRRF(
 		if i >= 15 {
 			break
 		}
-		vRank, vOk := vectorRanks[chunk.ChunkID]
-		kRank, kOk := keywordRanks[chunk.ChunkID]
+		key := canonicalHitKey(chunk, dedupKeys)
+		vRank, vOk := vectorRanks[key]
+		kRank, kOk := keywordRanks[key]
 		logger.Debugf(ctx, "RRF rank %d: chunk_id=%s, rrf_score=%.6f, vector_rank=%v(%v), keyword_rank=%v(%v)",
 			i, chunk.ChunkID, chunk.Score, vRank, vOk, kRank, kOk)
 	}
@@ -223,11 +277,16 @@ func fuseWithRRF(
 // bestRanks returns each chunk's best 1-based rank across lists, ranking every
 // list on its own by score (a chunk repeated in a list keeps its best score).
 func bestRanks(lists [][]*types.IndexWithScore) map[string]int {
+	return bestRanksWithKeys(lists, nil)
+}
+
+func bestRanksWithKeys(lists [][]*types.IndexWithScore, dedupKeys map[string]string) map[string]int {
 	ranks := make(map[string]int)
 	for _, list := range lists {
-		for i, r := range deduplicateByScore(list) {
-			if current, ok := ranks[r.ChunkID]; !ok || i+1 < current {
-				ranks[r.ChunkID] = i + 1
+		for i, r := range deduplicateByScoreWithKeys(list, dedupKeys) {
+			key := canonicalHitKey(r, dedupKeys)
+			if current, ok := ranks[key]; !ok || i+1 < current {
+				ranks[key] = i + 1
 			}
 		}
 	}

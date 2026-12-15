@@ -17,8 +17,12 @@ A shared **Space** scoped to an organizational unit or project, governed by **Ro
 _Avoid_: Team space, shared drive
 
 **Personal Vault**:
-A private **Space** owned by a single **Member** and inaccessible to anyone else unless explicitly copied out.
+A private **Space** owned by a single **Member** and editable/readable only by that **Member**; it is never shared to a **Team** or exposed via an **API Key**.
 _Avoid_: Private library, personal drive
+
+**Team**:
+The single collaboration and sharing boundary in Mivo (backed by `organizations` and `kb_shares`): a **Member** keeps personal **Space**s private by default and shares chosen **Space**s into a **Team** with *Viewer* or *Editor* permission, where effective access is `min(share permission, team role)`. Joining a **Team** grants access to all **Space**s shared with that **Team** across both the workbench and the **Member**'s personal **API Key** / MCP without switching workspaces.
+_Avoid_: Workspace switcher, tenant switching, per-space member ACL duplication
 
 **Member**:
 An authenticated user of Mivo who holds **Role**s across one or more **Space**s.
@@ -65,7 +69,7 @@ An opt-in **Space**-level switch (disabled by default) controlling whether a **P
 _Avoid_: Public toggle, API flag
 
 **API Key**:
-A credential issued to a **Member** authorizing external tools to retrieve content strictly within the intersection of the **Member**'s readable **Space**s, **Space**s with **External API Exposure** enabled, and non-**Personal Vault** **Space**s.
+A credential issued to a **Member** authorizing read-only external retrieval (REST & MCP) across the **Member**'s non-**Personal Vault** **Space**s that are either shared with any **Team** the **Member** belongs to or have **External API Exposure** explicitly enabled—without switching workspaces; duplicate **Document**s across multiple **Space**s in the same retrieval scope count their weight only once.
 _Avoid_: Token, secret
 
 ## Regulatory Compliance

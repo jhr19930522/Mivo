@@ -1076,6 +1076,10 @@ func (h *OrganizationHandler) ShareKnowledgeBase(c *gin.Context) {
 	share, err := h.shareService.ShareKnowledgeBase(ctx, kbID, req.OrganizationID, userID, tenantID, req.Permission)
 	if err != nil {
 		logger.Errorf(ctx, "Failed to share knowledge base: %v", err)
+		if errors.Is(err, service.ErrPersonalVaultCannotBeShared) {
+			c.Error(apperrors.NewBadRequestError("Personal vault cannot be shared to a team"))
+			return
+		}
 		if errors.Is(err, service.ErrOrgRoleCannotShare) {
 			c.Error(apperrors.NewForbiddenError("Only editors and admins can share knowledge bases to this organization"))
 			return
@@ -1198,9 +1202,11 @@ func apiKeyMaySeeKB(ctx context.Context, kbID string) bool {
 }
 
 // apiKeyMaySeeKnowledgeBase applies both Tenant API Key KB allow-list filtering
-// and defensive ADR-0005 Member API Key boundary checks (external_api_enabled
-// and non-Personal-Vault).
-func apiKeyMaySeeKnowledgeBase(ctx context.Context, kb *types.KnowledgeBase) bool {
+// and defensive ADR-0005 Member API Key boundary checks: Personal Vaults are
+// permanently excluded; directly Team-shared Spaces are automatically exposed
+// to Member API Keys without requiring external_api_enabled, whereas indirect
+// (agent-carried) entries still require external_api_enabled.
+func apiKeyMaySeeKnowledgeBase(ctx context.Context, kb *types.KnowledgeBase, directTeamShare bool) bool {
 	if kb == nil {
 		return true
 	}
@@ -1208,7 +1214,10 @@ func apiKeyMaySeeKnowledgeBase(ctx context.Context, kb *types.KnowledgeBase) boo
 		return false
 	}
 	if types.IsMemberAPIKeyContext(ctx) {
-		return kb.ExternalAPIEnabled && kb.SpaceType != types.SpaceTypePersonalVault
+		if kb.SpaceType == types.SpaceTypePersonalVault {
+			return false
+		}
+		return directTeamShare || kb.ExternalAPIEnabled
 	}
 	return true
 }
@@ -1387,7 +1396,7 @@ func (h *OrganizationHandler) ListSharedKnowledgeBases(c *gin.Context) {
 	// metadata (share_id, organization_id, etc.) is preserved as-is.
 	rows := make([]map[string]interface{}, 0, len(sharedKBs))
 	for _, info := range sharedKBs {
-		if !apiKeyMaySeeKnowledgeBase(ctx, info.KnowledgeBase) {
+		if !apiKeyMaySeeKnowledgeBase(ctx, info.KnowledgeBase, true) {
 			continue
 		}
 		rows = append(rows, sharedKBRow(info, nil))
@@ -1767,7 +1776,7 @@ func (h *OrganizationHandler) ListOrganizationSharedKnowledgeBases(c *gin.Contex
 	// ("share endpoints never leak vector-store metadata").
 	rows := make([]map[string]interface{}, 0, len(list))
 	for _, item := range list {
-		if !apiKeyMaySeeKnowledgeBase(ctx, item.KnowledgeBase) {
+		if !apiKeyMaySeeKnowledgeBase(ctx, item.KnowledgeBase, item.SourceFromAgent == nil) {
 			continue
 		}
 		extras := map[string]interface{}{"is_mine": item.IsMine}

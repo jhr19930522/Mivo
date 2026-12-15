@@ -325,6 +325,11 @@ func BuildContainer(container *dig.Container) *dig.Container {
 		}); ok {
 			aware.SetMemberAPIKeyService(memberAPIKeyService)
 		}
+		if aware, ok := memberAPIKeyService.(interface {
+			SetKBShareService(interfaces.KBShareService)
+		}); ok && kbShareService != nil {
+			aware.SetKBShareService(kbShareService)
+		}
 		if aware, ok := svc.(interface {
 			SetRegulationRepository(interfaces.RegulationRepository)
 		}); ok {

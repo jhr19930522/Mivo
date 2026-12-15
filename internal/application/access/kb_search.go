@@ -75,16 +75,17 @@ func AuthorizeSpaceKBAccessWithContext(
 		if kb == nil {
 			continue
 		}
-		// Member API Keys (ADR-0005) can NEVER query Personal Vaults or Spaces
-		// with External API Exposure disabled.
-		if isMemberAPIKey && (!kb.ExternalAPIEnabled || kb.SpaceType == types.SpaceTypePersonalVault) {
+		// Member API Keys (ADR-0005) can NEVER query Personal Vaults.
+		// Non-Personal-Vault Spaces are authorized by ResolveKB below, which
+		// allows Team-shared Spaces automatically and enforces External API
+		// Exposure on unshared Spaces.
+		if isMemberAPIKey && kb.SpaceType == types.SpaceTypePersonalVault {
 			logger.WarnWithFields(ctx, logger.Fields{
-				"caller_tenant_id":     requestTenantID,
-				"caller_user_id":       caller.UserID,
-				"kb_id":                kb.ID,
-				"space_type":           string(kb.SpaceType),
-				"external_api_enabled": kb.ExternalAPIEnabled,
-				"reason":               "member api key blocked on unexposed or personal vault space",
+				"caller_tenant_id": requestTenantID,
+				"caller_user_id":   caller.UserID,
+				"kb_id":            kb.ID,
+				"space_type":       string(kb.SpaceType),
+				"reason":           "member api key blocked on personal vault space",
 			}, "search scope rejected: external api boundary")
 			return ctx, apperrors.NewNotFoundError("knowledge base not found")
 		}
@@ -189,7 +190,6 @@ func ResolveReadableSearchScopes(
 		return nil, err
 	}
 
-	isMemberAPIKey := types.IsMemberAPIKeyContext(ctx)
 	seen := make(map[string]struct{}, len(readableKBs))
 	scopes := make([]types.KnowledgeSearchScope, 0, len(readableKBs))
 
@@ -233,9 +233,6 @@ func ResolveReadableSearchScopes(
 						continue
 					}
 					if info.KnowledgeBase.SpaceType == types.SpaceTypePersonalVault {
-						continue
-					}
-					if isMemberAPIKey && !info.KnowledgeBase.ExternalAPIEnabled {
 						continue
 					}
 					addScope(info.SourceTenantID, info.KnowledgeBase)

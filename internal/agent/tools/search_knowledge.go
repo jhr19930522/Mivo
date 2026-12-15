@@ -1144,6 +1144,15 @@ func (t *SearchKnowledgeTool) deduplicateResultsWithImageCandidates(
 		if r.KnowledgeID != "" && isText {
 			keys = append(keys, fmt.Sprintf("kb:%s#%d", r.KnowledgeID, r.ChunkIndex))
 		}
+		// Collapse duplicate files across multiple KBs (matching file_hash + chunk content_hash)
+		// so duplicate copies never double-count weight or occupy multiple TopK slots.
+		if !beforeRerank || !searchutil.IsImageEvidence(r.SearchResult) || strings.TrimSpace(r.FileHash) != "" {
+			if crossKey := searchutil.CrossKBFileChunkKey(
+				r.FileHash, r.ChunkContentHash, r.ChunkType, r.ChunkIndex, r.Content,
+			); crossKey != "" {
+				keys = append(keys, "xkb:"+crossKey)
+			}
+		}
 		dup := false
 		for _, k := range keys {
 			if seen[k] {

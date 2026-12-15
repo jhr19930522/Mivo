@@ -228,6 +228,12 @@ type SearchResult struct {
 	// MatchedContent is the actual content that was matched in vector search
 	// For FAQ: this is the matched question text (standard or similar question)
 	MatchedContent string `json:"matched_content,omitempty"`
+	// FileHash carries the source Document's file hash for cross-KB duplicate
+	// file deduplication before reranking and merging (internal only).
+	FileHash string `json:"-" gorm:"-"`
+	// ChunkContentHash carries the chunk's content hash paired with FileHash
+	// so identical files across multiple Spaces count their weight only once.
+	ChunkContentHash string `json:"-" gorm:"-"`
 
 	// KnowledgeDescription is the description of the knowledge document
 	KnowledgeDescription string `json:"knowledge_description,omitempty"`

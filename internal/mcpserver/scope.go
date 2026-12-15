@@ -101,7 +101,7 @@ func (s *Server) allowedKnowledgeBases(ctx context.Context, ep *types.MCPEndpoin
 		}
 		out := make([]*types.KnowledgeBase, 0, len(spaces))
 		for _, kb := range spaces {
-			if kb == nil || !kb.ExternalAPIEnabled || kb.SpaceType == types.SpaceTypePersonalVault {
+			if kb == nil || kb.SpaceType == types.SpaceTypePersonalVault {
 				continue
 			}
 			out = append(out, kb)

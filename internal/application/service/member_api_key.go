@@ -29,6 +29,17 @@ type memberAPIKeyService struct {
 	spaceMemberService interfaces.SpaceMemberService
 	tenantMemberRepo   interfaces.TenantMemberRepository
 	tenantRepo         interfaces.TenantRepository
+	kbShareService     interfaces.KBShareService
+}
+
+// SetKBShareService wires the optional KBShareService so ResolveExternalExposedSpaces
+// automatically exposes all non-Personal-Vault Spaces shared with any Team the
+// Member belongs to (ADR-0005). Nil-safe.
+func (s *memberAPIKeyService) SetKBShareService(svc interfaces.KBShareService) {
+	if s == nil {
+		return
+	}
+	s.kbShareService = svc
 }
 
 // NewMemberAPIKeyService creates Mivo's Member API Key service governing
@@ -221,6 +232,14 @@ func (s *memberAPIKeyService) ResolveExternalExposedSpaces(
 		}
 	}
 
+	isSharedInTeam := func(kbID string, tid uint64) bool {
+		if s.kbShareService == nil || kbID == "" || tid == 0 {
+			return false
+		}
+		_, shared, checkErr := s.kbShareService.CheckTenantKBPermission(ctx, kbID, tid, types.TenantRoleViewer)
+		return checkErr == nil && shared
+	}
+
 	seenKB := make(map[string]struct{})
 	exposed := make([]*types.KnowledgeBase, 0)
 	for _, tid := range candidateTenantIDs {
@@ -229,7 +248,10 @@ func (s *memberAPIKeyService) ResolveExternalExposedSpaces(
 			return nil, err
 		}
 		for _, kb := range kbs {
-			if kb == nil || kb.ID == "" || !kb.ExternalAPIEnabled || kb.SpaceType == types.SpaceTypePersonalVault {
+			if kb == nil || kb.ID == "" || kb.SpaceType == types.SpaceTypePersonalVault {
+				continue
+			}
+			if !kb.ExternalAPIEnabled && !isSharedInTeam(kb.ID, tid) {
 				continue
 			}
 			if _, dup := seenKB[kb.ID]; dup {
@@ -241,6 +263,33 @@ func (s *memberAPIKeyService) ResolveExternalExposedSpaces(
 				kb.MyRole = role
 				kb.EnsureDefaults()
 				exposed = append(exposed, kb)
+			}
+		}
+
+		// Automatically include all non-Personal-Vault Spaces shared into any Team
+		// that this active tenant belongs to (ADR-0005), without workspace switching.
+		if s.kbShareService != nil {
+			sharedList, shareErr := s.kbShareService.ListSharedKnowledgeBases(ctx, tid, types.TenantRoleViewer)
+			if shareErr != nil {
+				logger.Warnf(ctx, "member api key: failed to list team-shared spaces for tenant %d: %v", tid, shareErr)
+				continue
+			}
+			for _, info := range sharedList {
+				if info == nil || info.KnowledgeBase == nil {
+					continue
+				}
+				kb := info.KnowledgeBase
+				if kb.ID == "" || kb.SpaceType == types.SpaceTypePersonalVault {
+					continue
+				}
+				if _, dup := seenKB[kb.ID]; dup {
+					continue
+				}
+				seenKB[kb.ID] = struct{}{}
+				kbCopy := *kb
+				kbCopy.MyRole = types.SpaceRoleViewer
+				kbCopy.EnsureDefaults()
+				exposed = append(exposed, &kbCopy)
 			}
 		}
 	}

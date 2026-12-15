@@ -1368,7 +1368,7 @@ export default {
   memberApiKeys: {
     navLabel: '我的 API Key',
     title: '个人 API Key 管理',
-    description: '签发供外部 REST 检索或 MCP 智能体使用的只读个人 API Key。权限自动跨你所属的全部活跃工作区实时收敛为你可读且已开启「允许外部 API 检索」的空间，个人私密库始终不可访问。',
+    description: '签发供外部 REST 检索或 MCP 智能体使用的只读个人 API Key。加入团队后自动覆盖所属团队下全部共享空间（以及本人已开启「允许外部 API 检索」的非私密空间），无需切换工作区；个人私密库始终不可访问。',
     create: '创建 API Key',
     loading: '正在加载 API Key…',
     loadFailed: '加载 API Key 失败',
@@ -1406,7 +1406,7 @@ export default {
     tokenShownOnceWarning: '出于安全原因，完整明文密钥仅在此处展示一次，关闭后将无法再次查看。',
     copySuccess: 'API Key 已复制到剪贴板',
     copyFailed: '复制 API Key 失败',
-    scopeHint: '该密钥跨你所属的全部活跃工作区实时遵循空间读取权限，仅限已开启外部 API 检索的空间，且永久排除个人私密库。',
+    scopeHint: '该密钥实时遵循团队共享权限与外部 API 开关：加入团队后自动可检索团队下全部共享空间，永久排除个人私密库。',
     accessibleSpaces: {
       title: '当前可被 MCP 访问的空间',
       count: '{count} 个空间',
