@@ -188,6 +188,7 @@ type ModelResponse struct {
 	IsDefault   bool               `json:"is_default" extensions:"x-agent"`
 	DefaultFor  []string           `json:"default_for,omitempty" extensions:"x-agent"`
 	IsBuiltin   bool               `json:"is_builtin" extensions:"x-agent"`
+	IsShared    bool               `json:"is_shared" extensions:"x-agent"`
 	Status      types.ModelStatus  `json:"status" extensions:"x-agent"`
 	CreatedAt   time.Time          `json:"created_at"`
 	UpdatedAt   time.Time          `json:"updated_at"`
@@ -245,8 +246,9 @@ func NewModelResponse(ctx context.Context, m *types.Model) *ModelResponse {
 		AppID:               m.Parameters.AppID,
 		Spec:                m.Parameters.Spec,
 	}
-	canManageBuiltin := m.IsBuiltin && types.IsSystemAdminFromContext(ctx)
-	if !CanViewIntegrationSecrets(ctx) && !canManageBuiltin {
+	isPlatformShared := m.IsBuiltin || m.IsShared
+	canManagePlatformShared := isPlatformShared && types.IsSystemAdminFromContext(ctx)
+	if !CanViewIntegrationSecrets(ctx) && !canManagePlatformShared {
 		params.ExtraConfig = nil
 		params.CustomHeaders = nil
 		params.BaseURL = ""
@@ -256,12 +258,10 @@ func NewModelResponse(ctx context.Context, m *types.Model) *ModelResponse {
 		// not with the capability fields kept below.
 		params.Spec = nil
 	}
-	if m.IsBuiltin && !canManageBuiltin {
-		// Builtin: strip everything that could reveal per-tenant config.
-		// EmbeddingParameters and ParameterSize / Provider / InterfaceType /
-		// SupportsVision / ContextWindow / MaxOutputTokens are intentionally
-		// preserved (they describe the capability surface, not the configured
-		// endpoint).
+	if isPlatformShared && !canManagePlatformShared {
+		// Builtin / platform-shared: strip everything that could reveal
+		// admin endpoint/credentials to other workspaces while keeping
+		// capability metadata so every user can select and call the model.
 		params.BaseURL = ""
 		params.ExtraConfig = nil
 		params.CustomHeaders = nil
@@ -289,7 +289,7 @@ func NewModelResponse(ctx context.Context, m *types.Model) *ModelResponse {
 		params.ExtraConfig = sanitized
 	}
 	var creds map[string]CredentialFieldMetadata
-	if !m.IsBuiltin || canManageBuiltin {
+	if !isPlatformShared || canManagePlatformShared {
 		creds = map[string]CredentialFieldMetadata{
 			"api_key":    {Configured: m.Parameters.APIKey != ""},
 			"app_secret": {Configured: m.Parameters.AppSecret != ""},
@@ -334,6 +334,7 @@ func NewModelResponse(ctx context.Context, m *types.Model) *ModelResponse {
 		IsDefault:    m.IsDefault,
 		DefaultFor:   m.DefaultFor,
 		IsBuiltin:    m.IsBuiltin,
+		IsShared:     m.IsShared,
 		Status:       m.Status,
 		CreatedAt:    m.CreatedAt,
 		UpdatedAt:    m.UpdatedAt,

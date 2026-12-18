@@ -100,6 +100,9 @@ func (s *modelService) resolveWeKnoraCloudCredentials(ctx context.Context, param
 // Remote models are immediately set to active status
 func (s *modelService) CreateModel(ctx context.Context, model *types.Model) error {
 	logger.Infof(ctx, "Creating model: %s, type: %s, source: %s", model.Name, model.Type, model.Source)
+	if types.IsSystemAdminFromContext(ctx) {
+		model.IsShared = true
+	}
 
 	// Handle remote models (e.g., OpenAI, Azure)
 	if model.Source == types.ModelSourceRemote {
@@ -172,6 +175,9 @@ func (s *modelService) CopyModel(ctx context.Context, sourceID, displayName stri
 	if source.IsBuiltin {
 		return nil, apperrors.NewBadRequestError("builtin models cannot be copied")
 	}
+	if source.IsShared && !types.IsSystemAdminFromContext(ctx) {
+		return nil, apperrors.NewForbiddenError("only system administrators can copy shared models")
+	}
 
 	params, err := cloneModelParameters(source.Parameters)
 	if err != nil {
@@ -185,6 +191,7 @@ func (s *modelService) CopyModel(ctx context.Context, sourceID, displayName stri
 		Source:      source.Source,
 		Description: source.Description,
 		Parameters:  params,
+		IsShared:    types.IsSystemAdminFromContext(ctx),
 	}
 	logger.Infof(ctx, "Copying model %s as %q", source.ID, displayName)
 
@@ -340,8 +347,9 @@ func (s *modelService) UpdateModel(ctx context.Context, model *types.Model) erro
 	logger.Info(ctx, "Start updating model")
 	logger.Infof(ctx, "Updating model ID: %s, name: %s", model.ID, model.Name)
 
-	// Built-in models are platform-wide. Tenant administrators may view them,
-	// but only a system administrator may change their shared configuration.
+	// Built-in and platform-shared models are platform-wide. Other users may
+	// view and invoke them, while only a system administrator may change their
+	// shared configuration.
 	tenantID := types.MustTenantIDFromContext(ctx)
 	existingModel, err := s.repo.GetByID(ctx, tenantID, model.ID)
 	if err != nil {
@@ -350,15 +358,16 @@ func (s *modelService) UpdateModel(ctx context.Context, model *types.Model) erro
 		})
 		return err
 	}
-	if existingModel != nil && existingModel.IsBuiltin {
+	if existingModel != nil && (existingModel.IsBuiltin || existingModel.IsShared) {
 		if !types.IsSystemAdminFromContext(ctx) {
-			logger.Warnf(ctx, "Non-system-admin attempted to update builtin model: %s", model.ID)
-			return apperrors.NewForbiddenError("only system administrators can update builtin models")
+			logger.Warnf(ctx, "Non-system-admin attempted to update builtin/shared model: %s", model.ID)
+			return apperrors.NewForbiddenError("only system administrators can update builtin or shared models")
 		}
 		// A UI edit is an explicit runtime override. Clear YAML ownership so
 		// the startup reconciler does not silently replace the saved values.
 		model.TenantID = existingModel.TenantID
-		model.IsBuiltin = true
+		model.IsBuiltin = existingModel.IsBuiltin
+		model.IsShared = existingModel.IsShared
 		model.ManagedBy = ""
 	}
 
@@ -392,9 +401,9 @@ func (s *modelService) UpdateModelCredentials(
 	if existing == nil {
 		return nil, ErrModelNotFound
 	}
-	if existing.IsBuiltin && !types.IsSystemAdminFromContext(ctx) {
+	if (existing.IsBuiltin || existing.IsShared) && !types.IsSystemAdminFromContext(ctx) {
 		return nil, apperrors.NewForbiddenError(
-			"only system administrators can modify builtin model credentials")
+			"only system administrators can modify builtin or shared model credentials")
 	}
 
 	changed := false
@@ -409,7 +418,7 @@ func (s *modelService) UpdateModelCredentials(
 	if !changed {
 		return existing, nil
 	}
-	if existing.IsBuiltin {
+	if existing.IsBuiltin || existing.ManagedBy != "" {
 		// Credential changes are also runtime overrides of YAML-managed data.
 		existing.ManagedBy = ""
 	}
@@ -430,9 +439,9 @@ func (s *modelService) ClearModelCredential(ctx context.Context, id, field strin
 	if existing == nil {
 		return ErrModelNotFound
 	}
-	if existing.IsBuiltin && !types.IsSystemAdminFromContext(ctx) {
+	if (existing.IsBuiltin || existing.IsShared) && !types.IsSystemAdminFromContext(ctx) {
 		return apperrors.NewForbiddenError(
-			"only system administrators can modify builtin model credentials")
+			"only system administrators can modify builtin or shared model credentials")
 	}
 
 	changed := false
@@ -453,7 +462,7 @@ func (s *modelService) ClearModelCredential(ctx context.Context, id, field strin
 	if !changed {
 		return nil
 	}
-	if existing.IsBuiltin {
+	if existing.IsBuiltin || existing.ManagedBy != "" {
 		existing.ManagedBy = ""
 	}
 	if err := s.repo.Update(ctx, existing); err != nil {
@@ -471,7 +480,6 @@ func (s *modelService) DeleteModel(ctx context.Context, id string) error {
 	tenantID := types.MustTenantIDFromContext(ctx)
 	logger.Infof(ctx, "Tenant ID: %d", tenantID)
 
-	// Check if the model is builtin - builtin models cannot be deleted
 	existingModel, err := s.repo.GetByID(ctx, tenantID, id)
 	if err != nil {
 		logger.ErrorWithFields(ctx, err, map[string]interface{}{
@@ -482,12 +490,16 @@ func (s *modelService) DeleteModel(ctx context.Context, id string) error {
 	if existingModel == nil {
 		return ErrModelNotFound
 	}
-	if existingModel.IsBuiltin {
-		logger.Warnf(ctx, "Attempted to delete builtin model: %s", id)
-		return apperrors.NewBadRequestError("builtin models cannot be deleted")
+	if (existingModel.IsBuiltin || existingModel.IsShared) && !types.IsSystemAdminFromContext(ctx) {
+		logger.Warnf(ctx, "Non-system-admin attempted to delete builtin/shared model: %s", id)
+		return apperrors.NewForbiddenError("only system administrators can delete builtin or shared models")
 	}
 
-	usage, err := s.getModelUsageDetails(ctx, tenantID, id)
+	usageTenantID := existingModel.TenantID
+	if usageTenantID == 0 {
+		usageTenantID = tenantID
+	}
+	usage, err := s.getModelUsageDetails(ctx, usageTenantID, id)
 	if err != nil {
 		logger.ErrorWithFields(ctx, err, map[string]interface{}{
 			"model_id": id,
@@ -511,8 +523,17 @@ func (s *modelService) DeleteModel(ctx context.Context, id string) error {
 		)
 	}
 
-	// Delete model from repository
-	err = s.repo.Delete(ctx, tenantID, id)
+	// Clear YAML ownership before soft-deleting so startup reconciliation does
+	// not resurrect a built-in model that a system administrator explicitly deleted.
+	if existingModel.ManagedBy != "" {
+		existingModel.ManagedBy = ""
+		if err := s.repo.Update(ctx, existingModel); err != nil {
+			return err
+		}
+	}
+
+	// Delete model from its owning tenant
+	err = s.repo.Delete(ctx, existingModel.TenantID, id)
 	if err != nil {
 		logger.ErrorWithFields(ctx, err, map[string]interface{}{
 			"model_id":  id,

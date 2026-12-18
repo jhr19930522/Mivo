@@ -402,7 +402,7 @@ func (s *AutomationService) validateModel(ctx context.Context, id string, tenant
 	}
 	model, err := s.models.GetModelByID(ctx, id)
 	if err != nil || model == nil || model.DeletedAt.Valid ||
-		(!model.IsBuiltin && model.TenantID != tenantID) ||
+		(!model.IsBuiltin && !model.IsShared && model.TenantID != tenantID) ||
 		model.Type != types.ModelTypeKnowledgeQA || model.Status != types.ModelStatusActive {
 		return errors.New("the selected chat model is unavailable in this workspace")
 	}

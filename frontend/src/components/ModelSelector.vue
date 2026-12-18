@@ -33,6 +33,7 @@
           <span class="model-name">{{ modelDisplayName(model) }}</span>
           <span v-if="model.display_name" class="model-raw-name">{{ model.name }}</span>
           <t-tag v-if="model.is_builtin" size="small" theme="primary">{{ $t('model.builtinTag') }}</t-tag>
+          <t-tag v-else-if="model.is_shared" size="small" theme="primary">{{ $t('model.sharedTag') }}</t-tag>
           <t-tag v-if="isDefaultModelForType(model, modelType)" size="small" theme="success">{{ $t('model.defaultTag') }}</t-tag>
           <span
             v-if="showContextWindow"

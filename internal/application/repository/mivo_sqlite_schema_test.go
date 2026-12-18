@@ -25,6 +25,7 @@ type mivoModelSpec struct {
 }
 
 var mivoCoreModels = []mivoModelSpec{
+	{table: "models", model: &types.Model{}},
 	{table: "knowledge_bases", model: &types.KnowledgeBase{}},
 	{table: "knowledges", model: &types.Knowledge{}},
 	{table: "space_members", model: &types.SpaceMember{}},

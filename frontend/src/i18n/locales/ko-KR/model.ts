@@ -182,6 +182,7 @@ export default {
     description: '다양한 유형의 AI 모델을 관리합니다. Ollama 로컬 모델과 원격 API를 지원합니다',
     copySuffix: ' 사본',
     builtinTag: '기본제공',
+    sharedTag: '전체 공유',
     confirmDelete: '모델 "{name}"을(를) 삭제하시겠습니까?',
     usage: {
       title: '모델을 삭제할 수 없습니다',
@@ -268,7 +269,7 @@ export default {
     builtinModels: {
       title: '기본 제공 모델',
       description: '기본 제공 모델은 모든 워크스페이스에게 표시됩니다. 민감한 정보는 숨겨지며, 편집하거나 삭제할 수 없습니다.',
-      descriptionAdmin: '기본 제공 모델은 모든 워크스페이스에게 표시됩니다. 시스템 관리자는 구성과 자격 증명을 편집할 수 있으며, 삭제는 배포 구성에서 관리됩니다.',
+      descriptionAdmin: '기본 제공 및 시스템 관리자 설정 모델은 모든 사용자가 사용할 수 있습니다. 시스템 관리자만 편집 및 삭제할 수 있습니다.',
       viewGuide: '기본 제공 모델 관리 가이드 보기'
     },
     toasts: {
@@ -362,6 +363,7 @@ export default {
     selectModelPlaceholder: '모델을 선택해주세요',
     searchPlaceholder: '모델 검색...',
     builtinTag: '내장',
+    sharedTag: '공유',
     editor: {
       maxOutputTokensLabel: '최대 출력 토큰',
       maxOutputTokensPlaceholder: '비워 두면 카탈로그 기본값',

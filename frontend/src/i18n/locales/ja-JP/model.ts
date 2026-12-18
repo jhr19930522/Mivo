@@ -340,7 +340,8 @@ export default {
       providerPlaceholder: 'モデルプロバイダを選択',
       providerDocs: '{provider} のモデルドキュメントを見る'
     },
-    builtinTag: '組み込み'
+    builtinTag: '組み込み',
+    sharedTag: '共有'
   },
   modelSettings: {
     title: 'モデル設定',
@@ -409,10 +410,11 @@ export default {
     builtinModels: {
       title: '組み込みモデル',
       description: '組み込みモデルはすべてのワークスペースに表示されます。機密情報は非表示で、編集や削除はできません。',
-      descriptionAdmin: '組み込みモデルはすべてのワークスペースに表示されます。システム管理者は設定と認証情報を編集できますが、削除はデプロイ側で管理されます。',
+      descriptionAdmin: '組み込みおよびシステム管理者設定モデルはすべてのユーザーが利用できます。編集・削除はシステム管理者のみ可能です。',
       viewGuide: '組み込みモデルのガイドを見る'
     },
     builtinTag: '組み込み',
+    sharedTag: '共有',
     confirmDelete: 'モデル「{name}」を削除しますか？',
     usage: {
       title: 'モデルを削除できません',

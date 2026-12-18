@@ -240,6 +240,8 @@ type Model struct {
 	DefaultFor []string `yaml:"-" json:"default_for,omitempty" gorm:"-"`
 	// Whether the model is a builtin model (visible to all tenants)
 	IsBuiltin bool `yaml:"is_builtin"  json:"is_builtin"  gorm:"default:false"`
+	// Whether the model is shared across all workspaces/users by a platform administrator
+	IsShared bool `yaml:"is_shared"   json:"is_shared"   gorm:"default:false"`
 	// ManagedBy identifies which subsystem owns this row's lifecycle.
 	// Empty / "" = manually created (UI / API / hand-written SQL); the YAML
 	// builtin-models loader leaves these untouched.

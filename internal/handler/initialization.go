@@ -1655,9 +1655,10 @@ func (h *InitializationHandler) buildConfigResponse(ctx context.Context, models 
 		if model == nil {
 			continue
 		}
-		// Hide sensitive information for builtin models and viewers.
+		// Hide sensitive information for builtin/shared models and viewers.
+		isPlatformShared := model.IsBuiltin || model.IsShared
 		baseURL := model.Parameters.BaseURL
-		if model.IsBuiltin || !includeIntegrationDetail {
+		if isPlatformShared || !includeIntegrationDetail {
 			baseURL = ""
 		}
 
@@ -1668,7 +1669,7 @@ func (h *InitializationHandler) buildConfigResponse(ctx context.Context, models 
 				"modelName": model.Name,
 				"baseUrl":   baseURL,
 				"credentials": map[string]bool{
-					"apiKey": model.Parameters.APIKey != "" && !model.IsBuiltin,
+					"apiKey": model.Parameters.APIKey != "" && !isPlatformShared,
 				},
 			}
 		case types.ModelTypeEmbedding:
@@ -1678,7 +1679,7 @@ func (h *InitializationHandler) buildConfigResponse(ctx context.Context, models 
 				"baseUrl":   baseURL,
 				"dimension": model.Parameters.EmbeddingParameters.Dimension,
 				"credentials": map[string]bool{
-					"apiKey": model.Parameters.APIKey != "" && !model.IsBuiltin,
+					"apiKey": model.Parameters.APIKey != "" && !isPlatformShared,
 				},
 			}
 		case types.ModelTypeRerank:
@@ -1687,7 +1688,7 @@ func (h *InitializationHandler) buildConfigResponse(ctx context.Context, models 
 				"modelName": model.Name,
 				"baseUrl":   baseURL,
 				"credentials": map[string]bool{
-					"apiKey": model.Parameters.APIKey != "" && !model.IsBuiltin,
+					"apiKey": model.Parameters.APIKey != "" && !isPlatformShared,
 				},
 			}
 		case types.ModelTypeVLLM:
@@ -1703,7 +1704,7 @@ func (h *InitializationHandler) buildConfigResponse(ctx context.Context, models 
 				"interfaceType": model.Parameters.InterfaceType,
 				"modelId":       model.ID,
 				"credentials": map[string]bool{
-					"apiKey": model.Parameters.APIKey != "" && !model.IsBuiltin,
+					"apiKey": model.Parameters.APIKey != "" && !isPlatformShared,
 				},
 			}
 		}

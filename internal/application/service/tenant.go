@@ -129,12 +129,19 @@ func (s *tenantService) applyBuiltinDefaultSettings(ctx context.Context, tenant 
 		return
 	}
 	builtinModels := make([]*types.Model, 0, len(allModels))
+	sharedModels := make([]*types.Model, 0, len(allModels))
 	for _, m := range allModels {
-		if m != nil && m.IsBuiltin && m.Status == types.ModelStatusActive {
+		if m == nil || m.Status != types.ModelStatusActive {
+			continue
+		}
+		if m.IsBuiltin {
 			builtinModels = append(builtinModels, m)
+		} else if m.IsShared {
+			sharedModels = append(sharedModels, m)
 		}
 	}
-	if len(builtinModels) == 0 {
+	candidateModels := append(builtinModels, sharedModels...)
+	if len(candidateModels) == 0 {
 		return
 	}
 
@@ -143,10 +150,16 @@ func (s *tenantService) applyBuiltinDefaultSettings(ctx context.Context, tenant 
 		if emb := types.PickDefaultModel(builtinModels, types.ModelTypeEmbedding); emb != nil {
 			current.EmbeddingModelID = emb.ID
 			changed = true
+		} else if emb := types.PickDefaultModel(sharedModels, types.ModelTypeEmbedding); emb != nil {
+			current.EmbeddingModelID = emb.ID
+			changed = true
 		}
 	}
 	if current.RerankModelID == "" {
 		if rr := types.PickDefaultModel(builtinModels, types.ModelTypeRerank); rr != nil {
+			current.RerankModelID = rr.ID
+			changed = true
+		} else if rr := types.PickDefaultModel(sharedModels, types.ModelTypeRerank); rr != nil {
 			current.RerankModelID = rr.ID
 			changed = true
 		}

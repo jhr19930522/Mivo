@@ -478,6 +478,10 @@ func (h *ModelHandler) DebugModel(c *gin.Context) {
 		c.Error(errors.NewInternalServerError(err.Error()))
 		return
 	}
+	if (model.IsBuiltin || model.IsShared) && !types.IsSystemAdminFromContext(ctx) {
+		c.Error(errors.NewForbiddenError("only system administrators can debug builtin or shared models"))
+		return
+	}
 
 	// The optional file makes this a multipart body, so the cap has to be in
 	// place before the first PostForm below — that call is what parses it, and

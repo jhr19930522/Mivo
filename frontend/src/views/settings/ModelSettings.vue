@@ -91,7 +91,7 @@
           <div v-for="model in filteredModels" :key="`${model._modelType}-${model.id}`" class="model-card" :class="[
             `model-card--${model._modelType}`,
             {
-              'model-card--builtin': model.isBuiltin,
+              'model-card--builtin': model.isBuiltin || model.isShared,
               'model-card--clickable': isModelCardClickable(model),
             },
           ]" :role="isModelCardClickable(model) ? 'button' : undefined"
@@ -104,8 +104,9 @@
             <div class="model-card__body">
               <div class="model-card__header">
                 <h3 class="model-card__title" :title="modelDisplayName(model)">{{ modelDisplayName(model) }}</h3>
-                <span v-if="model.isBuiltin" class="model-card__lock" :title="$t('modelSettings.builtinTag')"
-                  :aria-label="$t('modelSettings.builtinTag')">
+                <span v-if="model.isBuiltin || model.isShared" class="model-card__lock"
+                  :title="model.isBuiltin ? $t('modelSettings.builtinTag') : $t('modelSettings.sharedTag')"
+                  :aria-label="model.isBuiltin ? $t('modelSettings.builtinTag') : $t('modelSettings.sharedTag')">
                   <t-icon :name="authStore.isSystemAdmin ? 'edit-1' : 'lock-on'" />
                 </span>
                 <div v-if="canManageModel(model)" class="model-card__actions" @click.stop>
@@ -305,7 +306,7 @@
     <!-- 模型编辑器抽屉 -->
     <ModelEditorDialog v-model:visible="showDialog" :model-type="currentModelType" :model-data="editingModel"
       :draft="modelDraft" :save-model="handleModelSave" />
-    <ModelDebugDrawer v-model:visible="showDebugDrawer" :models="allModels" />
+    <ModelDebugDrawer v-model:visible="showDebugDrawer" :models="debuggableModels" />
 
   </div>
 </template>
@@ -426,6 +427,7 @@ function convertToLegacyFormat(model: ModelConfig) {
     dimension: model.parameters.embedding_parameters?.dimension,
     supportsDimensionOverride: model.parameters.embedding_parameters?.supports_dimension_override || false,
     isBuiltin: model.is_builtin || false,
+    isShared: model.is_shared || false,
     supportsVision: model.parameters.supports_vision || false,
     contextWindow: model.parameters.context_window || undefined,
     maxConcurrency: model.parameters.max_concurrency,
@@ -449,6 +451,11 @@ function convertToLegacyFormat(model: ModelConfig) {
 
 // 平铺 + 过滤
 const allLegacyModels = computed(() => allModels.value.map(convertToLegacyFormat))
+const debuggableModels = computed(() =>
+  authStore.isSystemAdmin
+    ? allModels.value
+    : allModels.value.filter(model => !model.is_builtin && !model.is_shared),
+)
 const filteredModels = computed(() => allLegacyModels.value.filter(model =>
   (activeTypeFilter.value === 'all' || model._modelType === activeTypeFilter.value)
   && matchesResourceQuery({ name: modelDisplayName(model), description: vendorLabel(model) }, modelQuery.value),
@@ -584,19 +591,17 @@ const openAddDialog = () => {
   showDialog.value = true
 }
 
-// Tenant Admin+ manages tenant models; only SystemAdmin manages shared
-// built-in models. The backend repeats this distinction authoritatively.
-const canEditModel = (model: any) =>
-  model.isBuiltin ? authStore.isSystemAdmin : authStore.hasRole('admin')
+// Tenant Admin+ manages tenant-owned models; only SystemAdmin manages
+// built-in and platform-shared models (including editing and deleting them).
+// The backend enforces this authoritatively.
+const canManageModel = (model: any) =>
+  model.isBuiltin || model.isShared ? authStore.isSystemAdmin : authStore.hasRole('admin')
+
+const canEditModel = (model: any) => canManageModel(model)
 
 const isModelCardClickable = (model: any) => canEditModel(model)
 
-const canManageModel = (model: any) => canEditModel(model)
-
-// Built-in lifecycle remains deployment-managed (YAML / SQL). The UI only
-// exposes configuration and credential editing to SystemAdmin.
-const canDeleteModel = (model: any) =>
-  authStore.hasRole('admin') && !model.isBuiltin
+const canDeleteModel = (model: any) => canManageModel(model)
 
 const onModelCardClick = (event: Event, type: ModelType, model: any) => {
   if (!isModelCardClickable(model)) return
@@ -612,11 +617,11 @@ const onModelCardClick = (event: Event, type: ModelType, model: any) => {
 
 // 编辑模型
 const editModel = (type: ModelType, model: any) => {
-  if (model.isBuiltin && !authStore.isSystemAdmin) {
+  if ((model.isBuiltin || model.isShared) && !authStore.isSystemAdmin) {
     MessagePlugin.warning(t('modelSettings.toasts.builtinCannotEdit'))
     return
   }
-  if (!model.isBuiltin && !authStore.hasRole('admin')) {
+  if (!model.isBuiltin && !model.isShared && !authStore.hasRole('admin')) {
     return
   }
   currentModelType.value = type
@@ -780,7 +785,7 @@ const handleModelSave = async (modelData: any) => {
 // 删除模型
 const deleteModel = async (_type: ModelType, modelId: string) => {
   const model = allModels.value.find(m => m.id === modelId)
-  if (model?.is_builtin) {
+  if ((model?.is_builtin || model?.is_shared) && !authStore.isSystemAdmin) {
     MessagePlugin.warning(t('modelSettings.toasts.builtinCannotDelete'))
     return
   }
@@ -858,11 +863,15 @@ const getModelOptions = (type: ModelType, model: any) => {
     return options
   }
 
+  if (model.isShared && !authStore.isSystemAdmin) {
+    return options
+  }
+
   // Models are tenant-wide infrastructure (LLM credentials); the
   // backend gates every mutation behind Admin+ (see RegisterModelRoutes).
   // Non-Admins get an empty action menu — viewing is fine, but editing,
   // copying (POST /models/:id/copy), and deleting are not.
-  if (!authStore.hasRole('admin')) {
+  if (!model.isShared && !authStore.hasRole('admin')) {
     return options
   }
 
@@ -896,7 +905,7 @@ const copyModel = async (_type: ModelType, modelId: string) => {
   if (!source?.id || copyingModelId.value) {
     return
   }
-  if (source.is_builtin) {
+  if (source.is_builtin || (source.is_shared && !authStore.isSystemAdmin)) {
     MessagePlugin.warning(t('modelSettings.toasts.builtinCannotCopy'))
     return
   }

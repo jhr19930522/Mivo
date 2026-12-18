@@ -26,22 +26,22 @@ func RegisterModelRoutes(
 		// 解析模型的有效接入配置（协议 / 思考等级 / 上下文）— Viewer+
 		models.GET("/catalog/resolve", g.Viewer(), handler.ResolveModelCatalog)
 		models.POST("/catalog/resolve", g.Viewer(), handler.ResolveModelCatalog)
-		// 创建模型 — Admin+
-		models.POST("", g.Admin(), handler.CreateModel)
+		// 创建模型 — Admin+（平台系统管理员创建时对全平台用户共享）
+		models.POST("", g.AdminOrSystemAdmin(), handler.CreateModel)
 		// 获取模型列表 — Viewer+
 		models.GET("", g.Viewer(), handler.ListModels)
 		// 调试已保存模型会发起真实上游调用并产生费用 — Admin+
-		models.POST("/:id/debug", g.Admin(), handler.DebugModel)
+		models.POST("/:id/debug", g.AdminOrSystemAdmin(), handler.DebugModel)
 		// 复制模型配置（含已存凭证）— Admin+
-		models.POST("/:id/copy", g.Admin(), handler.CopyModel)
+		models.POST("/:id/copy", g.AdminOrSystemAdmin(), handler.CopyModel)
 		// 获取单个模型 — Viewer+
 		models.GET("/:id", g.Viewer(), handler.GetModel)
-		// 更新模型 — Admin+；内置模型仍由服务层额外限定为 SystemAdmin。
+		// 更新模型 — Admin+；内置与平台共享模型由服务层限定为 SystemAdmin。
 		models.PUT("/:id", g.AdminOrSystemAdmin(), handler.UpdateModel)
 		// 只改显示名称与描述 — 与 PUT 相同的权限
 		models.PATCH("/:id", g.AdminOrSystemAdmin(), handler.PatchModel)
-		// 删除模型 — Admin+
-		models.DELETE("/:id", g.Admin(), handler.DeleteModel)
+		// 删除模型 — Admin+；内置与平台共享模型由服务层限定为 SystemAdmin。
+		models.DELETE("/:id", g.AdminOrSystemAdmin(), handler.DeleteModel)
 		// Per-field credential subresource (see internal/handler/model_credentials.go) — Admin+
 		models.PUT("/:id/credentials", g.AdminOrSystemAdmin(), credHandler.Put)
 		models.DELETE("/:id/credentials/:field", g.AdminOrSystemAdmin(), credHandler.DeleteField)

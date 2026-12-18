@@ -91,6 +91,7 @@ export interface ModelConfig {
   is_default?: boolean;
   default_for?: string[];
   is_builtin?: boolean;
+  is_shared?: boolean;
   status?: string;
   // Per-field configured? metadata from the main response. For builtin
   // models it is returned only to system administrators.

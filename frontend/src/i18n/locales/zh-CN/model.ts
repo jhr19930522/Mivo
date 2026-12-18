@@ -182,6 +182,7 @@ export default {
     description: '管理不同类型的 AI 模型，支持 Ollama 本地模型和远程 API',
     copySuffix: ' 副本',
     builtinTag: '内置',
+    sharedTag: '全局共享',
     confirmDelete: '确定删除模型「{name}」吗？',
     usage: {
       title: '模型无法删除',
@@ -268,7 +269,7 @@ export default {
     builtinModels: {
       title: '内置模型',
       description: '内置模型对所有空间可见，敏感信息会被隐藏，且不可编辑或删除。',
-      descriptionAdmin: '内置模型对所有空间可见。系统管理员可编辑配置和凭据；删除仍由部署配置管理。',
+      descriptionAdmin: '内置与系统管理员配置的模型对所有用户可见可用，仅系统管理员可编辑或删除。',
       viewGuide: '查看内置模型管理指南'
     },
     toasts: {
@@ -362,6 +363,7 @@ export default {
     selectModelPlaceholder: '请选择模型',
     searchPlaceholder: '搜索模型...',
     builtinTag: '内置',
+    sharedTag: '共享',
     editor: {
       maxOutputTokensLabel: '最大输出 tokens',
       maxOutputTokensPlaceholder: '留空使用目录默认',

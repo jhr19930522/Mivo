@@ -18,6 +18,32 @@ import (
 	"gorm.io/gorm"
 )
 
+// ModelsDDL creates the SQLite `models` table aligned with types.Model
+// and migration 000147.
+const ModelsDDL = `
+CREATE TABLE IF NOT EXISTS models (
+	id VARCHAR(64) PRIMARY KEY,
+	tenant_id INTEGER NOT NULL,
+	name VARCHAR(255) NOT NULL,
+	display_name VARCHAR(255) NOT NULL DEFAULT '',
+	type VARCHAR(50) NOT NULL,
+	source VARCHAR(50) NOT NULL,
+	description TEXT,
+	parameters TEXT NOT NULL DEFAULT '{}',
+	is_default BOOLEAN NOT NULL DEFAULT 0,
+	is_builtin BOOLEAN NOT NULL DEFAULT 0,
+	is_shared BOOLEAN NOT NULL DEFAULT 0,
+	managed_by VARCHAR(32) NOT NULL DEFAULT '',
+	status VARCHAR(50) NOT NULL DEFAULT 'active',
+	created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+	updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+	deleted_at DATETIME
+);
+CREATE INDEX IF NOT EXISTS idx_models_is_shared
+	ON models(is_shared)
+	WHERE is_shared = 1;
+`
+
 // KnowledgeBasesDDL creates the SQLite `knowledge_bases` table aligned with
 // types.KnowledgeBase and migrations 000138 / 000140 / 000143 / 000144 / 000146.
 const KnowledgeBasesDDL = `
@@ -706,6 +732,7 @@ CREATE INDEX IF NOT EXISTS idx_basis_import_jobs_tenant_status
 
 // CoreDDLs is the ordered list of all Mivo core table DDLs.
 var CoreDDLs = []string{
+	ModelsDDL,
 	KnowledgeBasesDDL,
 	KnowledgesDDL,
 	SpaceMembersDDL,

@@ -75,6 +75,39 @@ func TestModelResponse_BuiltinStripsTenantConfig(t *testing.T) {
 	assert.False(t, strings.Contains(string(body), "tenant-private.example.com"))
 }
 
+func TestModelResponse_SharedStripsSecretsForNonSystemAdmin(t *testing.T) {
+	m := &types.Model{
+		ID:       "shared-1",
+		TenantID: 10000,
+		IsShared: true,
+		Parameters: types.ModelParameters{
+			BaseURL:       "https://admin-private.example.com",
+			APIKey:        "sk-admin-secret",
+			AppID:         "admin-app-id",
+			ContextWindow: 128000,
+			ExtraConfig:   map[string]string{"region": "cn-hangzhou"},
+			CustomHeaders: map[string]string{"X-Secret": "abc"},
+		},
+	}
+
+	// Another user's workspace admin (CanViewIntegrationSecrets=true, SystemAdmin=false)
+	otherWorkspaceAdmin := context.WithValue(adminContext(), types.TenantIDContextKey, uint64(10001))
+	otherResp := NewModelResponse(otherWorkspaceAdmin, m)
+	assert.True(t, otherResp.IsShared)
+	assert.Empty(t, otherResp.Parameters.BaseURL)
+	assert.Empty(t, otherResp.Parameters.AppID)
+	assert.Nil(t, otherResp.Parameters.ExtraConfig)
+	assert.Nil(t, otherResp.Parameters.CustomHeaders)
+	assert.Nil(t, otherResp.Credentials)
+	assert.Equal(t, 128000, otherResp.Parameters.ContextWindow)
+
+	// SystemAdmin keeps management visibility
+	sysAdminCtx := context.WithValue(viewerContext(), types.SystemAdminContextKey, true)
+	sysResp := NewModelResponse(sysAdminCtx, m)
+	assert.Equal(t, "https://admin-private.example.com", sysResp.Parameters.BaseURL)
+	assert.True(t, sysResp.Credentials["api_key"].Configured)
+}
+
 func TestModelResponse_SystemAdminCanManageBuiltinConfig(t *testing.T) {
 	ctx := context.WithValue(viewerContext(), types.SystemAdminContextKey, true)
 	m := &types.Model{

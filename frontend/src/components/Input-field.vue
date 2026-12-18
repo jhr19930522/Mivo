@@ -2107,9 +2107,7 @@ const toggleModelSelector = () => {
 
   showModelSelector.value = !showModelSelector.value;
   if (showModelSelector.value) {
-    if (!availableModels.value.length) {
-      loadChatModels();
-    }
+    void loadChatModels(true);
     // 多次更新位置确保准确
     nextTick(() => {
       updateModelDropdownPosition();

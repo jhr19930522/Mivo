@@ -340,7 +340,8 @@ export default {
       providerPlaceholder: 'Select model provider',
       providerDocs: 'Read the {provider} model docs'
     },
-    builtinTag: 'Built-in'
+    builtinTag: 'Built-in',
+    sharedTag: 'Shared'
   },
   modelSettings: {
     title: 'Model Settings',
@@ -409,10 +410,11 @@ export default {
     builtinModels: {
       title: 'Built-in Models',
       description: 'Built-in models are visible to all workspaces. Sensitive information is hidden, and they cannot be edited or deleted.',
-      descriptionAdmin: 'Built-in models are visible to all workspaces. System administrators can edit configuration and credentials; deletion remains deployment-managed.',
+      descriptionAdmin: 'Built-in and system-admin models are available to all users. Only system administrators can edit or delete them.',
       viewGuide: 'View Built-in Models Guide'
     },
     builtinTag: 'Built-in',
+    sharedTag: 'Shared',
     confirmDelete: 'Delete model "{name}"?',
     usage: {
       title: 'Model cannot be deleted',
