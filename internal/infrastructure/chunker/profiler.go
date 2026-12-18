@@ -197,6 +197,7 @@ const (
 	TierRegulation StrategyTier = "regulation"
 	TierHeading    StrategyTier = "heading"
 	TierHeuristic  StrategyTier = "heuristic"
+	TierRow        StrategyTier = "row"
 	TierLegacy     StrategyTier = "legacy"
 )
 

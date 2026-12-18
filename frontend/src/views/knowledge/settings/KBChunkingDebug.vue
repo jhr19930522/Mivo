@@ -278,7 +278,10 @@ const samples = CHUNKING_SAMPLES
 // we don't pre-load on component mount (zero cost when the drawer is unused).
 watch(open, (isOpen) => {
   if (isOpen && sample.value.trim() === '') {
-    loadSample(DEFAULT_SAMPLE_ID)
+    const preferred = props.config.strategy === 'row' && samples.some(s => s.id === 'tabular')
+      ? 'tabular'
+      : DEFAULT_SAMPLE_ID
+    loadSample(preferred)
   }
 })
 
@@ -379,6 +382,7 @@ const tierTheme = (tier: StrategyTier) => {
   switch (normalizeTier(tier)) {
     case 'heading':
     case 'heuristic':
+    case 'row':
       return 'success'
     case 'recursive':
       return 'primary'

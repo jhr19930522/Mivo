@@ -9,6 +9,7 @@ import (
 
 	werrors "github.com/Tencent/WeKnora/internal/errors"
 	"github.com/Tencent/WeKnora/internal/infrastructure/chunker"
+	"github.com/Tencent/WeKnora/internal/infrastructure/docparser"
 	"github.com/Tencent/WeKnora/internal/types"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -264,6 +265,97 @@ func TestApplyParserRuleOverrides_SkipsNonBuiltinEngine(t *testing.T) {
 	applyParserRuleOverrides(overrides, config, "xlsx")
 
 	require.NotContains(t, overrides, xlsxFirstRowAsHeaderOverride)
+}
+
+func TestApplyParserRuleOverrides_RowStrategyDefaults(t *testing.T) {
+	t.Parallel()
+
+	t.Run("xlsx enables first-row header and single-line rows by default", func(t *testing.T) {
+		config := types.ChunkingConfig{Strategy: chunker.StrategyRow}
+		overrides := map[string]string{}
+
+		applyParserRuleOverrides(overrides, config, "xlsx")
+
+		require.Equal(t, "true", overrides[xlsxFirstRowAsHeaderOverride])
+		require.Equal(t, "true", overrides[xlsxSingleLineRowsOverride])
+	})
+
+	t.Run("xlsx respects explicit false first-row header rule", func(t *testing.T) {
+		disabled := false
+		config := types.ChunkingConfig{
+			Strategy: chunker.StrategyRow,
+			ParserEngineRules: []types.ParserEngineRule{{
+				FileTypes:            []string{"xlsx", "xls"},
+				Engine:               "builtin",
+				XLSXFirstRowAsHeader: &disabled,
+			}},
+		}
+		overrides := map[string]string{}
+
+		applyParserRuleOverrides(overrides, config, "xls")
+
+		require.Equal(t, "false", overrides[xlsxFirstRowAsHeaderOverride])
+		require.Equal(t, "true", overrides[xlsxSingleLineRowsOverride])
+	})
+
+	t.Run("xlsx skips builtin overrides when non-builtin engine is selected", func(t *testing.T) {
+		config := types.ChunkingConfig{
+			Strategy: chunker.StrategyRow,
+			ParserEngineRules: []types.ParserEngineRule{{
+				FileTypes: []string{"xlsx"},
+				Engine:    "markitdown",
+			}},
+		}
+		overrides := map[string]string{}
+
+		applyParserRuleOverrides(overrides, config, "xlsx")
+
+		require.NotContains(t, overrides, xlsxFirstRowAsHeaderOverride)
+		require.NotContains(t, overrides, xlsxSingleLineRowsOverride)
+	})
+
+	t.Run("csv enables row mode for default simple engine", func(t *testing.T) {
+		config := types.ChunkingConfig{Strategy: chunker.StrategyRow}
+		overrides := map[string]string{}
+
+		applyParserRuleOverrides(overrides, config, ".CSV")
+
+		require.Equal(t, "true", overrides[docparser.CSVRowModeOverride])
+	})
+
+	t.Run("csv stays untouched for non-row strategy", func(t *testing.T) {
+		config := types.ChunkingConfig{Strategy: chunker.StrategyAuto}
+		overrides := map[string]string{}
+
+		applyParserRuleOverrides(overrides, config, "csv")
+
+		require.NotContains(t, overrides, docparser.CSVRowModeOverride)
+	})
+}
+
+func TestResolveParserEngineForProcess_RowStrategyPrefersBuiltinExcel(t *testing.T) {
+	t.Parallel()
+
+	rowCfg := types.ChunkingConfig{Strategy: chunker.StrategyRow}
+	require.Equal(t, docparser.BuiltinEngineName, resolveParserEngineForProcess(rowCfg, "xlsx", false, true))
+	require.Equal(t, docparser.BuiltinEngineName, resolveParserEngineForProcess(rowCfg, ".XLS", false, true))
+
+	// When DocReader is disconnected, fall back to default resolution.
+	require.Equal(t, rowCfg.ResolveParserEngine("xlsx"), resolveParserEngineForProcess(rowCfg, "xlsx", false, false))
+
+	// Explicit parser rule is always respected.
+	explicitCfg := types.ChunkingConfig{
+		Strategy: chunker.StrategyRow,
+		ParserEngineRules: []types.ParserEngineRule{{
+			FileTypes: []string{"xlsx"},
+			Engine:    "markitdown",
+		}},
+	}
+	require.Equal(t, "markitdown", resolveParserEngineForProcess(explicitCfg, "xlsx", false, true))
+
+	// Non-row strategies keep standard resolution.
+	autoCfg := types.ChunkingConfig{Strategy: chunker.StrategyAuto}
+	require.Equal(t, autoCfg.ResolveParserEngine("xlsx"), resolveParserEngineForProcess(autoCfg, "xlsx", false, true))
 }
 
 func TestResolveProcessConfig_ParserEngineRulesReplaced(t *testing.T) {

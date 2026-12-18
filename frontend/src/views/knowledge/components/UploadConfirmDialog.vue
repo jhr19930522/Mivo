@@ -233,6 +233,10 @@
                             />
                           </div>
                         </div>
+                        <div v-if="isRowChunkingStrategy" class="section-notice">
+                          <t-icon name="info-circle-filled" />
+                          <span>{{ t('knowledgeEditor.chunking.strategies.row.tooltip') }}</span>
+                        </div>
                         <div class="setting-row">
                           <div class="setting-info">
                             <label>{{ t('knowledgeEditor.chunking.sizeLabel') }}</label>
@@ -244,6 +248,7 @@
                               :min="100"
                               :max="4000"
                               :step="50"
+                              :disabled="isRowChunkingStrategy"
                               theme="normal"
                               :style="{ width: '200px' }"
                             />
@@ -260,6 +265,7 @@
                               :min="0"
                               :max="500"
                               :step="20"
+                              :disabled="isRowChunkingStrategy"
                               theme="normal"
                               :style="{ width: '200px' }"
                             />
@@ -290,6 +296,7 @@
                               multiple
                               creatable
                               filterable
+                              :disabled="isRowChunkingStrategy"
                               :style="{ width: '280px' }"
                             />
                           </div>
@@ -318,6 +325,7 @@
                               v-model="uiState.chunkingConfig.languages"
                               :options="languageOptions"
                               multiple
+                              :disabled="isRowChunkingStrategy"
                               :style="{ width: '280px' }"
                             />
                           </div>
@@ -328,10 +336,10 @@
                             <p class="desc">{{ t('knowledgeEditor.chunking.parentChildDescription') }}</p>
                           </div>
                           <div class="setting-control">
-                            <t-switch v-model="uiState.chunkingConfig.enableParentChild" />
+                            <t-switch v-model="uiState.chunkingConfig.enableParentChild" :disabled="isRowChunkingStrategy" />
                           </div>
                         </div>
-                        <div v-if="uiState.chunkingConfig.enableParentChild" class="setting-row">
+                        <div v-if="uiState.chunkingConfig.enableParentChild && !isRowChunkingStrategy" class="setting-row">
                           <div class="setting-info">
                             <label>{{ t('knowledgeEditor.chunking.parentChunkSizeLabel') }}</label>
                           </div>
@@ -339,7 +347,7 @@
                             <t-input-number v-model="uiState.chunkingConfig.parentChunkSize" :min="512" :max="8192" :step="64" theme="normal" :style="{ width: '200px' }" />
                           </div>
                         </div>
-                        <div v-if="uiState.chunkingConfig.enableParentChild" class="setting-row">
+                        <div v-if="uiState.chunkingConfig.enableParentChild && !isRowChunkingStrategy" class="setting-row">
                           <div class="setting-info">
                             <label>{{ t('knowledgeEditor.chunking.childChunkSizeLabel') }}</label>
                           </div>
@@ -984,8 +992,11 @@ const chunkingStrategyOptions = computed(() => [
   { label: t('knowledgeEditor.chunking.strategies.auto.label'), value: 'auto' },
   { label: t('knowledgeEditor.chunking.strategies.heading.label'), value: 'heading' },
   { label: t('knowledgeEditor.chunking.strategies.heuristic.label'), value: 'heuristic' },
+  { label: t('knowledgeEditor.chunking.strategies.row.label'), value: 'row' },
   { label: t('knowledgeEditor.chunking.strategies.legacy.label'), value: 'legacy' },
 ])
+
+const isRowChunkingStrategy = computed(() => uiState.value.chunkingConfig.strategy === 'row')
 
 const separatorOptions = computed(() => [
   { label: t('knowledgeEditor.chunking.separators.doubleNewline'), value: '\n\n' },
@@ -1131,6 +1142,9 @@ function getSectionNavStatus(
       return { status: t('uploadConfirm.navParserDefault'), statusTone: 'muted' }
     case 'chunking': {
       const chunking = uiState.value.chunkingConfig
+      if (chunking.strategy === 'row') {
+        return { status: t('knowledgeEditor.chunking.strategies.row.label') }
+      }
       const parts = [t('uploadConfirm.navChunkingSummary', { size: chunking.chunkSize })]
       if (chunking.enableParentChild) {
         parts.push(t('uploadConfirm.summaryParentChildShort'))

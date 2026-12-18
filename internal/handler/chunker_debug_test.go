@@ -340,3 +340,36 @@ func TestPreviewChunking_LineEndingsMatchUpload(t *testing.T) {
 		})
 	}
 }
+
+func TestPreviewChunking_RowStrategy(t *testing.T) {
+	text := strings.Join([]string{
+		"| 案例编号 | 处罚对象 | 违法事实 |",
+		"| --- | --- | --- |",
+		"| 2024001 | XX银行 | " + strings.Repeat("未按规定履行客户身份识别义务。", 45) + " |",
+		"| 2024002 | YY银行 | 违规发放贷款 |",
+	}, "\n")
+	payload := PreviewChunkingPayload{
+		ChunkSize:         512,
+		ChunkOverlap:      80,
+		EnableParentChild: true,
+		ParentChunkSize:   4096,
+		ChildChunkSize:    384,
+		Strategy:          chunker.StrategyRow,
+	}
+	w, parsed := postPreview(t, PreviewChunkingRequest{Text: text, ChunkingConfig: payload})
+	if w.Code != http.StatusOK {
+		t.Fatalf("status %d body=%s", w.Code, w.Body.String())
+	}
+	data := parsed["data"].(map[string]any)
+	if data["selected_tier"] != string(chunker.TierRow) {
+		t.Errorf("selected_tier = %v, want %q", data["selected_tier"], chunker.TierRow)
+	}
+	chunks := data["chunks"].([]any)
+	if len(chunks) != 2 {
+		t.Fatalf("got %d chunks, want 2 data rows", len(chunks))
+	}
+	first := chunks[0].(map[string]any)
+	if hdr, _ := first["context_header"].(string); !strings.Contains(hdr, "| 案例编号 | 处罚对象 | 违法事实 |") {
+		t.Errorf("first row missing table header in context_header: %q", hdr)
+	}
+}

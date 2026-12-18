@@ -6,34 +6,92 @@ import (
 	"strings"
 
 	werrors "github.com/Tencent/WeKnora/internal/errors"
+	"github.com/Tencent/WeKnora/internal/infrastructure/chunker"
+	"github.com/Tencent/WeKnora/internal/infrastructure/docparser"
 	"github.com/Tencent/WeKnora/internal/logger"
 	"github.com/Tencent/WeKnora/internal/types"
 )
 
-const xlsxFirstRowAsHeaderOverride = "xlsx_first_row_as_header"
+const (
+	xlsxFirstRowAsHeaderOverride = "xlsx_first_row_as_header"
+	xlsxSingleLineRowsOverride   = "xlsx_single_line_rows"
+)
 
 func applyParserRuleOverrides(
 	overrides map[string]string,
 	config types.ChunkingConfig,
 	fileType string,
 ) {
+	if overrides == nil {
+		return
+	}
 	fileType = normalizeParserFileType(fileType)
-	if fileType != "xlsx" && fileType != "xls" {
-		return
+	isRowStrategy := strings.EqualFold(strings.TrimSpace(config.Strategy), chunker.StrategyRow)
+
+	switch fileType {
+	case "xlsx", "xls":
+		rule := config.ResolveParserEngineRule(fileType)
+		engine := ""
+		if rule != nil {
+			engine = strings.TrimSpace(rule.Engine)
+		}
+		if engine != "" && engine != "builtin" {
+			return
+		}
+		if rule != nil && rule.XLSXFirstRowAsHeader != nil {
+			overrides[xlsxFirstRowAsHeaderOverride] = strconv.FormatBool(*rule.XLSXFirstRowAsHeader)
+		} else if isRowStrategy && strings.TrimSpace(overrides[xlsxFirstRowAsHeaderOverride]) == "" {
+			overrides[xlsxFirstRowAsHeaderOverride] = "true"
+		}
+		if isRowStrategy && strings.TrimSpace(overrides[xlsxSingleLineRowsOverride]) == "" {
+			overrides[xlsxSingleLineRowsOverride] = "true"
+		}
+	case "csv":
+		if !isRowStrategy {
+			return
+		}
+		rule := config.ResolveParserEngineRule(fileType)
+		engine := ""
+		if rule != nil {
+			engine = strings.TrimSpace(rule.Engine)
+		}
+		if engine != "" && engine != "simple" {
+			return
+		}
+		if strings.TrimSpace(overrides[docparser.CSVRowModeOverride]) == "" {
+			overrides[docparser.CSVRowModeOverride] = "true"
+		}
 	}
-	rule := config.ResolveParserEngineRule(fileType)
-	if rule == nil || rule.XLSXFirstRowAsHeader == nil {
-		return
-	}
-	engine := strings.TrimSpace(rule.Engine)
-	if engine != "" && engine != "builtin" {
-		return
-	}
-	overrides[xlsxFirstRowAsHeaderOverride] = strconv.FormatBool(*rule.XLSXFirstRowAsHeader)
 }
 
 func normalizeParserFileType(fileType string) string {
 	return strings.TrimPrefix(strings.ToLower(strings.TrimSpace(fileType)), ".")
+}
+
+// resolveParserEngineForProcess chooses the parser engine for a document parse
+// or reparse preflight. Under StrategyRow, Excel spreadsheets without an
+// explicit parser rule prefer DocReader's builtin ExcelParser when connected
+// (even when anydoc is linked) so each row gets header-paired key-value text
+// and exact sheet-row SourceLocators. When DocReader is disconnected or the
+// user explicitly configured another engine, normal engine resolution applies
+// and StrategyRow still splits GFM tables row-by-row.
+func resolveParserEngineForProcess(
+	config types.ChunkingConfig,
+	fileType string,
+	isURL bool,
+	docreaderConnected bool,
+) string {
+	if isURL {
+		return config.ResolveParserEngine("url")
+	}
+	ft := normalizeParserFileType(fileType)
+	if strings.EqualFold(strings.TrimSpace(config.Strategy), chunker.StrategyRow) &&
+		(ft == "xlsx" || ft == "xls") &&
+		config.ResolveParserEngineRule(ft) == nil &&
+		docreaderConnected {
+		return docparser.BuiltinEngineName
+	}
+	return config.ResolveParserEngine(fileType)
 }
 
 // ResolveProcessConfig merges KB defaults with per-upload overrides for the parse pipeline.

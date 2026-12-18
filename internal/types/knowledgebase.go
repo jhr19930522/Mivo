@@ -329,8 +329,8 @@ type ChunkingConfig struct {
 	// Only used when EnableParentChild is true.
 	ChildChunkSize int `yaml:"child_chunk_size,omitempty" json:"child_chunk_size,omitempty" minimum:"1" maximum:"10000" extensions:"x-agent"`
 	// Strategy selects how documents are split: auto, heading, heuristic,
-	// recursive or legacy. Empty keeps the server default.
-	Strategy string `yaml:"strategy,omitempty" json:"strategy,omitempty" enums:"auto,heading,heuristic,recursive,legacy" extensions:"x-agent"`
+	// row, recursive or legacy. Empty keeps the server default.
+	Strategy string `yaml:"strategy,omitempty" json:"strategy,omitempty" enums:"auto,heading,heuristic,row,recursive,legacy" extensions:"x-agent"`
 	// TokenLimit caps chunk size in approximate tokens. 0 uses ChunkSize as a character count.
 	TokenLimit int `yaml:"token_limit,omitempty" json:"token_limit,omitempty" minimum:"0" maximum:"100000" extensions:"x-agent"`
 	// Languages hints the splitter, for example de or zh. Empty detects the language from the document.

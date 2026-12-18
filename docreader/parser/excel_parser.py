@@ -46,6 +46,14 @@ def _is_image_function(value: object) -> bool:
     return _IMAGE_FUNC_RE.match(value) is not None
 
 
+_LINE_BREAK_RE = re.compile(r"[\r\n]+")
+
+
+def _normalize_single_line_text(value: object) -> str:
+    """Collapse embedded line breaks in a cell so one row stays one line."""
+    return _LINE_BREAK_RE.sub(" ", str(value))
+
+
 class ExcelParser(BaseParser):
     """Parser for Excel files (.xlsx, .xls).
     
@@ -75,6 +83,7 @@ class ExcelParser(BaseParser):
         file_type: str | None = None,
         xlsx_first_row_as_header: Any = False,
         xlsx_percent_as_text: Any = None,
+        xlsx_single_line_rows: Any = False,
         **kwargs: Any,
     ):
         super().__init__(file_name=file_name, file_type=file_type, **kwargs)
@@ -83,6 +92,7 @@ class ExcelParser(BaseParser):
         # DOCREADER_XLSX_PERCENT_AS_TEXT, an explicit value wins. Same
         # precedence as the pdf_force_scanned parser override.
         self.xlsx_percent_as_text = _parse_optional_bool(xlsx_percent_as_text)
+        self.xlsx_single_line_rows = _parse_bool(xlsx_single_line_rows)
 
     def parse_into_text(self, content: bytes) -> Document:
         """Parse Excel file bytes into a Document object.
@@ -116,6 +126,7 @@ class ExcelParser(BaseParser):
                     excel_file,
                     excel_sheet_name,
                     xlsx_first_row_as_header=self.xlsx_first_row_as_header,
+                    single_line_headers=self.xlsx_single_line_rows,
                 )
                 # Process each row in the DataFrame. The index is the 0-based
                 # sheet row (rows are read from row 1 and skipped rows keep
@@ -127,7 +138,13 @@ class ExcelParser(BaseParser):
                     # no pairs and is skipped below.
                     for k, v in row.items():
                         if pd.notna(v) and v != "" and not _is_image_function(v):
-                            page_content.append(f"{k}: {v}")
+                            if self.xlsx_single_line_rows:
+                                val = _normalize_single_line_text(v).strip()
+                                if not val:
+                                    continue
+                                page_content.append(f"{k}: {val}")
+                            else:
+                                page_content.append(f"{k}: {v}")
 
                     # Skip rows with no valid content
                     if not page_content:
@@ -172,6 +189,7 @@ def _read_sheet_dataframe(
     excel_file: pd.ExcelFile,
     sheet_name: str,
     xlsx_first_row_as_header: bool = False,
+    single_line_headers: bool = False,
 ) -> pd.DataFrame:
     """Read a worksheet into a DataFrame with stable column labels."""
     from openpyxl.utils import get_column_letter
@@ -190,14 +208,18 @@ def _read_sheet_dataframe(
         sheet_name=sheet_name, header=None, keep_default_na=False, dtype=object
     )
     if xlsx_first_row_as_header and len(df.index) >= 2:
-        df.columns = _stable_header_labels(df.iloc[0].tolist())
+        df.columns = _stable_header_labels(
+            df.iloc[0].tolist(), single_line=single_line_headers
+        )
         return df.iloc[1:].copy()
 
     df.columns = [get_column_letter(idx + 1) for idx in range(len(df.columns))]
     return df
 
 
-def _stable_header_labels(values: List[object]) -> List[str]:
+def _stable_header_labels(
+    values: List[object], single_line: bool = False
+) -> List[str]:
     """Build non-empty, unique labels from an explicitly selected header row."""
     from openpyxl.utils import get_column_letter
 
@@ -207,7 +229,8 @@ def _stable_header_labels(values: List[object]) -> List[str]:
     for index, value in enumerate(values, start=1):
         label = ""
         if pd.notna(value) and not _is_image_function(value):
-            label = str(value).strip()
+            raw_label = _normalize_single_line_text(value) if single_line else str(value)
+            label = raw_label.strip()
         if not label:
             label = get_column_letter(index)
 

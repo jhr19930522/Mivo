@@ -40,7 +40,7 @@
       </div>
 
       <!-- Chunk Size -->
-      <div class="setting-row">
+      <div class="setting-row" :class="{ disabled: isRowStrategy }">
         <div class="setting-info">
           <label>{{ $t('knowledgeEditor.chunking.sizeLabel') }}</label>
           <p class="desc">{{ $t('knowledgeEditor.chunking.sizeDescription') }}</p>
@@ -52,6 +52,7 @@
               :min="100"
               :max="4000"
               :step="50"
+              :disabled="isRowStrategy"
               :marks="embedded ? undefined : chunkSizeMarks"
               @change="handleChunkSizeChange"
               :style="sliderStyle"
@@ -62,11 +63,11 @@
       </div>
 
       <!-- Chunk Overlap -->
-      <div class="setting-row">
+      <div class="setting-row" :class="{ disabled: isRowStrategy }">
         <div class="setting-info">
           <label>{{ $t('knowledgeEditor.chunking.overlapLabel') }}</label>
           <p class="desc">{{ $t('knowledgeEditor.chunking.overlapDescription') }}</p>
-          <p v-if="overlapTooHigh" class="warn">{{ $t('knowledgeEditor.chunking.overlapWarning') }}</p>
+          <p v-if="overlapTooHigh && !isRowStrategy" class="warn">{{ $t('knowledgeEditor.chunking.overlapWarning') }}</p>
         </div>
         <div class="setting-control">
           <div class="slider-container">
@@ -75,6 +76,7 @@
               :min="0"
               :max="500"
               :step="20"
+              :disabled="isRowStrategy"
               :marks="embedded ? undefined : chunkOverlapMarks"
               @change="handleChunkOverlapChange"
               :style="sliderStyle"
@@ -85,7 +87,7 @@
       </div>
 
       <!-- Separators -->
-      <div class="setting-row setting-row--separators">
+      <div class="setting-row setting-row--separators" :class="{ disabled: isRowStrategy }">
         <div class="setting-info">
           <label>{{ $t('knowledgeEditor.chunking.separatorsLabel') }}</label>
           <p class="desc">{{ $t('knowledgeEditor.chunking.separatorsDescription') }}</p>
@@ -97,6 +99,7 @@
             multiple
             creatable
             filterable
+            :disabled="isRowStrategy"
             :placeholder="$t('knowledgeEditor.chunking.separatorsPlaceholder')"
             @change="handleSeparatorsChange"
             :style="selectStyle"
@@ -105,7 +108,7 @@
       </div>
 
       <!-- Parent-Child Chunking -->
-      <div class="setting-row setting-row--toggle">
+      <div class="setting-row setting-row--toggle" :class="{ disabled: isRowStrategy }">
         <div class="setting-info">
           <label>{{ $t('knowledgeEditor.chunking.parentChildLabel') }}</label>
           <p class="desc">{{ $t('knowledgeEditor.chunking.parentChildDescription') }}</p>
@@ -113,13 +116,14 @@
         <div class="setting-control">
           <t-switch
             v-model="localEnableParentChild"
+            :disabled="isRowStrategy"
             @change="handleParentChildChange"
           />
         </div>
       </div>
 
       <!-- Parent Chunk Size -->
-      <div v-if="localEnableParentChild" class="setting-row">
+      <div v-if="localEnableParentChild && !isRowStrategy" class="setting-row">
         <div class="setting-info">
           <label>{{ $t('knowledgeEditor.chunking.parentChunkSizeLabel') }}</label>
           <p class="desc">{{ $t('knowledgeEditor.chunking.parentChunkSizeDescription') }}</p>
@@ -141,7 +145,7 @@
       </div>
 
       <!-- Child Chunk Size -->
-      <div v-if="localEnableParentChild" class="setting-row">
+      <div v-if="localEnableParentChild && !isRowStrategy" class="setting-row">
         <div class="setting-info">
           <label>{{ $t('knowledgeEditor.chunking.childChunkSizeLabel') }}</label>
           <p class="desc">{{ $t('knowledgeEditor.chunking.childChunkSizeDescription') }}</p>
@@ -189,7 +193,7 @@
         </div>
 
         <!-- Languages -->
-        <div class="setting-row" :class="{ disabled: advancedDisabled }">
+        <div class="setting-row" :class="{ disabled: advancedDisabled || isRowStrategy }">
           <div class="setting-info">
             <label>{{ $t('knowledgeEditor.chunking.languagesLabel') }}</label>
             <p class="desc">{{ $t('knowledgeEditor.chunking.languagesDescription') }}</p>
@@ -199,7 +203,7 @@
               v-model="localLanguages"
               :options="languageOptions"
               multiple
-              :disabled="advancedDisabled"
+              :disabled="advancedDisabled || isRowStrategy"
               :placeholder="$t('knowledgeEditor.chunking.languagesPlaceholder')"
               @change="handleLanguagesChange"
               :style="selectStyle"
@@ -304,6 +308,11 @@ const strategyOptions = computed(() => [
     tooltip: t('knowledgeEditor.chunking.strategies.heuristic.tooltip')
   },
   {
+    label: t('knowledgeEditor.chunking.strategies.row.label'),
+    value: 'row',
+    tooltip: t('knowledgeEditor.chunking.strategies.row.tooltip')
+  },
+  {
     label: t('knowledgeEditor.chunking.strategies.legacy.label'),
     value: 'legacy',
     tooltip: t('knowledgeEditor.chunking.strategies.legacy.tooltip')
@@ -317,6 +326,7 @@ const currentStrategyInfo = computed(() => {
   return strategyOptions.value.find(o => o.value === localStrategy.value) ?? null
 })
 
+const isRowStrategy = computed(() => localStrategy.value === 'row')
 const advancedDisabled = computed(() => localStrategy.value === 'legacy')
 
 const overlapTooHigh = computed(

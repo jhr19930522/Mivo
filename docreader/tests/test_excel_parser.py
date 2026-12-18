@@ -692,6 +692,38 @@ class ExcelParserTest(unittest.TestCase):
         self.assertEqual(chunks[0], "A: Name,B: Age")
         self.assertEqual(chunks[1], "A: Alice,B: 30")
 
+    def test_xlsx_single_line_rows_collapses_embedded_newlines(self):
+        content = self._workbook_bytes(
+            [
+                ["案例编号", "违法事实\n（案由）", "备注"],
+                ["2024001", "未按规定报送\r\n大额交易报告\n造成不良影响", "\n  \n"],
+                ["2024002", "合规缺陷", "正常"],
+            ]
+        )
+
+        document = ExcelParser(
+            file_name="cases.xlsx",
+            file_type="xlsx",
+            xlsx_first_row_as_header="true",
+            xlsx_single_line_rows="true",
+        ).parse_into_text(content)
+
+        lines = document.content.splitlines()
+        self.assertEqual(len(lines), 2)
+        self.assertEqual(
+            lines,
+            [
+                "案例编号: 2024001,违法事实 （案由）: 未按规定报送 大额交易报告 造成不良影响",
+                "案例编号: 2024002,违法事实 （案由）: 合规缺陷,备注: 正常",
+            ],
+        )
+        self.assertEqual(len(document.source_blocks), 2)
+        for block, expected_row in zip(document.source_blocks, [2, 3]):
+            self.assertEqual(block["locator"]["row_start"], expected_row)
+            self.assertEqual(block["locator"]["row_end"], expected_row)
+            block_text = document.content[block["start"]:block["end"]]
+            self.assertEqual(block_text.count("\n"), 1)
+
     def test_cells_that_say_na_none_or_null_are_kept(self):
         # pandas reads these strings as missing values by default, which
         # dropped the pair although the cell has an answer in it.

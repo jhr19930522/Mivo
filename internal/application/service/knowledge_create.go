@@ -1468,7 +1468,7 @@ func (s *knowledgeService) triggerManualProcessing(ctx context.Context,
 
 	// Manual content is markdown - chunk directly with Go chunker
 	chunkCfg := buildSplitterConfigFromChunking(eff.ChunkingConfig)
-	if kb != nil && kb.RegulationConfig.IsEnabled() {
+	if kb != nil && kb.RegulationConfig.IsEnabled() && chunkCfg.Strategy != chunker.StrategyRow {
 		chunkCfg.Strategy = chunker.StrategyRegulation
 		chunkCfg.DocumentTitle = regulation.BuildDocumentTitle(knowledge.Title, knowledge.FileName)
 	}
@@ -1487,7 +1487,7 @@ func (s *knowledgeService) triggerManualProcessing(ctx context.Context,
 		}
 	}
 
-	if eff.ChunkingConfig.EnableParentChild {
+	if eff.ChunkingConfig.EnableParentChild && chunkCfg.Strategy != chunker.StrategyRow {
 		parentCfg, childCfg := buildParentChildConfigs(eff.ChunkingConfig, chunkCfg)
 		pcResult := chunker.SplitParentChild(clean, parentCfg, childCfg)
 		parsed = make([]types.ParsedChunk, len(pcResult.Children))

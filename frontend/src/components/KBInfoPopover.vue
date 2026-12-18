@@ -302,6 +302,7 @@ const chunkingRows = computed<Array<{ key: string; label: string; value: string 
   const cfg = kb.chunking_config
   if (!cfg) return []
   const rows: Array<{ key: string; label: string; value: string }> = []
+  const isRowStrategy = (cfg.strategy || '').toLowerCase() === 'row'
   if (chunkingStrategyLabel.value) {
     rows.push({
       key: 'strategy',
@@ -310,21 +311,21 @@ const chunkingRows = computed<Array<{ key: string; label: string; value: string 
     })
   }
   const chars = t('knowledgeEditor.chunking.characters')
-  if (typeof cfg.chunk_size === 'number' && cfg.chunk_size > 0) {
+  if (!isRowStrategy && typeof cfg.chunk_size === 'number' && cfg.chunk_size > 0) {
     rows.push({
       key: 'size',
       label: t('knowledgeEditor.chunking.sizeLabel'),
       value: `${cfg.chunk_size} ${chars}`,
     })
   }
-  if (typeof cfg.chunk_overlap === 'number') {
+  if (!isRowStrategy && typeof cfg.chunk_overlap === 'number') {
     rows.push({
       key: 'overlap',
       label: t('knowledgeEditor.chunking.overlapLabel'),
       value: `${cfg.chunk_overlap} ${chars}`,
     })
   }
-  if (cfg.enable_parent_child) {
+  if (!isRowStrategy && cfg.enable_parent_child) {
     const parent = cfg.parent_chunk_size || 4096
     const child = cfg.child_chunk_size || 384
     rows.push({

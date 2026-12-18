@@ -1562,6 +1562,10 @@ export default {
           label: 'Structure-aware',
           tooltip: 'Splits on detected structural cues: page-breaks, numbered sections, multilingual chapter markers (DE/EN/ZH), all-caps titles. Ideal for PDFs without Markdown headings.'
         },
+        row: {
+          label: 'By single row',
+          tooltip: 'Emits each data row as an atomic chunk (kept intact up to 4000 characters without merging across rows; sub-splits only within an oversized row or when a token limit is set). Automatically uses row 1 as column headers for Excel/CSV. Ideal for case registries, catalogs, and tabular records.'
+        },
         legacy: {
           label: 'Length-based',
           tooltip: 'Ignores structure; splits recursively by character count and separators — the original behavior. Use when the structure-aware strategies misbehave on your content.'
@@ -1589,7 +1593,8 @@ export default {
           markdown: 'Markdown doc',
           faq: 'FAQ list',
           chapter: 'PDF chapters',
-          plain: 'Plain prose'
+          plain: 'Plain prose',
+          tabular: 'Tabular rows'
         },
         runButton: 'Run preview',
         loading: 'Running chunker on sample…',

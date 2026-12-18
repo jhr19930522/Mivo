@@ -19,10 +19,17 @@ const (
 	StrategyAuto       = "auto"
 	StrategyHeading    = "heading"
 	StrategyHeuristic  = "heuristic"
+	StrategyRow        = "row"
 	StrategyRecursive  = "recursive"
 	StrategyLegacy     = "legacy"
 	StrategyRegulation = "regulation"
 )
+
+// DefaultRowMaxChunkSize is the per-row safety ceiling for StrategyRow.
+// Typical structured rows (e.g., case records, FAQ entries, catalog rows)
+// remain atomic even when the KB's prose ChunkSize is 512. Only rows
+// exceeding max(DefaultRowMaxChunkSize, cfg.ChunkSize) are sub-split.
+const DefaultRowMaxChunkSize = 4000
 
 // Split chunks text using the strategy configured in cfg. When cfg.Strategy
 // is empty or "auto" the document profiler picks the tier. The function
@@ -46,6 +53,13 @@ func Split(text string, cfg SplitterConfig) []Chunk {
 		out := runTier(tier, text, cfg, profile)
 		if budget > 0 {
 			out = enforceChunkBudget(out, budget)
+		}
+		if tier == TierRow {
+			if len(out) > 0 {
+				return out
+			}
+			logger.Debugf(context.Background(), "chunker: tier %s rejected: no chunks produced", tier)
+			continue
 		}
 		if v := ValidateChunks(out, totalChars, cfg.ChunkSize); v.OK {
 			return out
@@ -111,6 +125,15 @@ func SplitWithDiagnostics(text string, cfg SplitterConfig) ([]Chunk, *Diagnostic
 		if budget > 0 {
 			out = enforceChunkBudget(out, budget)
 		}
+		if tier == TierRow {
+			if len(out) > 0 {
+				diag.SelectedTier = tier
+				return out, diag
+			}
+			diag.Rejected = append(diag.Rejected, TierRejection{Tier: tier, Reason: "no chunks produced"})
+			logger.Debugf(context.Background(), "chunker: tier %s rejected: no chunks produced", tier)
+			continue
+		}
 		v := ValidateChunks(out, totalChars, cfg.ChunkSize)
 		if v.OK {
 			diag.SelectedTier = tier
@@ -157,6 +180,31 @@ func SplitParentChildWithDiagnostics(text string, parentCfg, childCfg SplitterCo
 func splitParentChild(text string, parentCfg, childCfg SplitterConfig, withDiagnostics bool) (ParentChildResult, *Diagnostics) {
 	parentCfg = ensureDefaults(parentCfg)
 	childCfg = ensureDefaults(childCfg)
+
+	// Row strategy treats each data row as an atomic chunk — never aggregate
+	// unrelated rows into shared parents or slice rows into prose child windows.
+	if parentCfg.Strategy == StrategyRow || childCfg.Strategy == StrategyRow {
+		rowCfg := parentCfg
+		rowCfg.Strategy = StrategyRow
+		if rowCfg.TokenLimit <= 0 && childCfg.TokenLimit > 0 {
+			rowCfg.TokenLimit = childCfg.TokenLimit
+		}
+		var (
+			rows []Chunk
+			diag *Diagnostics
+		)
+		if withDiagnostics {
+			rows, diag = SplitWithDiagnostics(text, rowCfg)
+		} else {
+			rows = Split(text, rowCfg)
+		}
+		children := make([]ChildChunk, len(rows))
+		for i, r := range rows {
+			r.Seq = i
+			children[i] = ChildChunk{Chunk: r, ParentIndex: -1}
+		}
+		return ParentChildResult{Children: children}, diag
+	}
 
 	var (
 		parents []Chunk
@@ -337,6 +385,8 @@ func resolveChainWithProfile(text string, cfg SplitterConfig) ([]StrategyTier, *
 		return []StrategyTier{TierHeading, TierLegacy}, nil
 	case StrategyHeuristic:
 		return []StrategyTier{TierHeuristic, TierLegacy}, nil
+	case StrategyRow:
+		return []StrategyTier{TierRow}, nil
 	case StrategyRecursive:
 		// "recursive" is a public-API alias for "legacy": both invoke
 		// SplitText. Kept for backwards compatibility with stored configs.
@@ -370,6 +420,8 @@ func runTier(tier StrategyTier, text string, cfg SplitterConfig, profile *DocPro
 		return splitByHeadings(text, cfg, profile)
 	case TierHeuristic:
 		return splitByHeuristics(text, cfg, profile)
+	case TierRow:
+		return splitByRow(text, cfg)
 	case TierLegacy:
 		return SplitText(text, cfg)
 	}

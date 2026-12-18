@@ -1136,6 +1136,9 @@ definitions:
       is_default:
         type: boolean
         x-agent: true
+      is_shared:
+        type: boolean
+        x-agent: true
       name:
         type: string
         x-agent: true
@@ -1345,12 +1348,14 @@ definitions:
     - regulation
     - heading
     - heuristic
+    - row
     - legacy
     type: string
     x-enum-varnames:
     - TierRegulation
     - TierHeading
     - TierHeuristic
+    - TierRow
     - TierLegacy
   github_com_Tencent_WeKnora_internal_infrastructure_chunker.TierRejection:
     properties:
@@ -2932,11 +2937,12 @@ definitions:
       strategy:
         description: |-
           Strategy selects how documents are split: auto, heading, heuristic,
-          recursive or legacy. Empty keeps the server default.
+          row, recursive or legacy. Empty keeps the server default.
         enum:
         - auto
         - heading
         - heuristic
+        - row
         - recursive
         - legacy
         type: string
@@ -3022,11 +3028,12 @@ definitions:
       strategy:
         description: |-
           Strategy selects how documents are split: auto, heading, heuristic,
-          recursive or legacy. Empty keeps the server default.
+          row, recursive or legacy. Empty keeps the server default.
         enum:
         - auto
         - heading
         - heuristic
+        - row
         - recursive
         - legacy
         type: string

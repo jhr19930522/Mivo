@@ -346,7 +346,8 @@ export default {
           markdown: 'Markdown 文档',
           faq: 'FAQ 列表',
           chapter: 'PDF 章节',
-          plain: '纯文本'
+          plain: '纯文本',
+          tabular: '案例表格行'
         }
       },
       languageOptions: {
@@ -362,6 +363,10 @@ export default {
         heuristic: {
           label: '结构感知',
           tooltip: '识别分页符、编号章节、多语言章节标记（DE/EN/ZH）、全大写标题等结构信号进行切分。适合没有 Markdown 标题的 PDF / 扫描件。'
+        },
+        row: {
+          label: '按单行切分',
+          tooltip: '每条数据行独立作为一个分块（单行默认完整保留至多 4000 字符，不跨行合并或拆分；仅超长单行或配置 Token 上限时在行内细分），Excel / CSV 默认自动识别首行为表头并附加列名。适合处罚案例、台账清单、数据表等按行检索的场景。'
         },
         heading: {
           label: '按标题切分',

@@ -5,8 +5,9 @@ FROM python:3.10.18-bookworm AS builder
 
 ARG APT_MIRROR=""
 RUN if [ -n "$APT_MIRROR" ]; then \
-        sed -i "s@http://deb.debian.org@${APT_MIRROR}@g" /etc/apt/sources.list.d/debian.sources && \
-        sed -i "s@http://security.debian.org@${APT_MIRROR}@g" /etc/apt/sources.list.d/debian.sources; \
+        sed -i -E "s@https?://(deb|security)\.debian\.org@${APT_MIRROR}@g" /etc/apt/sources.list.d/debian.sources; \
+    else \
+        sed -i "s@http://deb.debian.org@https://deb.debian.org@g; s@http://security.debian.org@https://security.debian.org@g" /etc/apt/sources.list.d/debian.sources; \
     fi
 
 WORKDIR /app
@@ -65,8 +66,16 @@ RUN if [ -z "$TARGETARCH" ]; then \
 
 # 复制依赖文件
 COPY docreader/pyproject.toml docreader/uv.lock ./
-RUN pip install uv --break-system-packages && \
-    python -m uv sync --locked --no-dev
+ARG PIP_INDEX_URL=""
+RUN --mount=type=cache,target=/root/.cache/pip \
+    --mount=type=cache,target=/root/.cache/uv \
+    if [ -n "${PIP_INDEX_URL}" ]; then \
+        pip install --index-url "${PIP_INDEX_URL}" uv --break-system-packages && \
+        UV_DEFAULT_INDEX="${PIP_INDEX_URL}" python -m uv sync --locked --no-dev; \
+    else \
+        pip install uv --break-system-packages && \
+        python -m uv sync --locked --no-dev; \
+    fi
 
 # 复制源代码和生成脚本
 COPY docreader docreader
@@ -87,8 +96,9 @@ ENV DOCREADER_VERSION=${VERSION_ARG} DOCREADER_COMMIT_ID=${COMMIT_ID_ARG}
 
 ARG APT_MIRROR=""
 RUN if [ -n "$APT_MIRROR" ]; then \
-        sed -i "s@http://deb.debian.org@${APT_MIRROR}@g" /etc/apt/sources.list.d/debian.sources && \
-        sed -i "s@http://security.debian.org@${APT_MIRROR}@g" /etc/apt/sources.list.d/debian.sources; \
+        sed -i -E "s@https?://(deb|security)\.debian\.org@${APT_MIRROR}@g" /etc/apt/sources.list.d/debian.sources; \
+    else \
+        sed -i "s@http://deb.debian.org@https://deb.debian.org@g; s@http://security.debian.org@https://security.debian.org@g" /etc/apt/sources.list.d/debian.sources; \
     fi
 
 WORKDIR /app

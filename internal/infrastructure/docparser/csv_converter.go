@@ -7,8 +7,17 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"strconv"
 	"strings"
+	"unicode/utf8"
+
+	"github.com/Tencent/WeKnora/internal/types"
 )
+
+// CSVRowModeOverride switches SimpleFormatReader's CSV output from a GFM
+// Markdown table to ExcelParser-compatible "header: value,..." lines (one line
+// per data row) with sheet row SourceBlocks for StrategyRow ingestion.
+const CSVRowModeOverride = "csv_row_mode"
 
 // Match the maximum size of a single Markdown entry extracted from a parser
 // result package. The upload cap alone cannot bound padding of ragged CSV rows.
@@ -210,4 +219,181 @@ func (w csvContextWriter) WriteString(s string) (int, error) {
 		return 0, err
 	}
 	return w.out.WriteString(s)
+}
+
+var csvRowLineBreakReplacer = strings.NewReplacer("\r\n", " ", "\r", " ", "\n", " ")
+
+func parseBoolOverride(v string) bool {
+	switch strings.ToLower(strings.TrimSpace(v)) {
+	case "1", "true", "yes", "on":
+		return true
+	default:
+		return false
+	}
+}
+
+// csvToRowKeyValueContext converts CSV bytes into one "header: value,..." line
+// per non-empty data row, matching ExcelParser's xlsx_first_row_as_header +
+// xlsx_single_line_rows output. Each emitted line gets an exact 1-based sheet
+// row SourceBlock.
+func csvToRowKeyValueContext(ctx context.Context, data []byte, limit int) (string, []types.SourceBlock, error) {
+	if err := ctx.Err(); err != nil {
+		return "", nil, err
+	}
+	data = bytes.TrimPrefix(data, []byte("\xef\xbb\xbf"))
+	reader := newCSVReader(ctx, data)
+
+	firstRecord, err := reader.Read()
+	if err == io.EOF {
+		return "", nil, nil
+	}
+	if err != nil {
+		return "", nil, err
+	}
+	firstRow := append([]string(nil), firstRecord...)
+
+	secondRecord, err := reader.Read()
+	if err != nil && err != io.EOF {
+		return "", nil, err
+	}
+
+	var (
+		out      strings.Builder
+		blocks   []types.SourceBlock
+		runePos  int
+		headers  []string
+		usedHdrs map[string]struct{}
+	)
+
+	emitRow := func(rowNum int, cells []string) error {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		pairs := make([]string, 0, len(cells))
+		for col, raw := range cells {
+			val := strings.TrimSpace(csvRowLineBreakReplacer.Replace(raw))
+			if val == "" {
+				continue
+			}
+			label := csvRowColumnLabel(col, headers, usedHdrs)
+			pairs = append(pairs, label+": "+val)
+		}
+		if len(pairs) == 0 {
+			return nil
+		}
+		line := strings.Join(pairs, ",") + "\n"
+		if limit > 0 && out.Len()+len(line) > limit {
+			return csvSizeError(limit)
+		}
+		start := runePos
+		lineRunes := utf8.RuneCountInString(line)
+		end := start + lineRunes
+		out.WriteString(line)
+		blocks = append(blocks, types.SourceBlock{
+			Start: start,
+			End:   end,
+			Locator: types.SourceLocator{
+				Type:     types.SourceLocatorSheet,
+				Mapping:  "exact",
+				RowStart: rowNum,
+				RowEnd:   rowNum,
+			},
+		})
+		runePos = end
+		return nil
+	}
+
+	// Single-row CSV: do not consume the only row as headers (matches ExcelParser).
+	if err == io.EOF {
+		headers = make([]string, len(firstRow))
+		for i := range firstRow {
+			headers[i] = excelColumnLetter(i + 1)
+		}
+		if err := emitRow(1, firstRow); err != nil {
+			return "", nil, err
+		}
+		return out.String(), blocks, nil
+	}
+
+	headers, usedHdrs = stableCSVHeaderLabels(firstRow)
+	if err := emitRow(2, secondRecord); err != nil {
+		return "", nil, err
+	}
+
+	for rowNum := 3; ; rowNum++ {
+		if err := ctx.Err(); err != nil {
+			return "", nil, err
+		}
+		record, err := reader.Read()
+		if err == io.EOF {
+			break
+		}
+		if err != nil {
+			return "", nil, err
+		}
+		if err := emitRow(rowNum, record); err != nil {
+			return "", nil, err
+		}
+	}
+
+	return out.String(), blocks, nil
+}
+
+func stableCSVHeaderLabels(values []string) ([]string, map[string]struct{}) {
+	labels := make([]string, 0, len(values))
+	used := make(map[string]struct{}, len(values))
+	counts := make(map[string]int, len(values))
+	for i, raw := range values {
+		label := strings.TrimSpace(csvRowLineBreakReplacer.Replace(raw))
+		if label == "" {
+			label = excelColumnLetter(i + 1)
+		}
+		count := counts[label] + 1
+		unique := label
+		if count > 1 {
+			unique = label + "_" + strconv.Itoa(count)
+		}
+		for _, exists := used[unique]; exists; _, exists = used[unique] {
+			count++
+			unique = label + "_" + strconv.Itoa(count)
+		}
+		counts[label] = count
+		used[unique] = struct{}{}
+		labels = append(labels, unique)
+	}
+	return labels, used
+}
+
+func csvRowColumnLabel(col int, headers []string, used map[string]struct{}) string {
+	if col < len(headers) {
+		return headers[col]
+	}
+	base := excelColumnLetter(col + 1)
+	if used == nil {
+		return base
+	}
+	if _, exists := used[base]; !exists {
+		return base
+	}
+	for suffix := 2; ; suffix++ {
+		candidate := base + "_" + strconv.Itoa(suffix)
+		if _, exists := used[candidate]; !exists {
+			return candidate
+		}
+	}
+}
+
+func excelColumnLetter(index int) string {
+	if index <= 0 {
+		return "A"
+	}
+	var buf [8]byte
+	pos := len(buf)
+	for index > 0 {
+		index--
+		pos--
+		buf[pos] = byte('A' + index%26)
+		index /= 26
+	}
+	return string(buf[pos:])
 }

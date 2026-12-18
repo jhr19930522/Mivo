@@ -346,7 +346,8 @@ export default {
           markdown: 'Markdown 문서',
           faq: 'FAQ 목록',
           chapter: 'PDF 챕터',
-          plain: '일반 텍스트'
+          plain: '일반 텍스트',
+          tabular: '표 행 데이터'
         }
       },
       languageOptions: {
@@ -362,6 +363,10 @@ export default {
         heuristic: {
           label: '구조 인식',
           tooltip: '페이지 구분자, 번호 매겨진 섹션, 다국어 챕터 마커(DE/EN/ZH), 대문자 제목 등 구조적 신호를 감지하여 분할합니다. Markdown 헤딩이 없는 PDF/스캔본에 적합합니다.'
+        },
+        row: {
+          label: '단일 행 기준',
+          tooltip: '각 데이터 행을 독립된 하나의 청크로 유지합니다(기본 최대 4000자까지 행을 병합·절단하지 않으며, 초과 시 또는 토큰 제한 설정 시에만 행 내부에서 세분화). Excel/CSV에서는 첫 행을 열 헤더로 자동 인식합니다. 제재 사례, 대장, 표 형식 데이터 검색에 적합합니다.'
         },
         heading: {
           label: '헤딩 기준',

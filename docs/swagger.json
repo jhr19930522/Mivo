@@ -29623,6 +29623,10 @@
                     "type": "boolean",
                     "x-agent": true
                 },
+                "is_shared": {
+                    "type": "boolean",
+                    "x-agent": true
+                },
                 "name": {
                     "type": "string",
                     "x-agent": true
@@ -29939,12 +29943,14 @@
                 "regulation",
                 "heading",
                 "heuristic",
+                "row",
                 "legacy"
             ],
             "x-enum-varnames": [
                 "TierRegulation",
                 "TierHeading",
                 "TierHeuristic",
+                "TierRow",
                 "TierLegacy"
             ]
         },
@@ -31925,12 +31931,13 @@
                     "x-agent-maximum": "20"
                 },
                 "strategy": {
-                    "description": "Strategy selects how documents are split: auto, heading, heuristic,\nrecursive or legacy. Empty keeps the server default.",
+                    "description": "Strategy selects how documents are split: auto, heading, heuristic,\nrow, recursive or legacy. Empty keeps the server default.",
                     "type": "string",
                     "enum": [
                         "auto",
                         "heading",
                         "heuristic",
+                        "row",
                         "recursive",
                         "legacy"
                     ],
@@ -32016,12 +32023,13 @@
                     "x-agent-maximum": "20"
                 },
                 "strategy": {
-                    "description": "Strategy selects how documents are split: auto, heading, heuristic,\nrecursive or legacy. Empty keeps the server default.",
+                    "description": "Strategy selects how documents are split: auto, heading, heuristic,\nrow, recursive or legacy. Empty keeps the server default.",
                     "type": "string",
                     "enum": [
                         "auto",
                         "heading",
                         "heuristic",
+                        "row",
                         "recursive",
                         "legacy"
                     ],

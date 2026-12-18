@@ -346,7 +346,8 @@ export default {
           markdown: 'Markdown 文件',
           faq: 'FAQ 清單',
           chapter: 'PDF 章節',
-          plain: '純文字'
+          plain: '純文字',
+          tabular: '案例表格行'
         }
       },
       languageOptions: {
@@ -362,6 +363,10 @@ export default {
         heuristic: {
           label: '結構感知',
           tooltip: '識別分頁符、編號章節、多語言章節標記（DE/EN/ZH）、全大寫標題等結構信號進行切分。適合沒有 Markdown 標題的 PDF / 掃描件。'
+        },
+        row: {
+          label: '按單行切分',
+          tooltip: '每筆資料行獨立作為一個切塊（單行預設完整保留至多 4000 字元，不跨行合併或拆分；僅超長單行或設定 Token 上限時在行內細分），Excel / CSV 預設自動識別首行為表頭並附加欄位名。適合處罰案例、台帳清單、資料表等按行檢索的場景。'
         },
         heading: {
           label: '按標題切分',

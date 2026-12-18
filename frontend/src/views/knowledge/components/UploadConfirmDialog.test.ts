@@ -86,3 +86,11 @@ test('preserves an explicit zero chunk overlap when loading saved settings', () 
   assert.doesNotMatch(dialog, /chunk_overlap \|\| 80/)
   assert.doesNotMatch(editor, /chunk_overlap \|\| 80/)
 })
+
+test('exposes row chunking strategy in both upload dialog and KB chunking settings', () => {
+  const chunkingSettings = readFileSync(new URL('../settings/KBChunkingSettings.vue', import.meta.url), 'utf8')
+  assert.match(dialog, /strategies\.row\.label[\s\S]*value: 'row'/)
+  assert.match(dialog, /isRowChunkingStrategy/)
+  assert.match(chunkingSettings, /strategies\.row\.label[\s\S]*value: 'row'/)
+  assert.match(chunkingSettings, /isRowStrategy/)
+})

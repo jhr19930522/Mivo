@@ -4534,7 +4534,7 @@ func (s *knowledgeService) ProcessDocument(ctx context.Context, t *asynq.Task) e
 	// Step 3: Split into chunks using Go chunker. Line endings and inline
 	// HTML tables were normalized before image resolution above.
 	chunkCfg := buildSplitterConfigFromChunking(eff.ChunkingConfig)
-	if kb != nil && kb.RegulationConfig.IsEnabled() {
+	if kb != nil && kb.RegulationConfig.IsEnabled() && chunkCfg.Strategy != chunker.StrategyRow {
 		chunkCfg.Strategy = chunker.StrategyRegulation
 		chunkCfg.DocumentTitle = regulation.BuildDocumentTitle(knowledge.Title, knowledge.FileName)
 	}
@@ -4552,7 +4552,7 @@ func (s *knowledgeService) ProcessDocument(ctx context.Context, t *asynq.Task) e
 		processOpts.Metadata = convertResult.Metadata
 	}
 
-	if eff.ChunkingConfig.EnableParentChild {
+	if eff.ChunkingConfig.EnableParentChild && chunkCfg.Strategy != chunker.StrategyRow {
 		parentCfg, childCfg := buildParentChildConfigs(eff.ChunkingConfig, chunkCfg)
 		pcResult := chunker.SplitParentChild(convertResult.MarkdownContent, parentCfg, childCfg)
 		chunks = make([]types.ParsedChunk, len(pcResult.Children))
@@ -4682,10 +4682,8 @@ func (s *knowledgeService) convert(
 		}
 	}
 
-	parserEngine := eff.ChunkingConfig.ResolveParserEngine(fileType)
-	if isURL {
-		parserEngine = eff.ChunkingConfig.ResolveParserEngine("url")
-	}
+	docreaderConnected := s.documentReader != nil && s.documentReader.IsConnected()
+	parserEngine := resolveParserEngineForProcess(eff.ChunkingConfig, fileType, isURL, docreaderConnected)
 
 	logger.Infof(ctx, "[convert] kb=%s fileType=%s isURL=%v engine=%q rules=%+v",
 		kb.ID, fileType, isURL, parserEngine, eff.ChunkingConfig.ParserEngineRules)
@@ -4943,10 +4941,8 @@ func (s *knowledgeService) preflightReparseEngine(
 	overrides := MergeParserEngineOverrides(s.getParserEngineOverridesFromContext(ctx), uploadOverrides)
 	applyParserRuleOverrides(overrides, eff.ChunkingConfig, fileType)
 
-	engine := eff.ChunkingConfig.ResolveParserEngine(fileType)
-	if isURL {
-		engine = eff.ChunkingConfig.ResolveParserEngine("url")
-	}
+	docreaderConnected := s.documentReader != nil && s.documentReader.IsConnected()
+	engine := resolveParserEngineForProcess(eff.ChunkingConfig, fileType, isURL, docreaderConnected)
 	if s.resolveDocReader(ctx, engine, fileType, isURL, overrides) == nil {
 		return werrors.NewBadRequestError(fmt.Sprintf(
 			"Parser engine %q is not available, so the document was not reparsed and its existing content is kept. "+

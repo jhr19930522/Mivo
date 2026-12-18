@@ -1,9 +1,12 @@
 package docparser
 
 import (
+	"context"
 	"encoding/csv"
 	"strings"
 	"testing"
+
+	"github.com/Tencent/WeKnora/internal/types"
 )
 
 func TestCSVToMarkdown(t *testing.T) {
@@ -137,4 +140,68 @@ func parseCSVForBudget(t *testing.T, in string) ([][]string, int) {
 		width = max(width, len(record))
 	}
 	return records, width
+}
+
+func TestCSVToRowKeyValue(t *testing.T) {
+	in := "\xef\xbb\xbf案例编号,处罚对象,违法事实\r\n" +
+		"001,XX银行,\"第一行违法事实\r\n第二行补充\"\r\n" +
+		",,\r\n" +
+		"002,YY银行,合规缺陷\r\n"
+
+	reader := &SimpleFormatReader{}
+	res, err := reader.Read(context.Background(), &types.ReadRequest{
+		FileName:              "cases.csv",
+		FileType:              "csv",
+		FileContent:           []byte(in),
+		ParserEngineOverrides: map[string]string{CSVRowModeOverride: "true"},
+	})
+	if err != nil {
+		t.Fatalf("SimpleFormatReader.Read csv row mode failed: %v", err)
+	}
+
+	want := "案例编号: 001,处罚对象: XX银行,违法事实: 第一行违法事实 第二行补充\n" +
+		"案例编号: 002,处罚对象: YY银行,违法事实: 合规缺陷\n"
+	if res.MarkdownContent != want {
+		t.Fatalf("MarkdownContent mismatch:\n got: %q\nwant: %q", res.MarkdownContent, want)
+	}
+	if len(res.SourceBlocks) != 2 {
+		t.Fatalf("got %d SourceBlocks, want 2", len(res.SourceBlocks))
+	}
+	runes := []rune(res.MarkdownContent)
+	wantRows := []int{2, 4}
+	for i, b := range res.SourceBlocks {
+		if b.Locator.Type != types.SourceLocatorSheet || b.Locator.Mapping != "exact" {
+			t.Errorf("block[%d] locator = %+v, want exact sheet", i, b.Locator)
+		}
+		if b.Locator.RowStart != wantRows[i] || b.Locator.RowEnd != wantRows[i] {
+			t.Errorf("block[%d] rows = %d..%d, want %d", i, b.Locator.RowStart, b.Locator.RowEnd, wantRows[i])
+		}
+		if slice := string(runes[b.Start:b.End]); !strings.HasSuffix(slice, "\n") || strings.Count(slice, "\n") != 1 {
+			t.Errorf("block[%d] slice %q is not a single line", i, slice)
+		}
+	}
+}
+
+func TestCSVToRowKeyValue_SingleRowAndDuplicateHeaders(t *testing.T) {
+	// Single-row CSV keeps row 1 as data with Excel-style column letters.
+	single, blocks, err := csvToRowKeyValueContext(context.Background(), []byte("Alpha,Beta\n"), maxCSVMarkdownBytes)
+	if err != nil {
+		t.Fatalf("single-row error: %v", err)
+	}
+	if single != "A: Alpha,B: Beta\n" {
+		t.Errorf("single-row output = %q, want %q", single, "A: Alpha,B: Beta\n")
+	}
+	if len(blocks) != 1 || blocks[0].Locator.RowStart != 1 {
+		t.Errorf("single-row blocks = %+v, want row 1", blocks)
+	}
+
+	// Duplicate and blank headers get stable unique labels.
+	dup, _, err := csvToRowKeyValueContext(context.Background(), []byte("Name,Name,\nAlice,Alias,Shenzhen,Extra\n"), maxCSVMarkdownBytes)
+	if err != nil {
+		t.Fatalf("dup-header error: %v", err)
+	}
+	wantDup := "Name: Alice,Name_2: Alias,C: Shenzhen,D: Extra\n"
+	if dup != wantDup {
+		t.Errorf("dup-header output = %q, want %q", dup, wantDup)
+	}
 }
