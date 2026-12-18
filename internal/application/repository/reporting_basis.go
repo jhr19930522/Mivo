@@ -127,8 +127,17 @@ func dedupeStrings(items []string) []string {
 	return out
 }
 
+var basisSearchPunctReplacer = strings.NewReplacer(
+	"，", " ", "。", " ", "、", " ", "？", " ", "！", " ",
+	"（", " ", "）", " ", "【", " ", "】", " ", "《", " ", "》", " ",
+	"“", " ", "”", " ", "：", " ", "；", " ",
+	",", " ", "?", " ", "!", " ", "(", " ", ")", " ", "[", " ", "]", " ",
+	":", " ", ";", " ", "\"", " ", "/", " ", "|", " ",
+)
+
 func tokenizeBasisSearch(q string) []string {
-	tokens := strings.Fields(strings.ToLower(strings.TrimSpace(q)))
+	cleaned := basisSearchPunctReplacer.Replace(strings.ToLower(strings.TrimSpace(q)))
+	tokens := strings.Fields(cleaned)
 	if len(tokens) > maxBasisSearchTokens {
 		tokens = tokens[:maxBasisSearchTokens]
 	}
@@ -1792,59 +1801,65 @@ func (r *reportingBasisRepository) SearchItems(
 		return []*types.ReportingItemSearchHit{}, nil
 	}
 
-	query := r.db.WithContext(ctx).
-		Table("reporting_items ri").
-		Select(`
-			rsv.system_code AS system_code,
-			rsv.id AS system_version_id,
-			rsv.version_label AS version_label,
-			rt.id AS table_id,
-			COALESCE(rt.code, '') AS table_code,
-			rt.name AS table_name,
-			ri.id AS item_id,
-			COALESCE(ri.code, '') AS item_code,
-			ri.name AS item_name,
-			ri.knowledge_base_id AS knowledge_base_id
-		`).
-		Joins("JOIN reporting_tables rt ON rt.id = ri.table_id AND rt.deleted_at IS NULL").
-		Joins("JOIN reporting_system_versions rsv ON rsv.id = rt.system_version_id AND rsv.deleted_at IS NULL").
-		Where("ri.deleted_at IS NULL").
-		Where(
-			`(ri.knowledge_base_id IN ? OR EXISTS (
-				SELECT 1 FROM bank_bases bb
-				WHERE bb.reporting_table_id = ri.table_id
-				  AND bb.knowledge_base_id IN ?
-				  AND bb.deleted_at IS NULL
-			))`,
-			cleanedKBs, cleanedKBs,
-		)
-
-	if systemCode != "" {
-		query = query.Where("rsv.system_code = ?", systemCode)
-	}
-
-	for _, tok := range tokens {
-		pattern := "%" + escapeLikeKeyword(tok) + "%"
-		query = query.Where(
-			`(LOWER(ri.name) LIKE ? ESCAPE ?
-				OR LOWER(COALESCE(ri.code, '')) LIKE ? ESCAPE ?
-				OR LOWER(COALESCE(ri.name_en, '')) LIKE ? ESCAPE ?
-				OR LOWER(ri.pinyin) LIKE ? ESCAPE ?
-				OR LOWER(ri.pinyin_initials) LIKE ? ESCAPE ?
-				OR LOWER(rt.name) LIKE ? ESCAPE ?
-				OR LOWER(COALESCE(rt.code, '')) LIKE ? ESCAPE ?
-				OR LOWER(rt.pinyin) LIKE ? ESCAPE ?
-				OR LOWER(rt.pinyin_initials) LIKE ? ESCAPE ?
-				OR EXISTS (
-					SELECT 1
-					FROM basis_segments bs
-					JOIN bank_bases bb ON bb.id = bs.bank_basis_id
+	buildBaseQuery := func() *gorm.DB {
+		q := r.db.WithContext(ctx).
+			Table("reporting_items ri").
+			Select(`
+				rsv.system_code AS system_code,
+				rsv.id AS system_version_id,
+				rsv.version_label AS version_label,
+				rt.id AS table_id,
+				COALESCE(rt.code, '') AS table_code,
+				rt.name AS table_name,
+				ri.id AS item_id,
+				COALESCE(ri.code, '') AS item_code,
+				ri.name AS item_name,
+				ri.knowledge_base_id AS knowledge_base_id
+			`).
+			Joins("JOIN reporting_tables rt ON rt.id = ri.table_id AND rt.deleted_at IS NULL").
+			Joins("JOIN reporting_system_versions rsv ON rsv.id = rt.system_version_id AND rsv.deleted_at IS NULL").
+			Where("ri.deleted_at IS NULL").
+			Where(
+				`(ri.knowledge_base_id IN ? OR EXISTS (
+					SELECT 1 FROM bank_bases bb
 					WHERE bb.reporting_table_id = ri.table_id
 					  AND bb.knowledge_base_id IN ?
 					  AND bb.deleted_at IS NULL
-					  AND bs.deleted_at IS NULL
-					  AND LOWER(bs.name) LIKE ? ESCAPE ?
 				))`,
+				cleanedKBs, cleanedKBs,
+			)
+		if systemCode != "" {
+			q = q.Where("rsv.system_code = ?", systemCode)
+		}
+		return q
+	}
+
+	tokenPredicate := `(LOWER(ri.name) LIKE ? ESCAPE ?
+		OR LOWER(COALESCE(ri.code, '')) LIKE ? ESCAPE ?
+		OR LOWER(COALESCE(ri.name_en, '')) LIKE ? ESCAPE ?
+		OR LOWER(ri.pinyin) LIKE ? ESCAPE ?
+		OR LOWER(ri.pinyin_initials) LIKE ? ESCAPE ?
+		OR LOWER(COALESCE(ri.definition, '')) LIKE ? ESCAPE ?
+		OR LOWER(COALESCE(ri.filling_rule, '')) LIKE ? ESCAPE ?
+		OR LOWER(rt.name) LIKE ? ESCAPE ?
+		OR LOWER(COALESCE(rt.code, '')) LIKE ? ESCAPE ?
+		OR LOWER(rt.pinyin) LIKE ? ESCAPE ?
+		OR LOWER(rt.pinyin_initials) LIKE ? ESCAPE ?
+		OR EXISTS (
+			SELECT 1
+			FROM basis_segments bs
+			JOIN bank_bases bb ON bb.id = bs.bank_basis_id
+			WHERE bb.reporting_table_id = ri.table_id
+			  AND bb.knowledge_base_id IN ?
+			  AND bb.deleted_at IS NULL
+			  AND bs.deleted_at IS NULL
+			  AND LOWER(bs.name) LIKE ? ESCAPE ?
+		))`
+	tokenArgs := func(tok string) []interface{} {
+		pattern := "%" + escapeLikeKeyword(tok) + "%"
+		return []interface{}{
+			pattern, likeEscapeChar,
+			pattern, likeEscapeChar,
 			pattern, likeEscapeChar,
 			pattern, likeEscapeChar,
 			pattern, likeEscapeChar,
@@ -1856,7 +1871,12 @@ func (r *reportingBasisRepository) SearchItems(
 			pattern, likeEscapeChar,
 			cleanedKBs,
 			pattern, likeEscapeChar,
-		)
+		}
+	}
+
+	query := buildBaseQuery()
+	for _, tok := range tokens {
+		query = query.Where(tokenPredicate, tokenArgs(tok)...)
 	}
 
 	lowerQ := strings.ToLower(trimmed)
@@ -1887,19 +1907,46 @@ func (r *reportingBasisRepository) SearchItems(
 		KnowledgeBaseID string                    `gorm:"column:knowledge_base_id"`
 	}
 
+	rankArgs := []interface{}{
+		lowerQ, lowerQ,
+		prefixPattern, likeEscapeChar, prefixPattern, likeEscapeChar,
+		prefixPattern, likeEscapeChar, prefixPattern, likeEscapeChar,
+		containsPattern, likeEscapeChar, containsPattern, likeEscapeChar,
+		containsPattern, likeEscapeChar, containsPattern, likeEscapeChar,
+		containsPattern, likeEscapeChar, containsPattern, likeEscapeChar, containsPattern, likeEscapeChar, containsPattern, likeEscapeChar,
+	}
+
 	var rows []searchRow
 	if err := query.
-		Order(gorm.Expr(rankExpr,
-			lowerQ, lowerQ,
-			prefixPattern, likeEscapeChar, prefixPattern, likeEscapeChar,
-			prefixPattern, likeEscapeChar, prefixPattern, likeEscapeChar,
-			containsPattern, likeEscapeChar, containsPattern, likeEscapeChar,
-			containsPattern, likeEscapeChar, containsPattern, likeEscapeChar,
-			containsPattern, likeEscapeChar, containsPattern, likeEscapeChar, containsPattern, likeEscapeChar, containsPattern, likeEscapeChar,
-		)).
+		Order(gorm.Expr(rankExpr, rankArgs...)).
 		Limit(limit).
 		Scan(&rows).Error; err != nil {
 		return nil, err
+	}
+	// If strict AND over multi-word natural language returned 0 rows, run a
+	// relaxed OR fallback ranked by matched-token count so composite queries
+	// (e.g. "票据贴现 交易单据") still surface the closest reporting items.
+	if len(rows) == 0 && len(tokens) > 1 {
+		orParts := make([]string, 0, len(tokens))
+		orArgs := make([]interface{}, 0, len(tokens)*24)
+		scoreParts := make([]string, 0, len(tokens))
+		scoreArgs := make([]interface{}, 0, len(tokens)*24)
+		for _, tok := range tokens {
+			args := tokenArgs(tok)
+			orParts = append(orParts, tokenPredicate)
+			orArgs = append(orArgs, args...)
+			scoreParts = append(scoreParts, "CASE WHEN "+tokenPredicate+" THEN 1 ELSE 0 END")
+			scoreArgs = append(scoreArgs, args...)
+		}
+		relaxedOrder := "(" + strings.Join(scoreParts, " + ") + ") DESC, " + rankExpr
+		relaxedOrderArgs := append(scoreArgs, rankArgs...)
+		if err := buildBaseQuery().
+			Where("("+strings.Join(orParts, " OR ")+")", orArgs...).
+			Order(gorm.Expr(relaxedOrder, relaxedOrderArgs...)).
+			Limit(limit).
+			Scan(&rows).Error; err != nil {
+			return nil, err
+		}
 	}
 	if len(rows) == 0 {
 		return []*types.ReportingItemSearchHit{}, nil

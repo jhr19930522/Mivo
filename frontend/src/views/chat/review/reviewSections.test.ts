@@ -131,3 +131,54 @@ test('parseReviewAnswer ignores headings inside fenced code blocks and returns f
   assert.equal(isReviewModeAnswer(plain), false)
   assert.equal(parsed.sections.length, 0)
 })
+
+test('splitConclusionItems treats opening thesis supported by immediately following cited basis paragraph as cited', () => {
+  const parsed = parseReviewAnswer([
+    '## 核心结论',
+    '**是的，法人透支业务中实际透支的部分应在金融基础数据（金数）的单位贷款基础数据中报送**，具体计入“非同业单位贷款”；而账户中原有的存款余额部分仍在非同业单位存款中报送，两者需拆分、不得混报。',
+    '',
+    '依据《单位贷款（存量、发生、担保合同、担保物、单位贷款客户、单位贷款置换旧债）》填报说明第二章“单位贷款基础数据”第（7）条：法人透支账户指非同业单位存款账户开通透支功能，当企业有临时资金需求而存款账户余额不足时，可以使用透支额度对外支付的业务 <kb doc="单位贷款.pdf" chunk_id="c7"/>。',
+    '## 填报细则',
+    '- **纳入范围**：实际透支部分纳入单位贷款基础数据。',
+    '- **剔除例外**：账户原有存款余额不纳入单位贷款。',
+  ].join('\n'))
+
+  const conclusion = parsed.sections[0]!
+  assert.equal(conclusion.kind, 'conclusion')
+  assert.equal(conclusion.items.length, 2)
+  assert.equal(conclusion.items[0]!.uncited, false)
+  assert.equal(conclusion.items[1]!.uncited, false)
+  assert.equal(conclusion.uncitedCount, 0)
+  assert.equal(parsed.totalUncitedCount, 0)
+})
+
+test('splitConclusionItems covers same-paragraph trailing citations and fully cited breakdown while keeping truly uncited claims flagged', () => {
+  const sameParaTail = splitConclusionItems(
+    '是的，该业务应纳入单位贷款报送。具体计入非同业单位贷款，存款余额仍计入存款 <kb doc="填报说明.pdf" chunk_id="c1"/>。',
+    'tail',
+  )
+  assert.equal(sameParaTail.length, 2)
+  assert.equal(sameParaTail.filter((i) => i.uncited).length, 0)
+
+  const thesisPlusCitedList = splitConclusionItems(
+    [
+      '两个体系在同业存放与保证金口径认定上存在以下核心差异，需分别按各自制度填报：',
+      '',
+      '- **1104 G01**：按同业存放口径填报 <kb doc="1104.pdf" chunk_id="c1"/>。',
+      '- **金融基础数据**：按对应存款指标拆分 <kb doc="金数.pdf" chunk_id="c2"/>。',
+    ].join('\n'),
+    'list',
+  )
+  assert.equal(thesisPlusCitedList.filter((i) => i.uncited).length, 0)
+
+  const genuinelyUncited = splitConclusionItems(
+    [
+      '该笔业务应计入同业存放，且无需额外审批。',
+      '',
+      '另外，担保合同需在月底前单独补报 <kb doc="担保.pdf" chunk_id="c3"/>。',
+    ].join('\n'),
+    'real',
+  )
+  assert.equal(genuinelyUncited[0]!.uncited, true)
+  assert.equal(genuinelyUncited[1]!.uncited, false)
+})

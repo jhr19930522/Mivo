@@ -280,6 +280,7 @@ test('workbench-only mode gates out-of-scope built-in agents, WeKnora Cloud opti
   const modelEditor = readFileSync(new URL('../components/ModelEditorDialog.vue', import.meta.url), 'utf8')
   const orgModal = readFileSync(new URL('../views/organization/OrganizationSettingsModal.vue', import.meta.url), 'utf8')
   const systemInfo = readFileSync(new URL('../views/settings/SystemInfo.vue', import.meta.url), 'utf8')
+  const systemSettings = readFileSync(new URL('../views/system/SystemSettings.vue', import.meta.url), 'utf8')
 
   assert.match(agentSelector, /<router-link v-if="!workbenchOnly" to="\/platform\/agents"/)
   assert.match(agentSelector, /isWorkbenchHiddenBuiltinAgent/)
@@ -287,6 +288,8 @@ test('workbench-only mode gates out-of-scope built-in agents, WeKnora Cloud opti
   assert.match(inputField, /<t-tooltip v-if="!workbenchOnly && settingsStore\.isAgentStreamMode"/)
   assert.match(chatPage, /:can-ask-assistant="!embeddedMode && !workbenchOnly"/)
   assert.match(chatPage, /<BrowserTaskPreview v-if="session_id && !workbenchOnly"/)
+  assert.match(chatPage, /<div v-if="!workbenchOnly && sandboxPanel && !sandboxPanel\.visible\.value" class="sandbox-header-toggle">/)
+  assert.match(chatPage, /'has-sandbox-panel': !workbenchOnly && Boolean\(sandboxPanel\?\.visible\.value\)/)
   assert.match(chatPage, /<SandboxSidePanel v-if="!embeddedMode && !workbenchOnly"/)
   assert.match(botMsg, /!workbenchOnly/)
   assert.match(manualEditor, /<AssistantActionsButton v-if="!workbenchOnly"/)
@@ -301,6 +304,7 @@ test('workbench-only mode gates out-of-scope built-in agents, WeKnora Cloud opti
   assert.match(modelEditor, /isWorkbenchHiddenWeKnoraCloud/)
   assert.match(orgModal, /if \(!workbenchOnly\) \{[\s\S]*key: 'sharedAgents'/)
   assert.match(systemInfo, /https:\/\/github\.com\/jhr19930522\/Mivo\/issues\/new/)
+  assert.match(systemSettings, /workbenchOnly && key\.startsWith\('sandbox\.'\)/)
   assert.match(chatPage, /selectRegulatoryAssistantForReview\(\)/)
 })
 

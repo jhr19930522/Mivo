@@ -171,6 +171,26 @@ func (t *SearchReportingItemsTool) Execute(ctx context.Context, args json.RawMes
 		if sysCode != "" {
 			msg = fmt.Sprintf("未在当前授权口径库的 %s 体系中找到与 %q 匹配的报送项。", reportingSystemDisplayName(sysCode), query)
 		}
+		if nodes, treeErr := t.repo.ListSystemTree(ctx, authorizedKBIDs); treeErr == nil {
+			if len(nodes) == 0 {
+				msg += "当前授权空间尚未导入结构化报送口径表，请直接使用 search_knowledge / read_document 检索制度原文。"
+			} else {
+				available := make([]string, 0, len(nodes))
+				for _, node := range nodes {
+					if node == nil || node.Version == nil {
+						continue
+					}
+					label := reportingSystemDisplayName(node.Version.SystemCode)
+					if ver := strings.TrimSpace(node.Version.VersionLabel); ver != "" {
+						label = fmt.Sprintf("%s（%s，共%d张表）", label, ver, len(node.Tables))
+					}
+					available = append(available, label)
+				}
+				if len(available) > 0 {
+					msg += "当前结构化口径库仅包含：" + strings.Join(available, "、") + "；未导入体系的填报说明与指标定义请直接调用 search_knowledge / read_document 检索原文，勿重复按空体系查询。"
+				}
+			}
+		}
 		return &types.ToolResult{
 			Success: true,
 			Output:  msg,

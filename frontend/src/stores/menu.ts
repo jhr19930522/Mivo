@@ -49,6 +49,7 @@ export const useMenuStore = defineStore('menuStore', () => {
   const firstImageFiles = ref<any[]>([])
   const firstAttachmentFiles = ref<any[]>([])
   const firstQuestionOrigin = ref<QuestionOrigin | null>(null)
+  const firstRegulationFilter = ref<any>(null)
   const prefillQuery = ref('')
 
   const applyMenuTranslations = () => {
@@ -149,6 +150,10 @@ export const useMenuStore = defineStore('menuStore', () => {
     firstQuestionOrigin.value = questionOrigin
   }
 
+  const setFirstRegulationFilter = (filter: any) => {
+    firstRegulationFilter.value = filter
+  }
+
   const setPrefillQuery = (q: string) => {
     prefillQuery.value = q
   }
@@ -169,6 +174,7 @@ export const useMenuStore = defineStore('menuStore', () => {
     firstImageFiles,
     firstAttachmentFiles,
     firstQuestionOrigin,
+    firstRegulationFilter,
     prefillQuery,
     clearMenuArr,
     updatemenuArr,
@@ -176,6 +182,7 @@ export const useMenuStore = defineStore('menuStore', () => {
     updatasessionTitle,
     changeIsFirstSession,
     changeFirstQuery,
+    setFirstRegulationFilter,
     setPrefillQuery,
     consumePrefillQuery
   }

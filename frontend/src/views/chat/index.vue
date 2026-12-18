@@ -3,9 +3,9 @@
         'is-embedded': embeddedMode,
         'has-references-panel': referencesDrawerVisible,
         'has-review-split': !embeddedMode && reviewModeEnabled,
-        'has-sandbox-panel': sandboxPanel.visible.value,
+        'has-sandbox-panel': !workbenchOnly && Boolean(sandboxPanel?.visible.value),
     }" :style="{
-        '--sandbox-panel-width': `${sandboxPanel.width.value}px`,
+        '--sandbox-panel-width': `${sandboxPanel?.width.value ?? 420}px`,
         '--references-panel-width': `${referencesPanelWidth}px`,
     }">
         <div v-if="!embeddedMode" class="chat-topbar">
@@ -26,11 +26,11 @@
                         <span>{{ t('chat.review.modeLabel') }}</span>
                     </button>
                 </t-tooltip>
-                <div v-if="!sandboxPanel.visible.value" class="sandbox-header-toggle">
+                <div v-if="!workbenchOnly && sandboxPanel && !sandboxPanel.visible.value" class="sandbox-header-toggle">
                     <t-tooltip placement="bottom">
                         <template #content>{{ t('chatHeader.toggleSandboxPanel') }}</template>
                         <button type="button" class="sandbox-header-toggle__btn"
-                            :aria-label="t('chatHeader.toggleSandboxPanel')" @click="sandboxPanel.open()">
+                            :aria-label="t('chatHeader.toggleSandboxPanel')" @click="sandboxPanel?.open()">
                             <svg viewBox="0 0 20 20" width="16" height="16" fill="none" xmlns="http://www.w3.org/2000/svg"
                                 aria-hidden="true">
                                 <rect x="1.5" y="1.5" width="17" height="17" rx="3" stroke="currentColor" stroke-width="1.2" />
@@ -337,7 +337,7 @@ const childTabs = inheritedChildTabs || createChildAgentTabs();
 provide(childAgentTabsKey, childTabs);
 const referencesDrawer = provideChatReferencesDrawer();
 provideChatAttachmentPreviewDrawer();
-const sandboxPanel = provideChatSandboxPanel();
+const sandboxPanel = !workbenchOnly ? provideChatSandboxPanel() : null;
 const { visible: referencesDrawerVisible, panelWidth: referencesPanelWidth } = referencesDrawer;
 
 const props = defineProps({
@@ -371,7 +371,7 @@ const isAgentStreamSession = () => {
 const uiStore = useUIStore();
 const { navigateToKnowledgeBaseList } = useKnowledgeBaseCreationNavigation();
 const { t } = useI18n();
-const { firstQuery, firstMentionedItems, firstModelId, firstImageFiles, firstAttachmentFiles, firstQuestionOrigin } = storeToRefs(usemenuStore);
+const { firstQuery, firstMentionedItems, firstModelId, firstImageFiles, firstAttachmentFiles, firstQuestionOrigin, firstRegulationFilter } = storeToRefs(usemenuStore);
 // Capture before the initial send consumes firstQuery; the child focuses after mounting.
 const focusComposerOnMount = Boolean(props.embeddedMode ? props.initialQuery : firstQuery.value);
 const { onChunk, error, isStreaming, startStream, stopStream, lastStreamRequest } = useStream();
@@ -2049,6 +2049,10 @@ onMounted(async () => {
     } else if (!props.embeddedMode && firstQuery.value) {
         scrollLock.value = true;
         historyLoading.value = false;
+        if (firstRegulationFilter.value) {
+            regulationFilter.value = { ...regulationFilter.value, ...firstRegulationFilter.value };
+            usemenuStore.setFirstRegulationFilter(null);
+        }
         if (firstModelId.value) {
             useSettingsStoreInstance.updateConversationModels({
                 summaryModelId: firstModelId.value,

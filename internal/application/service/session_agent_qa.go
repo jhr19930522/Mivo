@@ -566,6 +566,11 @@ func (s *sessionService) buildAgentConfig(
 		AssistantAccess:               types.CapAccessLevel(req.AssistantAccess, customAgent.Config.AccessLevel),
 		RegulationFilter:              req.RegulationFilter.Clone(),
 		ReviewMode:                    req.ReviewMode || toolsLocked,
+		PrefetchEnabled:               customAgent.ID == types.BuiltinRegulatoryAssistantID || customAgent.ID == types.BuiltinSmartReasoningID,
+		EmbeddingTopK:                 customAgent.Config.EmbeddingTopK,
+		VectorThreshold:               customAgent.Config.VectorThreshold,
+		KeywordThreshold:              customAgent.Config.KeywordThreshold,
+		RerankThreshold:               customAgent.Config.RerankThreshold,
 		// The model is always told it may call tools in parallel; without
 		// this the engine still ran them one by one, so three searches in
 		// one reply cost three sequential embed/retrieve/rerank rounds.

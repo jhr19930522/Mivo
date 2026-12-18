@@ -255,8 +255,10 @@ import { useDeploymentCapabilitiesStore } from '@/stores/deploymentCapabilities'
 import { PASSWORD_SPECIAL_CHARS } from '@/utils/passwordPolicy'
 import { isSettingValueDirty, resolveCurrentSetting } from './systemSettingsEdit'
 import { STORAGE_QUOTA_KEYS, resolveStorageQuota, formatStorageQuota } from './storageQuota'
+import { isWorkbenchOnlyMode } from '@/config/mivoMode'
 
 const deploymentCapabilities = useDeploymentCapabilitiesStore()
+const workbenchOnly = isWorkbenchOnlyMode()
 
 const { t, tm, te, locale } = useI18n()
 const route = useRoute()
@@ -411,8 +413,11 @@ const SETTINGS_SECTION_KEYS: Record<Exclude<SettingsSection, 'other' | 'users'>,
 
 const activeSettingsSection = ref<SettingsSection>('access')
 const knownSettingKeys = new Set(Object.values(SETTINGS_SECTION_KEYS).flat())
+const isHiddenWorkbenchSetting = (key: string) => workbenchOnly && key.startsWith('sandbox.')
 const settingsByKey = computed<Map<string, SystemSettingItem>>(() => new Map(settings.value.map((item) => [item.key, item])))
-const unknownSettings = computed(() => settings.value.filter((item) => !knownSettingKeys.has(item.key)))
+const unknownSettings = computed(() =>
+  settings.value.filter((item) => !knownSettingKeys.has(item.key) && !isHiddenWorkbenchSetting(item.key)),
+)
 const hasUnknownSettings = computed(() => unknownSettings.value.length > 0)
 
 const sectionTabs = computed(() => {
@@ -480,6 +485,7 @@ const activeSectionSettings = computed(() => {
   if (activeSettingsSection.value === 'users') return []
   if (activeSettingsSection.value === 'other') return unknownSettings.value
   return SETTINGS_SECTION_KEYS[activeSettingsSection.value]
+    .filter((key) => !isHiddenWorkbenchSetting(key))
     .map((key) => settingsByKey.value.get(key))
     .filter((item): item is SystemSettingItem => Boolean(item))
 })

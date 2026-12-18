@@ -463,6 +463,7 @@ func (e *AgentEngine) Execute(
 		e.toolRegistry.RememberMCPHistory(messages)
 		e.toolRegistry.RefreshMCPTools(ctx)
 	}
+	messages = e.runPrefetch(ctx, state, query, messages, sessionID)
 
 	// Get tool definitions for function calling
 	tools := e.buildToolsForLLM()

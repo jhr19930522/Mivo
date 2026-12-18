@@ -330,9 +330,27 @@ func (t *DataAnalysisTool) Execute(ctx context.Context, args json.RawMessage) (*
 		input.SQL = rewrittenSQL
 	}
 
-	// Check if this is a read-only query
+	// Check if this is a read-only query (allow SELECT, WITH ... SELECT, and DESCRIBE/SHOW schema inspection).
 	normalizedSQL := strings.TrimSpace(strings.ToLower(input.SQL))
-	isReadOnly := strings.HasPrefix(normalizedSQL, "select")
+	if strings.HasPrefix(normalizedSQL, "describe") || strings.HasPrefix(normalizedSQL, "desc ") || strings.HasPrefix(normalizedSQL, "show ") {
+		var b strings.Builder
+		fmt.Fprintf(&b, "Table: %s (rows: %d)\nColumns:\n", schema.TableName, schema.RowCount)
+		for _, col := range schema.Columns {
+			fmt.Fprintf(&b, "- %s (%s)\n", col.Name, col.Type)
+		}
+		return &types.ToolResult{
+			Success: true,
+			Output:  b.String(),
+			Data: map[string]interface{}{
+				"display_type": "data_analysis",
+				"knowledge_id": input.KnowledgeID,
+				"table_name":   schema.TableName,
+				"row_count":    schema.RowCount,
+				"columns":      schema.Columns,
+			},
+		}, nil
+	}
+	isReadOnly := strings.HasPrefix(normalizedSQL, "select") || strings.HasPrefix(normalizedSQL, "with ")
 
 	if !isReadOnly {
 		// Reject modification queries

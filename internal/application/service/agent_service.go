@@ -1750,7 +1750,13 @@ func (s *agentService) registerTools(
 				rerankModel,
 				s.cfg,
 			).WithContextImages(config.ChatModelSupportsVision).
-				WithRegulationFilter(config.RegulationFilter)
+				WithRegulationFilter(config.RegulationFilter).
+				WithRetrievalConfig(
+					config.EmbeddingTopK,
+					config.VectorThreshold,
+					config.KeywordThreshold,
+					config.RerankThreshold,
+				)
 			if s.clauseRelationRepo != nil {
 				searchTool = searchTool.WithClauseExpansion(s.clauseRelationRepo, s.regulationRepo, s.knowledgeRepo)
 			}

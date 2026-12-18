@@ -70,9 +70,10 @@ builtin_agents:
       agent_mode: "smart-reasoning"
       agent_type: "rag-qa"
       system_prompt_id: "regulatory_assistant"
+      reasoning_effort: "low"
       temperature: 0.3
       max_completion_tokens: 0
-      max_iterations: 20
+      max_iterations: 8
       kb_selection_mode: "all"
       retrieve_kb_only_when_mentioned: false
       retain_retrieval_history: true
@@ -124,9 +125,10 @@ builtin_agents:
       agent_mode: "smart-reasoning"
       agent_type: "rag-qa"
       system_prompt: ""
+      reasoning_effort: "low"
       temperature: 0.7
       max_completion_tokens: 0
-      max_iterations: 12
+      max_iterations: 8
       kb_selection_mode: "all"
       retrieve_kb_only_when_mentioned: false
       allowed_tools:

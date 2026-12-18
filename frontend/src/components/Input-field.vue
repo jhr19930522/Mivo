@@ -1318,8 +1318,14 @@ watch([selectedModel, reasoningLevels, () => settingsStore.reasoningEffortOverri
   if (props.embeddedMode || settingsStore._isApplyingSessionState || !selectedModel.value) return;
   const choice = settingsStore.reasoningEffortOverride;
   if (choice && reasoningLevels.value.includes(choice)) return;
-  // The first message reads this session value directly from the store.
-  settingsStore.reasoningEffortOverride = reasoningLevels.value.includes('high') ? 'high' : '';
+  // Default to fast low reasoning effort so multi-step QA does not stall for minutes
+  // on intermediate reasoning; users can still manually select high/max at any time.
+  const preferredDefault = reasoningLevels.value.includes('low')
+    ? 'low'
+    : (reasoningLevels.value.includes('medium')
+      ? 'medium'
+      : (reasoningLevels.value.includes('auto') ? 'auto' : ''));
+  settingsStore.reasoningEffortOverride = preferredDefault;
 }, { immediate: true, flush: 'sync' });
 
 // 模型展示名：本空间列表中有则用名称；若为共享智能体且其 model_id 不在本空间列表中则显示“共享智能体配置的模型”

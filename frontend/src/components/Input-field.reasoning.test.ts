@@ -37,10 +37,10 @@ test('composer reasoning follows model capabilities and discards incompatible ov
       { id: 'model-c', capabilities: { thinking_levels: [] } },
     ]
     assert.deepEqual(Array.from(f.reasoningLevels.value), ['off', 'auto', 'low', 'high'])
-    assert.equal(f.displayedReasoningLevel.value, 'high')
-    assert.equal(f.settingsStore.reasoningEffortOverride, 'high')
+    assert.equal(f.displayedReasoningLevel.value, 'low')
+    assert.equal(f.settingsStore.reasoningEffortOverride, 'low')
     f.selectedModelId.value = 'model-b'
-    assert.equal(f.settingsStore.reasoningEffortOverride, '')
+    assert.equal(f.settingsStore.reasoningEffortOverride, 'medium')
     assert.deepEqual(Array.from(f.reasoningLevels.value), ['auto', 'medium', 'max'], 'always-on models offer no Off')
     f.settingsStore.reasoningEffortOverride = 'auto'
     f.selectedModelId.value = 'model-a'
@@ -67,19 +67,19 @@ test('session restoration waits for model data and does not validate against the
   } finally { f.close() }
 })
 
-test('chat defaults to high even when the agent disables thinking, and respects manual choices', () => {
+test('chat defaults to low for responsive latency while respecting manual high/off choices', () => {
   const f = fixture()
   try {
     f.currentAgentConfig.value = { thinking: false, reasoning_effort: '' }
     f.availableModels.value = [{ id: 'model-a', capabilities: { thinking_levels: ['off', 'auto', 'low', 'high'] } }]
-    assert.equal(f.displayedReasoningLevel.value, 'high')
-    assert.equal(f.settingsStore.reasoningEffortOverride, 'high')
+    assert.equal(f.displayedReasoningLevel.value, 'low')
+    assert.equal(f.settingsStore.reasoningEffortOverride, 'low')
     f.selectReasoningLevel('off')
     assert.equal(f.settingsStore.reasoningEffortOverride, 'off')
-    f.selectReasoningLevel('low')
-    assert.equal(f.displayedReasoningLevel.value, 'low')
-    f.settingsStore.reasoningEffortOverride = ''
+    f.selectReasoningLevel('high')
     assert.equal(f.displayedReasoningLevel.value, 'high')
+    f.settingsStore.reasoningEffortOverride = ''
+    assert.equal(f.displayedReasoningLevel.value, 'low')
   } finally { f.close() }
 })
 

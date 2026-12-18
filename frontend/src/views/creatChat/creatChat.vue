@@ -44,18 +44,38 @@
                 </transition>
             </div>
             <div class="create-chat-composer">
-                <div v-if="hostSandboxEnabled" class="project-dir-bar">
-                    <button type="button" class="project-dir-bar__btn"
-                        :class="{ 'is-bound': !!selectedProjectDir, 'is-picking': pickingProjectDir }"
-                        :disabled="pickingProjectDir" :title="selectedProjectDir || $t('createChat.openProject')"
-                        @click="openProjectDir">
-                        <t-icon :name="pickingProjectDir ? 'loading' : 'folder'" />
-                        <span class="project-dir-bar__name">{{
-                            selectedProjectDir ? projectDirBasename(selectedProjectDir) : $t('createChat.openProject')
-                        }}</span>
-                    </button>
-                    <button v-if="selectedProjectDir" type="button" class="project-dir-bar__clear"
-                        :aria-label="$t('createChat.clearProject')" @click="clearProjectDir">×</button>
+                <div class="create-chat-toolbar">
+                    <t-tooltip placement="top">
+                        <template #content>{{ $t('chat.review.modeTooltip') }}</template>
+                        <button
+                            type="button"
+                            class="review-mode-toggle"
+                            :class="{ 'is-active': reviewModeEnabled }"
+                            role="switch"
+                            :aria-checked="reviewModeEnabled"
+                            :aria-label="$t('chat.review.modeLabel')"
+                            @click="toggleReviewMode"
+                        >
+                            <t-icon name="file-search" size="14px" />
+                            <span>{{ $t('chat.review.modeLabel') }}</span>
+                        </button>
+                    </t-tooltip>
+                    <div v-if="hostSandboxEnabled" class="project-dir-bar">
+                        <button type="button" class="project-dir-bar__btn"
+                            :class="{ 'is-bound': !!selectedProjectDir, 'is-picking': pickingProjectDir }"
+                            :disabled="pickingProjectDir" :title="selectedProjectDir || $t('createChat.openProject')"
+                            @click="openProjectDir">
+                            <t-icon :name="pickingProjectDir ? 'loading' : 'folder'" />
+                            <span class="project-dir-bar__name">{{
+                                selectedProjectDir ? projectDirBasename(selectedProjectDir) : $t('createChat.openProject')
+                            }}</span>
+                        </button>
+                        <button v-if="selectedProjectDir" type="button" class="project-dir-bar__clear"
+                            :aria-label="$t('createChat.clearProject')" @click="clearProjectDir">×</button>
+                    </div>
+                </div>
+                <div v-if="reviewModeEnabled" class="create-chat-review-filter">
+                    <ReviewFilterBar v-model="regulationFilter" />
                 </div>
                 <InputField ref="inputFieldRef" @send-msg="sendMsg"></InputField>
             </div>
@@ -88,6 +108,9 @@ import { MessagePlugin } from 'tdesign-vue-next';
 import { useI18n } from 'vue-i18n';
 import KnowledgeBaseEditorModal from '@/views/knowledge/KnowledgeBaseEditorModal.vue';
 import { useKnowledgeBaseCreationNavigation } from '@/hooks/useKnowledgeBaseCreationNavigation';
+import ReviewFilterBar from '@/views/chat/review/ReviewFilterBar.vue';
+import { createDefaultRegulationFilter } from '@/views/chat/review/reviewFilter';
+import { isWorkbenchOnlyMode } from '@/config/mivoMode';
 
 const router = useRouter();
 const route = useRoute();
@@ -110,6 +133,36 @@ const hostSandboxEnabled = computed(() =>
 );
 const selectedProjectDir = ref('');
 const pickingProjectDir = ref(false);
+
+const REVIEW_MODE_STORAGE_KEY = 'mivo.chat.reviewMode';
+const readInitialReviewMode = () => {
+    const queryVal = route.query?.review_mode;
+    if (queryVal === 'true' || queryVal === '1') return true;
+    if (queryVal === 'false' || queryVal === '0') return false;
+    try {
+        const saved = localStorage.getItem(REVIEW_MODE_STORAGE_KEY);
+        if (saved === 'true') return true;
+        if (saved === 'false') return false;
+    } catch {
+        // Ignore storage restrictions.
+    }
+    return isWorkbenchOnlyMode();
+};
+const reviewModeEnabled = ref(readInitialReviewMode());
+const regulationFilter = ref(createDefaultRegulationFilter());
+const setReviewMode = (enabled: boolean) => {
+    const wasEnabled = reviewModeEnabled.value;
+    reviewModeEnabled.value = Boolean(enabled);
+    try {
+        localStorage.setItem(REVIEW_MODE_STORAGE_KEY, reviewModeEnabled.value ? 'true' : 'false');
+    } catch {
+        // Ignore storage restrictions.
+    }
+    if (!wasEnabled && reviewModeEnabled.value) {
+        settingsStore.selectRegulatoryAssistantForReview();
+    }
+};
+const toggleReviewMode = () => setReviewMode(!reviewModeEnabled.value);
 
 const showChatContextualGuide = computed(() => {
     return route.name === 'globalCreatChat' || route.name === 'kbCreatChat';
@@ -289,6 +342,12 @@ const navigateToSession = async (sessionId: string, value: string, modelId: stri
     };
     usemenuStore.updataMenuChildren(obj);
     usemenuStore.changeIsFirstSession(true);
+    try {
+        localStorage.setItem(REVIEW_MODE_STORAGE_KEY, reviewModeEnabled.value ? 'true' : 'false');
+    } catch {
+        // Ignore storage restrictions.
+    }
+    usemenuStore.setFirstRegulationFilter(reviewModeEnabled.value ? { ...regulationFilter.value } : null);
     usemenuStore.changeFirstQuery(value, mentionedItems, modelId, imageFiles, attachmentFiles, options.questionOrigin ?? null);
     router.push(`/platform/chat/${sessionId}`);
 }
@@ -346,12 +405,51 @@ async function openProjectDir() {
     width: 100%;
 }
 
+.create-chat-toolbar {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+    width: 100%;
+    max-width: 960px;
+}
+
+.create-chat-review-filter {
+    width: 100%;
+    max-width: 960px;
+}
+
+.review-mode-toggle {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    height: 28px;
+    padding: 0 10px;
+    border-radius: var(--app-radius-pill);
+    border: 1px solid var(--td-component-border);
+    background: var(--td-bg-color-container);
+    color: var(--td-text-color-secondary);
+    font-size: var(--app-text-sm);
+    font-weight: 500;
+    cursor: pointer;
+    transition: background 0.16s ease, border-color 0.16s ease, color 0.16s ease;
+
+    &:hover {
+        border-color: var(--td-brand-color-5);
+        color: var(--td-brand-color);
+    }
+
+    &.is-active {
+        border-color: var(--td-brand-color);
+        background: color-mix(in srgb, var(--td-brand-color) 12%, var(--td-bg-color-container));
+        color: var(--td-brand-color);
+    }
+}
+
 .project-dir-bar {
     display: flex;
     align-items: center;
     gap: 4px;
-    width: 100%;
-    max-width: 960px;
     padding: 0;
     box-sizing: border-box;
 }

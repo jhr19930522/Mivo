@@ -132,6 +132,32 @@ type SearchKnowledgeTool struct {
 	clauseRelationRepo interfaces.ClauseRelationRepository
 	regulationRepo     interfaces.RegulationRepository
 	knowledgeRepo      interfaces.KnowledgeRepository
+	// Optional agent-level retrieval overrides (honored over global config.yaml defaults).
+	embeddingTopK           int
+	vectorThreshold         float64
+	keywordThreshold        float64
+	rerankThresholdOverride float64
+}
+
+// WithRetrievalConfig applies agent-specific recall and rerank thresholds
+// (e.g. from builtin_agents.yaml) over global config.yaml defaults.
+func (t *SearchKnowledgeTool) WithRetrievalConfig(
+	embeddingTopK int,
+	vectorThreshold, keywordThreshold, rerankThreshold float64,
+) *SearchKnowledgeTool {
+	if embeddingTopK > 0 {
+		t.embeddingTopK = embeddingTopK
+	}
+	if vectorThreshold > 0 {
+		t.vectorThreshold = vectorThreshold
+	}
+	if keywordThreshold > 0 {
+		t.keywordThreshold = keywordThreshold
+	}
+	if rerankThreshold > 0 {
+		t.rerankThresholdOverride = rerankThreshold
+	}
+	return t
 }
 
 // WithContextImages attaches to the result the images of the results that
@@ -749,6 +775,15 @@ func (t *SearchKnowledgeTool) retrievalParams(limit int) (topK int, vectorThresh
 		vectorThreshold = t.config.Conversation.VectorThreshold
 		keywordThreshold = t.config.Conversation.KeywordThreshold
 	}
+	if t.embeddingTopK > 0 {
+		topK = t.embeddingTopK
+	}
+	if t.vectorThreshold > 0 {
+		vectorThreshold = t.vectorThreshold
+	}
+	if t.keywordThreshold > 0 {
+		keywordThreshold = t.keywordThreshold
+	}
 	if topK <= 0 {
 		topK = searchKnowledgeMaxLimit
 	}
@@ -1047,10 +1082,17 @@ func (t *SearchKnowledgeTool) rerankResults(
 	if orderOnly {
 		threshold = math.Inf(-1)
 	}
+	fallbackMin := reranking.FallbackMinScore(t.searchTargets.HasRecallThresholdOverride())
+	// When an agent explicitly opts into a low rerank threshold (e.g. 0.01 for
+	// fine-tuned sharp-logit cross-encoders), never let the higher global
+	// DefaultFallbackMinScore (0.15) discard the top ranked candidates.
+	if t.rerankThresholdOverride > 0 && fallbackMin > threshold {
+		fallbackMin = threshold
+	}
 	_, vectorThreshold, _ := t.retrievalParams(0)
 	opts := reranking.Options{
 		Threshold:        threshold,
-		FallbackMinScore: reranking.FallbackMinScore(t.searchTargets.HasRecallThresholdOverride()),
+		FallbackMinScore: fallbackMin,
 		MaxCandidates:    reranking.DefaultMaxCandidates,
 		ImageKeepScore:   reranking.ImageKeepScoreFor(vectorThreshold),
 	}
@@ -1078,6 +1120,45 @@ func (t *SearchKnowledgeTool) rerankResults(
 		withMeta.SearchResult = row
 		reranked = append(reranked, &withMeta)
 	}
+	// Fine-tuned contrastive rerankers can rank exact comparative regulatory
+	// clauses #1/#2 while still outputting very small sigmoid probabilities
+	// (e.g. 1e-5..1e-3). When the agent explicitly configured a low threshold
+	// (<= 0.05) and every candidate fell below it, surface the top ranked
+	// candidates rather than returning 0 hits and triggering redundant loops.
+	if len(reranked) == 0 && !orderOnly && t.rerankThresholdOverride > 0 && t.rerankThresholdOverride <= 0.05 &&
+		len(res.ModelScores) > 0 && len(res.Candidates) > 0 {
+		scoredOrder := make([]rerank.RankResult, len(res.ModelScores))
+		copy(scoredOrder, res.ModelScores)
+		sort.SliceStable(scoredOrder, func(i, j int) bool {
+			return scoredOrder[i].RelevanceScore > scoredOrder[j].RelevanceScore
+		})
+		const softFallbackCap = 8
+		keepN := min(len(scoredOrder), softFallbackCap)
+		candToResult := make(map[*types.SearchResult]int, len(results))
+		for idx, r := range results {
+			if r != nil && r.SearchResult != nil {
+				candToResult[r.SearchResult] = idx
+			}
+		}
+		for i := 0; i < keepN; i++ {
+			rr := scoredOrder[i]
+			if rr.Index < 0 || rr.Index >= len(res.Candidates) {
+				continue
+			}
+			origIdx, ok := candToResult[res.Candidates[rr.Index]]
+			if !ok {
+				continue
+			}
+			withMeta := *results[origIdx]
+			cp := *withMeta.SearchResult
+			cp.Score = reranking.CompositeScore(&cp, rr.RelevanceScore, cp.Score)
+			withMeta.SearchResult = &cp
+			reranked = append(reranked, &withMeta)
+		}
+		logger.Infof(ctx, "[Tool][SearchKnowledge] Soft-kept top %d/%d reranked candidates for low-threshold agent (top=%.6f, threshold=%.3f)",
+			len(reranked), len(results), res.Diagnostics.TopScore, threshold)
+		return reranked, nil
+	}
 	logger.Infof(ctx, "[Tool][SearchKnowledge] Reranked %d/%d results above threshold %.2f (%s)",
 		len(reranked), len(results), threshold, res.Diagnostics.Outcome)
 	return reranked, nil
@@ -1096,6 +1177,9 @@ func faqMetadataFromResult(result *types.SearchResult) (*types.FAQChunkMetadata,
 }
 
 func (t *SearchKnowledgeTool) rerankThreshold() float64 {
+	if t.rerankThresholdOverride > 0 {
+		return t.rerankThresholdOverride
+	}
 	if t.config != nil && t.config.Conversation != nil && t.config.Conversation.RerankThreshold > 0 {
 		return t.config.Conversation.RerankThreshold
 	}

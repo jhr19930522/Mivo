@@ -49,6 +49,8 @@ const HORIZONTAL_RULE_RE = /^\s*(?:[-*_]\s*){3,}$/
 const RAW_KB_TAG_RE = /<kb\b[^>]*\/?>/i
 const RENDERED_CITATION_SPAN_RE = /<span\b[^>]*class="[^"]*\bcitation\b[^"]*"[^>]*>[\s\S]*?<\/span>/i
 const INLINE_CITATION_RE = /<(?:kb|web)\b[^>]*\/?>|<span\b[^>]*class="[^"]*\bcitation\b[^"]*"[^>]*>[\s\S]*?<\/span>/gi
+const SUPPORTING_BASIS_LEAD_RE =
+  /^(?:[（(]\s*)?(?:(?:注|说明|提示)[：:]\s*)?(?:依据|根据|按照|按《|据《|参照|详见|参见|见《|具体依据|法规依据|监管依据|制度依据|原文依据|原文规定|条款依据|上述(?:结论|口径|判断|规定)|来源[：:]|出处[：:]|According to\b|Pursuant to\b|Based on\b|Per\s+|See\s+|Source\s*:|《[^》]{2,80}》.*?(?:规定|明确|要求|指出|填报说明|口径|第[一二三四五六七八九十百千\d]+[条章款项节]))/i
 
 function normalizeHeadingTitle(raw: string): string {
   return String(raw || '')
@@ -171,27 +173,46 @@ export function splitConclusionItems(body: string, sectionId = 'conclusion'): Re
   const normalized = String(body || '').replace(/\r\n/g, '\n').trim()
   if (!normalized) return []
 
+  type ConclusionBlockKind = 'paragraph' | 'list' | 'table' | 'code'
+  interface ConclusionEntry {
+    item: ReviewConclusionItem
+    blockIndex: number
+    blockKind: ConclusionBlockKind
+    substantive: boolean
+  }
+
   const lines = normalized.split('\n')
-  const items: ReviewConclusionItem[] = []
+  const entries: ConclusionEntry[] = []
   let paragraphLines: string[] = []
   let listItemLines: string[] = []
   let inFence = false
   let fenceMarker = ''
   let codeLines: string[] = []
+  let nextBlockIndex = 0
 
-  const pushItem = (markdown: string, isListItem: boolean) => {
+  const pushItem = (
+    markdown: string,
+    isListItem: boolean,
+    blockIndex: number,
+    blockKind: ConclusionBlockKind,
+  ) => {
     const trimmed = markdown.trim()
     if (!trimmed) return
     const plainText = stripToPlainText(trimmed)
     const cited = hasCitationMarker(trimmed)
     const substantive = isSubstantiveStatement(plainText, trimmed)
-    items.push({
-      id: `${sectionId}-item-${items.length}`,
-      markdown: trimmed,
-      plainText,
-      cited,
-      uncited: substantive && !cited,
-      isListItem,
+    entries.push({
+      item: {
+        id: `${sectionId}-item-${entries.length}`,
+        markdown: trimmed,
+        plainText,
+        cited,
+        uncited: substantive && !cited,
+        isListItem,
+      },
+      blockIndex,
+      blockKind,
+      substantive,
     })
   }
 
@@ -200,14 +221,15 @@ export function splitConclusionItems(body: string, sectionId = 'conclusion'): Re
     const rawBlock = paragraphLines.join('\n').trim()
     paragraphLines = []
     if (!rawBlock) return
-    // Keep Markdown tables and blockquotes intact as single blocks.
+    const blockIndex = nextBlockIndex++
+    // Keep Markdown tables intact as single blocks.
     if (/^\|.+\|/m.test(rawBlock) && /^\|[\s:-]+\|/m.test(rawBlock)) {
-      pushItem(rawBlock, false)
+      pushItem(rawBlock, false, blockIndex, 'table')
       return
     }
     const sentences = splitConclusionParagraphSentences(rawBlock)
     for (const sentence of sentences) {
-      pushItem(sentence, false)
+      pushItem(sentence, false, blockIndex, 'paragraph')
     }
   }
 
@@ -216,7 +238,8 @@ export function splitConclusionItems(body: string, sectionId = 'conclusion'): Re
     const rawItem = listItemLines.join('\n').trim()
     listItemLines = []
     if (!rawItem) return
-    pushItem(rawItem, true)
+    const blockIndex = nextBlockIndex++
+    pushItem(rawItem, true, blockIndex, 'list')
   }
 
   for (const line of lines) {
@@ -230,13 +253,18 @@ export function splitConclusionItems(body: string, sectionId = 'conclusion'): Re
         codeLines = [line]
       } else if (line.trim().startsWith(fenceMarker.repeat(3))) {
         codeLines.push(line)
-        items.push({
-          id: `${sectionId}-item-${items.length}`,
-          markdown: codeLines.join('\n'),
-          plainText: '',
-          cited: false,
-          uncited: false,
-          isListItem: false,
+        entries.push({
+          item: {
+            id: `${sectionId}-item-${entries.length}`,
+            markdown: codeLines.join('\n'),
+            plainText: '',
+            cited: false,
+            uncited: false,
+            isListItem: false,
+          },
+          blockIndex: nextBlockIndex++,
+          blockKind: 'code',
+          substantive: false,
         })
         codeLines = []
         inFence = false
@@ -278,19 +306,102 @@ export function splitConclusionItems(body: string, sectionId = 'conclusion'): Re
   }
 
   if (codeLines.length) {
-    items.push({
-      id: `${sectionId}-item-${items.length}`,
-      markdown: codeLines.join('\n'),
-      plainText: '',
-      cited: false,
-      uncited: false,
-      isListItem: false,
+    entries.push({
+      item: {
+        id: `${sectionId}-item-${entries.length}`,
+        markdown: codeLines.join('\n'),
+        plainText: '',
+        cited: false,
+        uncited: false,
+        isListItem: false,
+      },
+      blockIndex: nextBlockIndex++,
+      blockKind: 'code',
+      substantive: false,
     })
   }
   flushParagraph()
   flushListItem()
 
-  return items
+  // Reconcile citations placed right after a prose conclusion statement so we
+  // do not false-positive when the supporting basis immediately follows, while
+  // still flagging genuinely uncited claims and trailing unsupported sentences.
+  for (let i = 0; i < entries.length; i++) {
+    const entry = entries[i]!
+    if (!entry.item.uncited || entry.blockKind !== 'paragraph') continue
+
+    // 1. Same-paragraph trailing citation: e.g. "结论句。细化说明 <kb .../>。"
+    //    Any sentence *after* the last citation in the paragraph stays uncited.
+    let coveredBySameParagraphTail = false
+    for (let j = i + 1; j < entries.length && entries[j]!.blockIndex === entry.blockIndex; j++) {
+      if (entries[j]!.item.cited) {
+        coveredBySameParagraphTail = true
+        break
+      }
+    }
+    if (coveredBySameParagraphTail) {
+      entry.item.cited = true
+      entry.item.uncited = false
+      continue
+    }
+
+    // Find the first substantive entry after this paragraph block.
+    let nextBlockPos = i + 1
+    while (
+      nextBlockPos < entries.length &&
+      (entries[nextBlockPos]!.blockIndex === entry.blockIndex || !entries[nextBlockPos]!.substantive)
+    ) {
+      nextBlockPos++
+    }
+    if (nextBlockPos >= entries.length) continue
+    const nextEntry = entries[nextBlockPos]!
+
+    // 2. Immediately followed by a cited supporting-basis statement (e.g. "依据《...》第7条：... <kb/>").
+    if (nextEntry.item.cited && SUPPORTING_BASIS_LEAD_RE.test(nextEntry.item.plainText)) {
+      entry.item.cited = true
+      entry.item.uncited = false
+      continue
+    }
+
+    // 3. Colon lead-in sentence introducing a cited breakdown (list, table, or cited clause).
+    if (/[:：]\s*$/.test(entry.item.plainText)) {
+      let hasCitedFollowup = nextEntry.item.cited
+      if (!hasCitedFollowup && nextEntry.blockKind === 'list') {
+        for (let k = nextBlockPos; k < entries.length && entries[k]!.blockKind === 'list'; k++) {
+          if (entries[k]!.item.cited) {
+            hasCitedFollowup = true
+            break
+          }
+        }
+      }
+      if (hasCitedFollowup) {
+        entry.item.uncited = false
+        continue
+      }
+    }
+
+    // 4. Opening thesis paragraph immediately followed by a fully cited breakdown (table or bullet list).
+    if (nextEntry.blockKind === 'table' && nextEntry.item.cited) {
+      entry.item.cited = true
+      entry.item.uncited = false
+      continue
+    }
+    if (nextEntry.blockKind === 'list') {
+      let citedCount = 0
+      let uncitedCount = 0
+      for (let k = nextBlockPos; k < entries.length && entries[k]!.blockKind === 'list'; k++) {
+        if (!entries[k]!.substantive) continue
+        if (entries[k]!.item.cited) citedCount++
+        else uncitedCount++
+      }
+      if (citedCount > 0 && uncitedCount === 0) {
+        entry.item.cited = true
+        entry.item.uncited = false
+      }
+    }
+  }
+
+  return entries.map((e) => e.item)
 }
 
 // Keep unrecognized layouts intact so partial streams, tables and lists still render as Markdown.

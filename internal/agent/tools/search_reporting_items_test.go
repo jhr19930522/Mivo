@@ -15,6 +15,7 @@ import (
 type fakeReportingBasisRepo struct {
 	interfaces.ReportingBasisRepository
 
+	listSystemTreeFn        func(ctx context.Context, kbIDs []string) ([]*types.ReportingSystemTreeNode, error)
 	searchItemsFn           func(ctx context.Context, kbIDs []string, systemCode types.ReportingSystemCode, q string, limit int) ([]*types.ReportingItemSearchHit, error)
 	getTableByNameOrCodeFn  func(ctx context.Context, kbIDs []string, systemCode types.ReportingSystemCode, nameOrCode string) (*types.ReportingTable, error)
 	getTableWithItemsFn     func(ctx context.Context, tableID string) (*types.ReportingTableWithItems, error)
@@ -23,6 +24,16 @@ type fakeReportingBasisRepo struct {
 	resolveBankBasisAtFn    func(ctx context.Context, kbID, tableID string, period *time.Time) (*types.BankBasis, error)
 	listBankBasisVersionsFn func(ctx context.Context, kbID, tableID string) ([]*types.BankBasis, error)
 	getBankBasisMatrixFn    func(ctx context.Context, bankBasisID string) (*types.BankBasisMatrix, error)
+}
+
+func (f *fakeReportingBasisRepo) ListSystemTree(
+	ctx context.Context,
+	kbIDs []string,
+) ([]*types.ReportingSystemTreeNode, error) {
+	if f.listSystemTreeFn != nil {
+		return f.listSystemTreeFn(ctx, kbIDs)
+	}
+	return []*types.ReportingSystemTreeNode{}, nil
 }
 
 func (f *fakeReportingBasisRepo) SearchItems(
@@ -249,5 +260,46 @@ func TestSearchReportingItems_EmptyResultsReturnsSuccessMessage(t *testing.T) {
 	}
 	if !strings.Contains(res.Output, "一表通") {
 		t.Fatalf("expected Chinese system label in empty message, got %q", res.Output)
+	}
+}
+
+func TestSearchReportingItems_EmptyResultsReportsAvailableSystemsHint(t *testing.T) {
+	repo := &fakeReportingBasisRepo{
+		searchItemsFn: func(_ context.Context, _ []string, _ types.ReportingSystemCode, _ string, _ int) ([]*types.ReportingItemSearchHit, error) {
+			return []*types.ReportingItemSearchHit{}, nil
+		},
+		listSystemTreeFn: func(_ context.Context, _ []string) ([]*types.ReportingSystemTreeNode, error) {
+			return []*types.ReportingSystemTreeNode{
+				{
+					Version: &types.ReportingSystemVersion{
+						ID:           "ver-ot2",
+						SystemCode:   types.SystemCodeOneTable,
+						VersionLabel: "一表通2.0",
+					},
+					Tables: []*types.ReportingTable{
+						{ID: "t1", Name: "表1"},
+						{ID: "t2", Name: "表2"},
+					},
+				},
+			}, nil
+		},
+	}
+	targets := types.SearchTargets{
+		{Type: types.SearchTargetTypeKnowledgeBase, KnowledgeBaseID: "kb-1", TenantID: 1},
+	}
+	tool := NewSearchReportingItemsTool(repo, targets)
+
+	res, err := tool.Execute(context.Background(), json.RawMessage(`{"query":"同业存放","system":"r1104"}`))
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if !res.Success {
+		t.Fatalf("expected Success=true")
+	}
+	if !strings.Contains(res.Output, "一表通（一表通2.0，共2张表）") {
+		t.Fatalf("expected available systems hint in output, got %q", res.Output)
+	}
+	if !strings.Contains(res.Output, "search_knowledge") {
+		t.Fatalf("expected fallback guidance to search_knowledge, got %q", res.Output)
 	}
 }

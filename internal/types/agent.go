@@ -159,6 +159,11 @@ type AgentConfig struct {
 	SearchTargets           SearchTargets     `json:"-"`                                    // Pre-computed unified search targets (runtime only)
 	RegulationFilter        *RegulationFilter `json:"-"`                                    // Per-turn regulatory retrieval filter (runtime only)
 	ReviewMode              bool              `json:"-"`                                    // Per-turn Regulatory Review Mode flag (runtime only)
+	PrefetchEnabled         bool              `json:"-"`                                    // Run zero-round parallel pre-retrieval before round 0 (runtime only)
+	EmbeddingTopK           int               `json:"-"`                                    // Agent-level embedding recall top-k override (runtime only)
+	VectorThreshold         float64           `json:"-"`                                    // Agent-level vector recall threshold override (runtime only)
+	KeywordThreshold        float64           `json:"-"`                                    // Agent-level keyword recall threshold override (runtime only)
+	RerankThreshold         float64           `json:"-"`                                    // Agent-level rerank threshold override (runtime only)
 	// MCP service selection
 	MCPSelectionMode string   `json:"mcp_selection_mode"` // MCP selection mode: "all", "selected", "none"
 	MCPServices      []string `json:"mcp_services"`       // Selected MCP service IDs (when mode is "selected")

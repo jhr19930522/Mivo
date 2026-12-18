@@ -230,3 +230,20 @@ func TestEmptySearchStatementDoesNotSendKeywordModeBackToKeyword(t *testing.T) {
 		t.Fatalf("keyword-mode statement suggests keyword mode: %q", msg)
 	}
 }
+
+func TestRerankResults_AgentLowThresholdPreservesTopSharpLogitCandidates(t *testing.T) {
+	t.Parallel()
+	tool := newRerankTestTool(&stubReranker{scores: []float64{3.0e-6, 1.4e-5}}).
+		WithRetrievalConfig(64, 0.5, 0.3, 0.01)
+
+	out, err := tool.rerankResults(context.Background(), "1104报表中同业衍生品保证金应填入哪个报表项目", newRerankTestResults(), false)
+	if err != nil {
+		t.Fatalf("rerankResults returned error: %v", err)
+	}
+	if len(out) != 2 {
+		t.Fatalf("expected top sharp-logit candidates to be soft-kept, got %d", len(out))
+	}
+	if out[0].ID != "c2" || out[1].ID != "c1" {
+		t.Fatalf("expected rerank-ordered [c2, c1], got [%s, %s]", out[0].ID, out[1].ID)
+	}
+}
