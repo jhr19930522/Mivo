@@ -40,8 +40,8 @@ const (
 	// ExportBundleSchemaVersion matches trainer/dataset.py SUPPORTED_SCHEMA_VERSION.
 	ExportBundleSchemaVersion = 1
 
-	defaultMaxModelUploadBytes    int64 = 4 << 30 // 4 GiB compressed weights archive
-	defaultMaxModelExtractedBytes int64 = 8 << 30 // 8 GiB total extracted files
+	defaultMaxModelUploadBytes    int64 = 10 << 30 // 10 GiB compressed weights archive (supports up to 4B BF16 rerankers)
+	defaultMaxModelExtractedBytes int64 = 12 << 30 // 12 GiB total extracted files
 	maxModelArchiveEntries              = 512
 	evalFloatTolerance                  = 1e-9
 )

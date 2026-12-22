@@ -559,6 +559,8 @@ def create_manager_from_env(loader: ModelLoader | None = None) -> RerankerSlotMa
         max_batch_tokens=_env_int("MAX_BATCH_TOKENS", 2048),
         max_client_batch_size=_env_int("MAX_CLIENT_BATCH_SIZE", 32),
         max_length=_env_int("MAX_LENGTH", 512),
+        unload_before_reload=os.environ.get("MIVO_RERANKER_UNLOAD_BEFORE_RELOAD", "").strip().lower()
+        in ("1", "true", "yes"),
         loader=loader,
     )
 

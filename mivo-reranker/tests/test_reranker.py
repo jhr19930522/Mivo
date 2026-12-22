@@ -26,8 +26,11 @@ if str(_SERVICE_DIR) not in sys.path:
 from app import RerankerASGIApp, create_app
 from model_manager import (
     ACTIVE_VERSION_FILENAME,
+    ARCH_QWEN3_RERANKER,
+    ARCH_SEQUENCE_CLASSIFICATION,
     RerankerSlotManager,
     TokenizationError,
+    detect_reranker_architecture,
     plan_micro_batches,
     release_vram,
     resolve_cached_hf_snapshot,
@@ -284,6 +287,7 @@ class MivoRerankerTests(unittest.TestCase):
                 "model_id": "BAAI/bge-reranker-v2-m3",
                 "active_version": "base",
                 "candidate_version": None,
+                "architecture": "sequence_classification",
                 "device": "cpu-mock",
                 "max_batch_tokens": 2048,
                 "max_client_batch_size": 32,
@@ -811,6 +815,73 @@ class MivoRerankerTests(unittest.TestCase):
                 resolve_cached_hf_snapshot("BAAI/bge-reranker-v2-m3", env={"HF_HOME": str(root)}),
                 (str(hub_snap), True),
             )
+
+    def test_detect_reranker_architecture_and_sequential_qwen3_reload(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            qwen_dir = root / "qwen-v1"
+            qwen_dir.mkdir()
+            (qwen_dir / "config.json").write_text(
+                json.dumps({"architectures": ["Qwen3ForCausalLM"], "model_type": "qwen3"}),
+                encoding="utf-8",
+            )
+            (qwen_dir / "manifest.json").write_text(
+                json.dumps({"metrics": {"rerank_instruction": "Custom regulatory instruction"}}),
+                encoding="utf-8",
+            )
+            arch, inst = detect_reranker_architecture(str(qwen_dir))
+            self.assertEqual(arch, ARCH_QWEN3_RERANKER)
+            self.assertEqual(inst, "Custom regulatory instruction")
+
+            bge_dir = root / "bge-v1"
+            bge_dir.mkdir()
+            (bge_dir / "config.json").write_text(
+                json.dumps({"architectures": ["XLMRobertaForSequenceClassification"], "model_type": "xlm-roberta"}),
+                encoding="utf-8",
+            )
+            arch_bge, _ = detect_reranker_architecture(str(bge_dir))
+            self.assertEqual(arch_bge, ARCH_SEQUENCE_CLASSIFICATION)
+
+            self.assertEqual(detect_reranker_architecture("Qwen/Qwen3-Reranker-4B")[0], ARCH_QWEN3_RERANKER)
+
+        # Sequential unload-before-reload ensures two 4B models are never resident simultaneously.
+        events: list[str] = []
+        v1_dir = self._create_version_dir("reranker-qwen3-v1", bias=1.0)
+        v2_dir = self._create_version_dir("reranker-qwen3-v2", bias=2.0)
+        for d in (v1_dir, v2_dir):
+            (d / "config.json").write_text(
+                json.dumps({"architectures": ["Qwen3ForCausalLM"], "model_type": "qwen3"}),
+                encoding="utf-8",
+            )
+
+        class _TrackingQwenBackend:
+            architecture = ARCH_QWEN3_RERANKER
+
+            def __init__(self, source: str) -> None:
+                self.source = source
+                self.device = "cuda:0"
+                events.append(f"load:{Path(source).name}")
+
+            def score_batch(self, query: str, texts: list[str], **_kwargs: Any) -> list[float]:
+                return [1.0 for _ in texts]
+
+            def close(self) -> None:
+                events.append(f"close:{Path(self.source).name}")
+
+        mgr = RerankerSlotManager(
+            models_dir=self.models_dir,
+            default_model_id=str(v1_dir),
+            default_active_version="reranker-qwen3-v1",
+            loader=lambda src, _d, _dt, _ml: _TrackingQwenBackend(src),
+            vram_cleaner=lambda: events.append("vram_clean"),
+        )
+        mgr.startup_load()
+        self.assertEqual(mgr.info()["architecture"], ARCH_QWEN3_RERANKER)
+        mgr.reload_version("reranker-qwen3-v2")
+        self.assertEqual(
+            events,
+            ["load:reranker-qwen3-v1", "close:reranker-qwen3-v1", "vram_clean", "load:reranker-qwen3-v2"],
+        )
 
 
 if __name__ == "__main__":

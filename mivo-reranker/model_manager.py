@@ -15,6 +15,7 @@ Implements ADR-0006 & ADR-0008:
 from __future__ import annotations
 
 import gc
+import json
 import logging
 import math
 import os
@@ -32,6 +33,19 @@ MAX_VERSION_LEN = 64
 ACTIVE_VERSION_FILENAME = ".active_version"
 VALID_SLOTS = frozenset({"active", "candidate"})
 DEFAULT_BASE_VERSION = "base"
+
+QWEN3_SYSTEM_PREFIX = (
+    "<|im_start|>system\n"
+    "Judge whether the Document meets the requirements based on the Query and the Instruct provided. "
+    'Note that the answer can only be "yes" or "no".<|im_end|>\n'
+    "<|im_start|>user\n"
+)
+QWEN3_ASSISTANT_SUFFIX = "<|im_end|>\n<|im_start|>assistant\n<think>\n\n</think>\n\n"
+DEFAULT_QWEN3_INSTRUCTION = (
+    "Given a web search query, retrieve relevant passages that answer the query"
+)
+ARCH_SEQUENCE_CLASSIFICATION = "sequence_classification"
+ARCH_QWEN3_RERANKER = "qwen3_reranker"
 
 
 class RerankerError(Exception):
@@ -312,6 +326,227 @@ class TransformersRerankerBackend:
         self._tokenizer = None
 
 
+def detect_reranker_architecture(model_source: str) -> tuple[str, str]:
+    """Inspect a local directory or model ID to detect SequenceClassification vs Qwen3 CausalLM.
+
+    Returns ``(architecture, instruction)`` where architecture is either
+    ``"qwen3_reranker"`` or ``"sequence_classification"``.
+    """
+    default_instruction = (
+        os.environ.get("MIVO_RERANKER_INSTRUCTION", "").strip() or DEFAULT_QWEN3_INSTRUCTION
+    )
+    resolved_source, _ = resolve_cached_hf_snapshot(model_source)
+    src_path = Path(resolved_source)
+    instruction = default_instruction
+
+    if src_path.is_dir():
+        manifest_file = src_path / "manifest.json"
+        if manifest_file.is_file():
+            try:
+                manifest = json.loads(manifest_file.read_text(encoding="utf-8"))
+                if isinstance(manifest, dict):
+                    metrics = manifest.get("metrics") if isinstance(manifest.get("metrics"), dict) else {}
+                    inst = manifest.get("rerank_instruction") or metrics.get("rerank_instruction")
+                    if isinstance(inst, str) and inst.strip():
+                        instruction = inst.strip()
+                    arch = manifest.get("architecture") or metrics.get("architecture")
+                    if arch == ARCH_QWEN3_RERANKER:
+                        return ARCH_QWEN3_RERANKER, instruction
+            except (OSError, json.JSONDecodeError):
+                pass
+
+        config_file = src_path / "config.json"
+        if config_file.is_file():
+            try:
+                cfg = json.loads(config_file.read_text(encoding="utf-8"))
+                if isinstance(cfg, dict):
+                    archs = cfg.get("architectures") or []
+                    if any("ForSequenceClassification" in str(a) for a in archs):
+                        return ARCH_SEQUENCE_CLASSIFICATION, instruction
+                    if any("Qwen3ForCausalLM" in str(a) for a in archs):
+                        return ARCH_QWEN3_RERANKER, instruction
+                    if str(cfg.get("model_type", "")).lower() == "qwen3":
+                        return ARCH_QWEN3_RERANKER, instruction
+            except (OSError, json.JSONDecodeError):
+                pass
+
+    lower_src = model_source.strip().lower()
+    if "qwen3-reranker" in lower_src or "qwen3_reranker" in lower_src:
+        return ARCH_QWEN3_RERANKER, instruction
+    return ARCH_SEQUENCE_CLASSIFICATION, instruction
+
+
+class Qwen3RerankerBackend:
+    """Production HuggingFace Qwen3-Reranker CausalLM backend (yes/no log-odds margin).
+
+    Computes ``logit("yes") - logit("no")`` at the final assistant token position
+    after ``<think>\\n\\n</think>\\n\\n``. Passing this raw margin through
+    :func:`sigmoid` is mathematically identical to ``softmax([no, yes])[1]`` used
+    by official Qwen3-Reranker inference.
+    """
+
+    architecture = ARCH_QWEN3_RERANKER
+
+    def __init__(
+        self,
+        model_source: str,
+        *,
+        device: str = "auto",
+        dtype: str = "bfloat16",
+        max_length: int = 1024,
+        instruction: str = DEFAULT_QWEN3_INSTRUCTION,
+    ) -> None:
+        import torch
+        from transformers import AutoModelForCausalLM, AutoTokenizer
+
+        if device == "auto":
+            resolved_device = "cuda:0" if torch.cuda.is_available() else "cpu"
+        else:
+            resolved_device = device
+
+        is_cuda = resolved_device.startswith("cuda")
+        dtype_norm = dtype.strip().lower()
+        if is_cuda and dtype_norm == "bfloat16":
+            resolved_dtype = torch.bfloat16
+        elif is_cuda and dtype_norm in ("float16", "auto"):
+            # Qwen3-Reranker is natively trained in BF16 and can overflow in FP16.
+            if hasattr(torch.cuda, "is_bf16_supported") and torch.cuda.is_bf16_supported():
+                resolved_dtype = torch.bfloat16
+            else:
+                resolved_dtype = torch.float16
+        elif dtype_norm == "bfloat16":
+            resolved_dtype = torch.bfloat16
+        else:
+            resolved_dtype = torch.float32
+
+        self._torch = torch
+        self.device = resolved_device
+        self.dtype = str(resolved_dtype)
+        self.max_length = max_length
+        self.instruction = instruction.strip() or DEFAULT_QWEN3_INSTRUCTION
+
+        resolved_source, local_only = resolve_cached_hf_snapshot(model_source)
+        if resolved_source != model_source:
+            logger.info(
+                "Resolved Qwen3 reranker %s to cached local snapshot %s (local_files_only=True)",
+                model_source,
+                resolved_source,
+            )
+
+        self._tokenizer = AutoTokenizer.from_pretrained(
+            resolved_source,
+            padding_side="left",
+            local_files_only=local_only,
+        )
+        if self._tokenizer.pad_token_id is None:
+            self._tokenizer.pad_token = self._tokenizer.eos_token
+
+        self._prefix_ids: list[int] = self._tokenizer.encode(QWEN3_SYSTEM_PREFIX, add_special_tokens=False)
+        self._suffix_ids: list[int] = self._tokenizer.encode(QWEN3_ASSISTANT_SUFFIX, add_special_tokens=False)
+        yes_id = self._tokenizer.convert_tokens_to_ids("yes")
+        no_id = self._tokenizer.convert_tokens_to_ids("no")
+        if not isinstance(yes_id, int) or not isinstance(no_id, int) or yes_id < 0 or no_id < 0:
+            raise RuntimeError(f"Qwen3 tokenizer missing yes/no token IDs: yes={yes_id}, no={no_id}")
+        self._yes_id = yes_id
+        self._no_id = no_id
+
+        load_kwargs: dict[str, Any] = {
+            "torch_dtype": resolved_dtype,
+            "local_files_only": local_only,
+        }
+        if is_cuda:
+            load_kwargs["attn_implementation"] = "sdpa"
+        try:
+            self._model = AutoModelForCausalLM.from_pretrained(resolved_source, **load_kwargs)
+        except TypeError:
+            load_kwargs.pop("attn_implementation", None)
+            self._model = AutoModelForCausalLM.from_pretrained(resolved_source, **load_kwargs)
+        self._model.config.use_cache = False
+        self._model.to(resolved_device)
+        self._model.eval()
+
+    def _encode_body(self, query: str, text: str) -> list[int]:
+        body = f"<Instruct>: {self.instruction}\n<Query>: {query}\n<Document>: {text}"
+        return self._tokenizer.encode(body, add_special_tokens=False)
+
+    def estimate_tokens(self, query: str, text: str) -> int:
+        if self._tokenizer is None:
+            return estimate_pair_tokens(query, text) + 48
+        return len(self._prefix_ids) + len(self._encode_body(query, text)) + len(self._suffix_ids)
+
+    def score_batch(
+        self,
+        query: str,
+        texts: list[str],
+        *,
+        truncate: bool = True,
+        truncation_direction: str = "Right",
+    ) -> list[float]:
+        if not texts:
+            return []
+        if self._model is None or self._tokenizer is None:
+            raise RuntimeError("Reranker backend has been closed")
+
+        overhead = len(self._prefix_ids) + len(self._suffix_ids)
+        body_budget = max(16, self.max_length - overhead)
+        trunc_left = str(truncation_direction).strip().lower() == "left"
+
+        sequences: list[list[int]] = []
+        for idx, text in enumerate(texts):
+            body_ids = self._encode_body(query, text)
+            total_len = overhead + len(body_ids)
+            if not truncate and total_len > self.max_length:
+                raise TokenizationError(
+                    f"Input at index {idx} has {total_len} tokens, exceeding max_length={self.max_length} with truncate=false"
+                )
+            if len(body_ids) > body_budget:
+                body_ids = body_ids[-body_budget:] if trunc_left else body_ids[:body_budget]
+            sequences.append(self._prefix_ids + body_ids + self._suffix_ids)
+
+        max_seq = max(len(s) for s in sequences)
+        rem = max_seq % 8
+        if rem:
+            max_seq += 8 - rem
+        pad_id = self._tokenizer.pad_token_id
+        padded_ids: list[list[int]] = []
+        attn_masks: list[list[int]] = []
+        for seq in sequences:
+            pad_len = max_seq - len(seq)
+            padded_ids.append([pad_id] * pad_len + seq)
+            attn_masks.append([0] * pad_len + [1] * len(seq))
+
+        input_ids = self._torch.tensor(padded_ids, dtype=self._torch.long, device=self.device)
+        attention_mask = self._torch.tensor(attn_masks, dtype=self._torch.long, device=self.device)
+
+        with self._torch.inference_mode():
+            try:
+                outputs = self._model(
+                    input_ids=input_ids,
+                    attention_mask=attention_mask,
+                    use_cache=False,
+                    logits_to_keep=1,
+                    return_dict=True,
+                )
+            except TypeError:
+                outputs = self._model(
+                    input_ids=input_ids,
+                    attention_mask=attention_mask,
+                    use_cache=False,
+                    return_dict=True,
+                )
+            last_logits = outputs.logits[:, -1, :]
+            margins = last_logits[:, self._yes_id].float() - last_logits[:, self._no_id].float()
+            scores = margins.detach().cpu().tolist()
+
+        if isinstance(scores, (int, float)):
+            return [float(scores)]
+        return [float(s) for s in scores]
+
+    def close(self) -> None:
+        self._model = None
+        self._tokenizer = None
+
+
 _WEIGHT_FILENAMES = (
     "model.safetensors",
     "model.safetensors.index.json",
@@ -415,7 +650,17 @@ def load_transformers_backend(
     dtype: str,
     max_length: int,
 ) -> RerankerBackend:
-    """Default production loader backed by HuggingFace Transformers + PyTorch."""
+    """Default production loader auto-dispatching SequenceClassification vs Qwen3 CausalLM."""
+    arch, instruction = detect_reranker_architecture(model_source)
+    if arch == ARCH_QWEN3_RERANKER:
+        logger.info("Loading Qwen3 CausalLM reranker backend for %s (max_length=%d)", model_source, max_length)
+        return Qwen3RerankerBackend(
+            model_source=model_source,
+            device=device,
+            dtype=dtype,
+            max_length=max_length,
+            instruction=instruction,
+        )
     return TransformersRerankerBackend(
         model_source=model_source,
         device=device,
@@ -447,6 +692,7 @@ class RerankerSlotManager:
         max_batch_tokens: int = 2048,
         max_client_batch_size: int = 32,
         max_length: int = 512,
+        unload_before_reload: bool = False,
         loader: ModelLoader | None = None,
         vram_cleaner: Callable[[], None] | None = None,
     ) -> None:
@@ -458,6 +704,7 @@ class RerankerSlotManager:
         self.max_batch_tokens = max(1, int(max_batch_tokens))
         self.max_client_batch_size = max(1, int(max_client_batch_size))
         self.max_length = max(16, int(max_length))
+        self.unload_before_reload = bool(unload_before_reload)
         self._loader: ModelLoader = loader or load_transformers_backend
         self._vram_cleaner: Callable[[], None] = vram_cleaner or release_vram
 
@@ -602,10 +849,16 @@ class RerankerSlotManager:
         with self._slot_lock:
             active_version = self._active.version if self._active is not None else None
             candidate_version = self._candidate.version if self._candidate is not None else None
+            active_arch = (
+                getattr(self._active.backend, "architecture", ARCH_SEQUENCE_CLASSIFICATION)
+                if self._active is not None
+                else None
+            )
         return {
             "model_id": self.default_model_id,
             "active_version": active_version,
             "candidate_version": candidate_version,
+            "architecture": active_arch,
             "device": self.resolved_device(),
             "max_batch_tokens": self.max_batch_tokens,
             "max_client_batch_size": self.max_client_batch_size,
@@ -691,7 +944,7 @@ class RerankerSlotManager:
         }
 
     def reload_version(self, version: str) -> dict[str, Any]:
-        """Convenience atomic reload: ``load(version, 'candidate')`` followed by ``promote()``."""
+        """Atomic reload: swaps active to ``version``, unloading old active first for large models."""
         safe_version = validate_version_name(version)
         version_dir = self.resolve_version_dir(safe_version)
 
@@ -699,20 +952,61 @@ class RerankerSlotManager:
             with self._slot_lock:
                 previous_candidate = self._candidate
                 self._candidate = None
+                current_active = self._active
             self._dispose_slot(previous_candidate)
 
-            backend = self._loader(str(version_dir), self.device, self.dtype, self.max_length)
-            new_entry = _LoadedSlot(version=safe_version, source=str(version_dir), backend=backend)
+            target_arch, _ = detect_reranker_architecture(str(version_dir))
+            active_arch = (
+                getattr(current_active.backend, "architecture", ARCH_SEQUENCE_CLASSIFICATION)
+                if current_active is not None
+                else ARCH_SEQUENCE_CLASSIFICATION
+            )
+            need_sequential_swap = self.unload_before_reload or (
+                target_arch == ARCH_QWEN3_RERANKER and active_arch == ARCH_QWEN3_RERANKER
+            )
 
-            self._write_persisted_active_version(safe_version)
+            previous_version = current_active.version if current_active is not None else None
+            previous_source = current_active.source if current_active is not None else None
 
-            with self._slot_lock:
-                old_active = self._active
-                self._active = new_entry
-                self._candidate = None
+            if need_sequential_swap and current_active is not None:
+                # Two 4B BF16 models (~16 GB) exceed a 14 GB VRAM budget; release old active first.
+                with self._slot_lock:
+                    old_active = self._active
+                    self._active = None
+                self._dispose_slot(old_active)
+                try:
+                    backend = self._loader(str(version_dir), self.device, self.dtype, self.max_length)
+                except Exception:
+                    if previous_source and previous_version:
+                        try:
+                            restored = self._loader(previous_source, self.device, self.dtype, self.max_length)
+                            with self._slot_lock:
+                                self._active = _LoadedSlot(
+                                    version=previous_version,
+                                    source=previous_source,
+                                    backend=restored,
+                                )
+                        except Exception:
+                            logger.exception("Failed to restore previous active reranker %s after reload failure", previous_version)
+                    raise
+                new_entry = _LoadedSlot(version=safe_version, source=str(version_dir), backend=backend)
+                self._write_persisted_active_version(safe_version)
+                with self._slot_lock:
+                    self._active = new_entry
+                    self._candidate = None
+            else:
+                backend = self._loader(str(version_dir), self.device, self.dtype, self.max_length)
+                new_entry = _LoadedSlot(version=safe_version, source=str(version_dir), backend=backend)
 
-            previous_version = old_active.version if old_active is not None else None
-            self._dispose_slot(old_active)
+                self._write_persisted_active_version(safe_version)
+
+                with self._slot_lock:
+                    old_active = self._active
+                    self._active = new_entry
+                    self._candidate = None
+
+                previous_version = old_active.version if old_active is not None else None
+                self._dispose_slot(old_active)
 
         return {
             "status": "reloaded",
