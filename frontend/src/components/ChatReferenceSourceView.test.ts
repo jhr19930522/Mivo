@@ -406,3 +406,32 @@ test('source header citation correction button opens modal with query, messageId
   t.after(fHidden.dispose)
   assert.equal(findButton(fHidden.root), null, 'allowCorrection=false hides citation correction button')
 })
+
+test('source view resolves knowledge_id from chunk when UUID target starts without knowledgeId', async t => {
+  const f = await fixture({
+    target: {
+      chunkId: 'dacd2978-09f8-4d0f-a389-b4157d592da3',
+      knowledgeId: '',
+      knowledgeBaseId: 'kb-1',
+      title: '关于同业业务基础数据报送问题的说明.pdf',
+    },
+    chunk: {
+      knowledge_id: 'doc-resolved-77',
+      knowledge_base_id: 'kb-1',
+      chunk_type: 'text',
+      content: '同业存放保证金统计口径',
+    },
+    details: {
+      type: 'file',
+      source: 'file',
+      file_type: 'pdf',
+      file_name: '关于同业业务基础数据报送问题的说明.pdf',
+    },
+  })
+  t.after(f.dispose)
+
+  assert.equal(f.events.includes('unavailable'), false)
+  assert.ok(f.requests.includes('chunk:dacd2978-09f8-4d0f-a389-b4157d592da3'))
+  assert.ok(f.requests.includes('details:doc-resolved-77'))
+  assert.equal(f.preview()?.knowledgeId, 'doc-resolved-77')
+})

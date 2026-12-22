@@ -227,3 +227,36 @@ test('resolveReferenceSource supports clause_key and knowledge_id fallback when 
   assert.equal(matched?.clauseKey, 'art_20_p2')
   assert.equal(matched?.clauseLabel, '第二十条第二款')
 })
+
+test('resolveReferenceSource allows UUID chunk fallback when opening source from incomplete refs', async () => {
+  const { resolveReferenceSource } = await import('./referenceSources.ts')
+  const { preprocessCitationTags } = await import('./citationMarkdown.ts')
+
+  const chunkUuid = 'dacd2978-09f8-4d0f-a389-b4157d592da3'
+  const fallback = resolveReferenceSource([], {
+    chunkId: chunkUuid,
+    knowledgeBaseId: '14c954eb-e7aa-4670-90f1-3f9547a8383d',
+    documentTitle: '关于同业业务基础数据报送问题的说明.pdf',
+    clauseKey: 's2',
+    clauseLabel: '二、存量同业存款',
+    openSource: true,
+  })
+  assert.ok(fallback)
+  assert.equal(fallback?.chunkId, chunkUuid)
+  assert.equal(fallback?.knowledgeId, '')
+  assert.equal(fallback?.knowledgeBaseId, '14c954eb-e7aa-4670-90f1-3f9547a8383d')
+  assert.equal(fallback?.clauseKey, 's2')
+
+  // Non-UUID missing chunk ids must still be rejected.
+  assert.equal(
+    resolveReferenceSource([], { chunkId: 'non-uuid-chunk', documentTitle: 'Doc.pdf', openSource: true }),
+    null,
+  )
+
+  // Grouped tool refs carrying chunk_ids still enrich data-knowledge-id in markdown HTML.
+  const html = preprocessCitationTags(
+    `<kb doc="关于同业业务基础数据报送问题的说明.pdf" chunk_id="${chunkUuid}" kb_id="kb-1" />`,
+    [{ id: 'other-chunk', chunk_ids: [chunkUuid], knowledge_id: 'doc-99', knowledge_title: '关于同业业务基础数据报送问题的说明.pdf' }],
+  )
+  assert.match(html, /data-knowledge-id="doc-99"/)
+})

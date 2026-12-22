@@ -52,7 +52,7 @@
     <DocumentPreview
       v-else-if="mode === 'file'"
       class="reference-source__preview"
-      :knowledge-id="target.knowledgeId"
+      :knowledge-id="activeKnowledgeId"
       :file-type="isManual ? 'md' : meta.fileType"
       :file-name="meta.fileName || displayName"
       :preview-status="meta.previewStatus"
@@ -159,6 +159,10 @@ const meta = reactive({ fileName: '', fileType: '', knowledgeSource: '', knowled
 let loadVersion = 0
 /** The knowledge whose file the preview currently shows. */
 let shownKnowledgeId = ''
+const resolvedKnowledgeId = ref('')
+const resolvedKnowledgeBaseId = ref('')
+const activeKnowledgeId = computed(() => props.target.knowledgeId || resolvedKnowledgeId.value)
+const activeKnowledgeBaseId = computed(() => props.target.knowledgeBaseId || resolvedKnowledgeBaseId.value)
 
 const displayName = computed(() => meta.fileName || props.target.fileName || props.target.title || '')
 const displayTitle = computed(() => props.target.title || meta.title || displayName.value)
@@ -169,20 +173,20 @@ const correctionModalVisible = ref(false)
 const canCorrectCitation = computed(() =>
   props.allowCorrection !== false &&
   mode.value !== 'web' &&
-  Boolean(props.target.knowledgeId && (props.target.clauseKey || props.target.chunkId)),
+  Boolean(activeKnowledgeId.value && (props.target.clauseKey || props.target.chunkId)),
 )
 const correctionTarget = computed<CitationCorrectionTarget | null>(() => {
-  if (!props.target.knowledgeId) return null
+  if (!activeKnowledgeId.value) return null
   return {
     sessionId: props.sessionId || undefined,
     messageId: props.messageId || undefined,
     query: props.query || undefined,
-    wrongKnowledgeId: props.target.knowledgeId,
+    wrongKnowledgeId: activeKnowledgeId.value,
     wrongDocumentTitle: displayTitle.value || undefined,
     wrongClauseKey: props.target.clauseKey || undefined,
     wrongClauseLabel: clauseDisplayLabel.value || undefined,
     chunkId: props.target.chunkId || undefined,
-    knowledgeBaseId: props.target.knowledgeBaseId || undefined,
+    knowledgeBaseId: activeKnowledgeBaseId.value || undefined,
   }
 })
 
@@ -196,10 +200,10 @@ const isManual = computed(() => meta.knowledgeSource === 'manual' ||
   (meta.knowledgeType || meta.fileType).toLowerCase() === 'manual')
 
 const documentHref = computed(() => {
-  if (!props.target.knowledgeBaseId) return ''
+  if (!activeKnowledgeBaseId.value || !activeKnowledgeId.value) return ''
   return router.resolve({
-    path: `/platform/knowledge-bases/${props.target.knowledgeBaseId}`,
-    query: { knowledge_id: props.target.knowledgeId },
+    path: `/platform/knowledge-bases/${activeKnowledgeBaseId.value}`,
+    query: { knowledge_id: activeKnowledgeId.value },
   }).href
 })
 
@@ -246,14 +250,15 @@ async function loadMeta(version: number) {
   // Non-blocking: the shared keyed cache dedupes concurrent lookups and the
   // same endpoint already serves the KB page this panel's "open document"
   // button links to, so the user's read access is established either way.
-  if (props.target.knowledgeBaseId) {
+  if (activeKnowledgeBaseId.value) {
     chatResources
-      .fetchKnowledgeBaseById(props.target.knowledgeBaseId)
+      .fetchKnowledgeBaseById(activeKnowledgeBaseId.value)
       .then(kb => { if (version === loadVersion) kbName.value = kb?.name || '' })
       .catch(() => {})
   }
+  if (!activeKnowledgeId.value) return
   try {
-    const res: any = await getKnowledgeDetails(props.target.knowledgeId)
+    const res: any = await getKnowledgeDetails(activeKnowledgeId.value)
     if (version !== loadVersion) return
     const data = res?.data || {}
     sourceHash.value = data.file_hash || ''
@@ -270,9 +275,9 @@ async function loadMeta(version: number) {
 
 async function loadRegulationClauseFallback(version: number): Promise<boolean> {
   const clauseKey = props.target.clauseKey?.trim()
-  if (!clauseKey || !props.target.knowledgeId) return false
+  if (!clauseKey || !activeKnowledgeId.value) return false
   try {
-    const res: any = await getRegulationClause(props.target.knowledgeId, clauseKey)
+    const res: any = await getRegulationClause(activeKnowledgeId.value, clauseKey)
     if (version !== loadVersion) return false
     const clause = res?.data
     const chunks = Array.isArray(clause?.chunks) ? clause.chunks : []
@@ -321,7 +326,20 @@ async function loadChunk(version: number) {
     // The current chunk overrides snapshots embedded in historical answers.
     // In particular, an edit must invalidate even previously cached locators.
     const current = res?.data
-    if (!current || current.knowledge_id !== props.target.knowledgeId) {
+    if (!current) {
+      if (await loadRegulationClauseFallback(version)) return
+      edited.value = true
+      locators.value = []
+      return
+    }
+    if (!resolvedKnowledgeId.value && current.knowledge_id) {
+      resolvedKnowledgeId.value = String(current.knowledge_id)
+    }
+    if (!resolvedKnowledgeBaseId.value && current.knowledge_base_id) {
+      resolvedKnowledgeBaseId.value = String(current.knowledge_base_id)
+    }
+    const targetKnowledgeId = activeKnowledgeId.value
+    if (!targetKnowledgeId || current.knowledge_id !== targetKnowledgeId) {
       if (await loadRegulationClauseFallback(version)) return
       edited.value = true
       locators.value = []
@@ -343,7 +361,7 @@ async function loadChunk(version: number) {
         const digest = info[0].sha256
         if (typeof digest === 'string' && /^[a-f0-9]{64}$/.test(digest)) imageDigest.value = digest
         else {
-          const request = buildProtectedFileRequest(info[0].url || '', resolveProtectedFileAccess({ mode: 'knowledgeBase', kbId: props.target.knowledgeBaseId || '' }))
+          const request = buildProtectedFileRequest(info[0].url || '', resolveProtectedFileAccess({ mode: 'knowledgeBase', kbId: activeKnowledgeBaseId.value || '' }))
           if (request) {
             try {
               const response = await fetch(request.url, { headers: request.headers, credentials: 'include' })
@@ -365,7 +383,7 @@ async function loadChunk(version: number) {
       const parent: any = await getChunkByIdOnly(chunk.parent_chunk_id)
       if (version !== loadVersion) return
       const p = parent?.data
-      if (p?.knowledge_id === props.target.knowledgeId && p.chunk_type === 'parent_text' && !p.content_revision &&
+      if (p?.knowledge_id === activeKnowledgeId.value && p.chunk_type === 'parent_text' && !p.content_revision &&
           quotedSourceExcerpt(p.content || '', props.target.anchorText || '')) {
         const parentLocators = parseSourceLocators(p.source_locators)
         if (parentLocators.length && parentLocators.every(l => l.mapping === 'exact' && l.source_hash)) {
@@ -377,7 +395,7 @@ async function loadChunk(version: number) {
     if (!edited.value && chunk?.chunk_type?.startsWith('image_') && chunk.parent_chunk_id) {
       const parent: any = await getChunkByIdOnly(chunk.parent_chunk_id)
       if (version !== loadVersion) return
-      if (parent?.data?.knowledge_id === props.target.knowledgeId && !parent.data.content_revision) {
+      if (parent?.data?.knowledge_id === activeKnowledgeId.value && !parent.data.content_revision) {
         let info = chunk.image_info
         try { if (typeof info === 'string') info = JSON.parse(info) } catch { info = [] }
         const urls = Array.isArray(info) ? info.flatMap(i => [i.url, i.original_url].filter(Boolean)) : []
@@ -416,13 +434,30 @@ async function load() {
   status.value = 'idle'
   locatedPage.value = 0
   locate.value = null
-  // Another citation in the open file: keep the preview mounted and only
-  // move the highlight, instead of downloading and rendering the file again.
-  const sameFile = mode.value === 'file' && shownKnowledgeId === props.target.knowledgeId
-  if (!sameFile) mode.value = 'loading'
-  await Promise.all([sameFile ? Promise.resolve() : loadMeta(version), loadChunk(version)])
+  resolvedKnowledgeId.value = props.target.knowledgeId || ''
+  resolvedKnowledgeBaseId.value = props.target.knowledgeBaseId || ''
+  const wasFileMode = mode.value === 'file'
+
+  if (!activeKnowledgeId.value && props.target.chunkId) {
+    mode.value = 'loading'
+    await loadChunk(version)
+    if (version !== loadVersion) return
+    if (!activeKnowledgeId.value) {
+      mode.value = 'none'
+      emit('unavailable')
+      return
+    }
+    const sameFile = wasFileMode && shownKnowledgeId === activeKnowledgeId.value
+    if (!sameFile) await loadMeta(version)
+  } else {
+    // Another citation in the open file: keep the preview mounted and only
+    // move the highlight, instead of downloading and rendering the file again.
+    const sameFile = mode.value === 'file' && shownKnowledgeId === activeKnowledgeId.value
+    if (!sameFile) mode.value = 'loading'
+    await Promise.all([sameFile ? Promise.resolve() : loadMeta(version), loadChunk(version)])
+  }
   if (version !== loadVersion) return
-  shownKnowledgeId = props.target.knowledgeId
+  shownKnowledgeId = activeKnowledgeId.value
   const next = resolveMode()
   mode.value = next
   if (next === 'none') {
@@ -463,8 +498,8 @@ function openWebSource() {
 }
 
 function downloadOriginal() {
-  if (!props.target.knowledgeId) return
-  void downKnowledgeDetails(props.target.knowledgeId).then((blob: Blob) => {
+  if (!activeKnowledgeId.value) return
+  void downKnowledgeDetails(activeKnowledgeId.value).then((blob: Blob) => {
     const url = URL.createObjectURL(blob)
     const link = document.createElement('a')
     link.href = url

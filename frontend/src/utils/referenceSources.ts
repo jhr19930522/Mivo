@@ -406,8 +406,11 @@ export function resolveReferenceSource(
   }
 
   const knowledgeId = ref?.knowledge_id || explicitKnowledgeId
-  if (!knowledgeId) return null
+  const canFallbackByUuidChunk =
+    Boolean(target?.openSource) &&
+    /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(chunkId)
   if (ref && (isWebReference(ref) || isToolReference(ref) || ref.chunk_type === 'faq')) return null
+  if (!knowledgeId && !canFallbackByUuidChunk) return null
 
   const resolvedClauseKey = clauseKey || ref?.clause_key || ref?.metadata?.clause_key || undefined
   const resolvedClauseLabel = clauseLabel || ref?.clause_label || ref?.metadata?.clause_label || undefined

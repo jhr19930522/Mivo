@@ -125,6 +125,7 @@ func (e *AgentEngine) Resume(
 	if !snap.BetweenRounds {
 		startTime := time.Now()
 		step, suspended := e.finishPendingRound(ctx, p, answered, state.CurrentRound, sessionID, messageID)
+		e.collectStepKnowledgeRefs(ctx, state, step.ToolCalls, sessionID)
 		if suspended != nil {
 			logger.Infof(ctx, "[Agent][Round-%d] Suspended again waiting on prompt %s",
 				state.CurrentRound+1, suspended.PromptID)

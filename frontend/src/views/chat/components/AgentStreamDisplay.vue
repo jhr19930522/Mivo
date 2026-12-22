@@ -1401,7 +1401,7 @@ const {
   cancelClose: cancelCitationClose,
   scheduleClose: scheduleCitationClose,
 } = useChatCitationPopover(rootElement, {
-  getKnowledgeReferences: () => props.session?.knowledge_references,
+  getKnowledgeReferences: () => getReferencesForDrawer(),
   getQuery: () => props.userQuery,
   getMessageId: () => persistedAssistantId(props.session) || String(props.session?.id || ''),
   embedChannelId: () => (props.embeddedMode ? props.embedChannelId : undefined),
@@ -1414,19 +1414,39 @@ const referencesDrawer = useChatReferencesDrawer();
 const getReferencesForDrawer = (
   refsOverride?: KnowledgeReferenceLike[] | null,
 ): KnowledgeReferenceLike[] => {
-  const messageReferences = refsOverride?.length
-    ? refsOverride
-    : props.session?.knowledge_references;
-  if (messageReferences?.length) return messageReferences;
-
-  // Agent answers can already contain citation tags before the aggregated
-  // knowledge_references event is emitted (and some restored conversations do
-  // not have that aggregate at all). The completed retrieval tool events still
-  // carry the same source data, so use them to keep citation clicks in the
-  // references drawer instead of falling through to KB-page navigation.
-  return (props.session?.agentEventStream || []).flatMap((event) =>
+  if (refsOverride?.length) return refsOverride;
+  const messageReferences = props.session?.knowledge_references || [];
+  // Agent answers often prefetch a small initial slice of knowledge_references
+  // and later fetch additional documents via search_knowledge / read_document
+  // tool events. Merge both so inline citations for tool-retrieved chunks keep
+  // opening their source preview instead of falling back to the 7-doc list.
+  const toolReferences = (props.session?.agentEventStream || []).flatMap((event) =>
     getToolReferenceItems(event),
   );
+  if (!toolReferences.length) return messageReferences;
+  if (!messageReferences.length) return toolReferences;
+
+  const seenChunkIds = new Set<string>();
+  const seenKeys = new Set<string>();
+  for (const ref of messageReferences) {
+    if (ref.id) seenChunkIds.add(ref.id);
+    for (const cid of ref.chunk_ids || []) seenChunkIds.add(cid);
+    if (ref.knowledge_id) seenKeys.add(`doc:${ref.knowledge_id}`);
+    else if (ref.metadata?.url) seenKeys.add(`url:${ref.metadata.url}`);
+  }
+  const extraToolRefs = toolReferences.filter((ref) => {
+    const refChunkIds = [ref.id, ...(ref.chunk_ids || [])].filter((id): id is string => Boolean(id));
+    if (refChunkIds.some((id) => !seenChunkIds.has(id))) {
+      refChunkIds.forEach((id) => seenChunkIds.add(id));
+      return true;
+    }
+    if (ref.knowledge_id && !seenKeys.has(`doc:${ref.knowledge_id}`)) {
+      seenKeys.add(`doc:${ref.knowledge_id}`);
+      return true;
+    }
+    return false;
+  });
+  return extraToolRefs.length ? [...messageReferences, ...extraToolRefs] : messageReferences;
 };
 
 const openReferencesDrawer = (
@@ -1434,10 +1454,14 @@ const openReferencesDrawer = (
   refsOverride?: KnowledgeReferenceLike[] | null,
 ) => {
   const refs = getReferencesForDrawer(refsOverride)
-  const canResolveClauseDirectly = Boolean(
-    highlight?.openSource && highlight?.clauseKey && highlight?.knowledgeId,
+  const canResolveSourceDirectly = Boolean(
+    highlight?.openSource &&
+    (
+      (highlight?.clauseKey && highlight?.knowledgeId) ||
+      (highlight?.chunkId && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(highlight.chunkId))
+    ),
   )
-  if (!referencesDrawer || (!refs?.length && !canResolveClauseDirectly)) return false
+  if (!referencesDrawer || (!refs?.length && !canResolveSourceDirectly)) return false
   referencesDrawer.open({
     references: refs,
     highlight: highlight || null,
@@ -3556,7 +3580,7 @@ const handleAddToKnowledge = (answerEvent: any) => {
 
   uiStore.openManualEditor({
     mode: 'create',
-    preferredKbIds: collectManualPreferredKbIds(props.session?.knowledge_references),
+    preferredKbIds: collectManualPreferredKbIds(getReferencesForDrawer()),
     title: manualTitle,
     content: manualContent,
     status: 'draft',

@@ -33,6 +33,7 @@ export function stripIncompleteCitationTag(content: string): string {
 
 export type CitationKnowledgeRef = {
   id?: string
+  chunk_ids?: string[]
   knowledge_id?: string
   knowledge_title?: string
   knowledge_filename?: string
@@ -187,7 +188,7 @@ export function preprocessCitationTags(
       let matchedRef: CitationKnowledgeRef | undefined
       const refList = (refs || []).filter((r) => r && r.chunk_type !== 'web_search')
       if (chunkId && refList.length) {
-        matchedRef = refList.find((r) => r.id === chunkId)
+        matchedRef = refList.find((r) => r.id === chunkId || r.chunk_ids?.includes(chunkId))
       }
       if (!matchedRef && clauseKey && refList.length) {
         matchedRef = refList.find((r) => {

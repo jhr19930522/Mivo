@@ -45,7 +45,7 @@ test('agent citations recover drawer references from retrieval tool events', () 
   )
   assert.equal(
     agentStream.match(/knowledgeReferences: getReferencesForDrawer\(\)|getReferencesForDrawer\(\),/g)?.length,
-    3,
+    4,
   )
   assert.match(
     referenceDrawer,
@@ -87,4 +87,15 @@ test('references drawer smoothly shifts the chat area while opening', () => {
   assert.match(chatView, /transition: padding-right (?:0\.3s|var\(--app-motion-slow\)) cubic-bezier\(0\.22, 0\.61, 0\.36, 1\)/)
   // The panel widens while showing an original document; 420px is the list width.
   assert.match(chatView, /&\.has-references-panel:not\(\.is-embedded\)[\s\S]*?padding-right:\s*var\(--references-panel-width, 420px\)/)
+})
+
+test('agent citations merge prefetched knowledge_references with tool retrieval events and share them with popover', () => {
+  assert.match(
+    agentStream,
+    /getKnowledgeReferences:\s*\(\)\s*=>\s*getReferencesForDrawer\(\)/,
+  )
+  assert.match(
+    agentStream,
+    /const getReferencesForDrawer =[\s\S]*?extraToolRefs\.length \? \[\.\.\.messageReferences, \.\.\.extraToolRefs\] : messageReferences/,
+  )
 })

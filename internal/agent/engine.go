@@ -1552,6 +1552,7 @@ func (e *AgentEngine) runRoundTools(
 ) bool {
 	e.beginRound(*step, response.ToolCalls)
 	suspended := e.executeToolCalls(ctx, response, step, state.CurrentRound, sessionID, assistantMessageID)
+	e.collectStepKnowledgeRefs(ctx, state, step.ToolCalls, sessionID)
 	e.endRound()
 	step.BackgroundSeenIDs = e.takeBackgroundSeen()
 	if suspended == nil {

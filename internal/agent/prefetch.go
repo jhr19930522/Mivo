@@ -552,25 +552,44 @@ func searchResultFromToolRow(row map[string]interface{}) *types.SearchResult {
 	if row == nil {
 		return nil
 	}
-	chunkID, _ := row["chunk_id"].(string)
+	chunkID := stringField(row, "chunk_id")
+	if chunkID == "" {
+		chunkID = stringField(row, "faq_id")
+	}
 	if chunkID == "" {
 		return nil
 	}
-	sr := &types.SearchResult{
-		ID:              chunkID,
-		KnowledgeID:     stringField(row, "knowledge_id"),
-		KnowledgeBaseID: stringField(row, "knowledge_base_id"),
-		KnowledgeTitle:  stringField(row, "knowledge_title"),
-		Content:         stringField(row, "content"),
-		ChunkType:       stringField(row, "chunk_type"),
-		ClauseKey:       stringField(row, "clause_key"),
-		ClauseLabel:     stringField(row, "clause_label"),
+	kbID := stringField(row, "knowledge_base_id")
+	if kbID == "" {
+		kbID = stringField(row, "knowledge_base")
 	}
-	if idx, ok := row["chunk_index"].(int); ok {
+	sr := &types.SearchResult{
+		ID:                chunkID,
+		KnowledgeID:       stringField(row, "knowledge_id"),
+		KnowledgeBaseID:   kbID,
+		KnowledgeTitle:    stringField(row, "knowledge_title"),
+		KnowledgeFilename: stringField(row, "knowledge_filename"),
+		Content:           stringField(row, "content"),
+		ChunkType:         stringField(row, "chunk_type"),
+		ClauseKey:         stringField(row, "clause_key"),
+		ClauseLabel:       stringField(row, "clause_label"),
+	}
+	if mt, ok := row["match_type"].(types.MatchType); ok {
+		sr.MatchType = mt
+	} else if mtInt, ok := row["match_type"].(int); ok {
+		sr.MatchType = types.MatchType(mtInt)
+	}
+	if idx, ok := intFieldAny(row, "chunk_index", "index"); ok {
 		sr.ChunkIndex = idx
 	}
 	if score, ok := row["score"].(float64); ok {
 		sr.Score = score
+	}
+	switch locs := row["source_locators"].(type) {
+	case types.SourceLocators:
+		sr.SourceLocators = locs
+	case []types.SourceLocator:
+		sr.SourceLocators = types.SourceLocators(locs)
 	}
 	return sr
 }
@@ -578,4 +597,197 @@ func searchResultFromToolRow(row map[string]interface{}) *types.SearchResult {
 func stringField(m map[string]interface{}, key string) string {
 	v, _ := m[key].(string)
 	return v
+}
+
+func intFieldAny(m map[string]interface{}, keys ...string) (int, bool) {
+	for _, key := range keys {
+		switch v := m[key].(type) {
+		case int:
+			return v, true
+		case int64:
+			return int(v), true
+		case float64:
+			return int(v), true
+		}
+	}
+	return 0, false
+}
+
+func toolDataRows(raw interface{}) []map[string]interface{} {
+	switch typed := raw.(type) {
+	case []map[string]interface{}:
+		return typed
+	case []interface{}:
+		out := make([]map[string]interface{}, 0, len(typed))
+		for _, item := range typed {
+			if m, ok := item.(map[string]interface{}); ok {
+				out = append(out, m)
+			}
+		}
+		return out
+	default:
+		return nil
+	}
+}
+
+func searchResultsFromReadDocumentData(data map[string]interface{}) []*types.SearchResult {
+	if data == nil {
+		return nil
+	}
+	knowledgeID := stringField(data, "knowledge_id")
+	kbID := stringField(data, "knowledge_base_id")
+	title := stringField(data, "knowledge_title")
+	fileName := ""
+	if docMap, ok := data["document"].(map[string]interface{}); ok {
+		if knowledgeID == "" {
+			knowledgeID = stringField(docMap, "knowledge_id")
+		}
+		if title == "" {
+			title = stringField(docMap, "title")
+		}
+		fileName = stringField(docMap, "file_name")
+	}
+	rows := toolDataRows(data["chunks"])
+	if len(rows) == 0 {
+		return nil
+	}
+	out := make([]*types.SearchResult, 0, len(rows))
+	for _, row := range rows {
+		sr := searchResultFromToolRow(row)
+		if sr == nil {
+			continue
+		}
+		if sr.KnowledgeID == "" {
+			sr.KnowledgeID = knowledgeID
+		}
+		if sr.KnowledgeBaseID == "" {
+			sr.KnowledgeBaseID = kbID
+		}
+		if sr.KnowledgeTitle == "" {
+			sr.KnowledgeTitle = title
+		}
+		if sr.KnowledgeFilename == "" {
+			sr.KnowledgeFilename = fileName
+		}
+		out = append(out, sr)
+	}
+	return out
+}
+
+func searchResultsFromToolCall(tc types.ToolCall) []*types.SearchResult {
+	if tc.Result == nil || !tc.Result.Success || len(tc.Result.Data) == 0 {
+		return nil
+	}
+	switch stringField(tc.Result.Data, "display_type") {
+	case "search_results":
+		rows := toolDataRows(tc.Result.Data["results"])
+		out := make([]*types.SearchResult, 0, len(rows))
+		for _, row := range rows {
+			if sr := searchResultFromToolRow(row); sr != nil {
+				out = append(out, sr)
+			}
+		}
+		return out
+	case "knowledge_chunks_list":
+		return searchResultsFromReadDocumentData(tc.Result.Data)
+	default:
+		return nil
+	}
+}
+
+func mergeKnowledgeRefMissingFields(dst, src *types.SearchResult) bool {
+	if dst == nil || src == nil {
+		return false
+	}
+	changed := false
+	if dst.KnowledgeID == "" && src.KnowledgeID != "" {
+		dst.KnowledgeID = src.KnowledgeID
+		changed = true
+	}
+	if dst.KnowledgeBaseID == "" && src.KnowledgeBaseID != "" {
+		dst.KnowledgeBaseID = src.KnowledgeBaseID
+		changed = true
+	}
+	if dst.KnowledgeTitle == "" && src.KnowledgeTitle != "" {
+		dst.KnowledgeTitle = src.KnowledgeTitle
+		changed = true
+	}
+	if dst.KnowledgeFilename == "" && src.KnowledgeFilename != "" {
+		dst.KnowledgeFilename = src.KnowledgeFilename
+		changed = true
+	}
+	if dst.ChunkType == "" && src.ChunkType != "" {
+		dst.ChunkType = src.ChunkType
+		changed = true
+	}
+	if dst.MatchType == 0 && src.MatchType != 0 {
+		dst.MatchType = src.MatchType
+		changed = true
+	}
+	if dst.ClauseKey == "" && src.ClauseKey != "" {
+		dst.ClauseKey = src.ClauseKey
+		changed = true
+	}
+	if dst.ClauseLabel == "" && src.ClauseLabel != "" {
+		dst.ClauseLabel = src.ClauseLabel
+		changed = true
+	}
+	if len(dst.SourceLocators) == 0 && len(src.SourceLocators) > 0 {
+		dst.SourceLocators = src.SourceLocators
+		changed = true
+	}
+	if dst.Score == 0 && src.Score > 0 {
+		dst.Score = src.Score
+		changed = true
+	}
+	return changed
+}
+
+// collectStepKnowledgeRefs appends unique retrieval references returned by
+// ReAct tool calls onto state.KnowledgeRefs and emits EventAgentReferences with
+// the cumulative reference slice so both live UI popovers/drawers and persisted
+// message references include chunks discovered after prefetch.
+func (e *AgentEngine) collectStepKnowledgeRefs(
+	ctx context.Context,
+	state *types.AgentState,
+	toolCalls []types.ToolCall,
+	sessionID string,
+) {
+	if state == nil || len(toolCalls) == 0 {
+		return
+	}
+	indexByID := make(map[string]int, len(state.KnowledgeRefs))
+	for i, existing := range state.KnowledgeRefs {
+		if existing != nil && existing.ID != "" {
+			indexByID[existing.ID] = i
+		}
+	}
+	changed := false
+	for _, tc := range toolCalls {
+		for _, sr := range searchResultsFromToolCall(tc) {
+			if sr == nil || sr.ID == "" {
+				continue
+			}
+			if idx, ok := indexByID[sr.ID]; ok {
+				if mergeKnowledgeRefMissingFields(state.KnowledgeRefs[idx], sr) {
+					changed = true
+				}
+				continue
+			}
+			indexByID[sr.ID] = len(state.KnowledgeRefs)
+			state.KnowledgeRefs = append(state.KnowledgeRefs, sr)
+			changed = true
+		}
+	}
+	if !changed || e.eventBus == nil {
+		return
+	}
+	_ = e.eventBus.Emit(ctx, event.Event{
+		ID:        generateEventID("references"),
+		Type:      event.EventAgentReferences,
+		SessionID: sessionID,
+		Data: event.AgentReferencesData{
+			References: append([]*types.SearchResult(nil), state.KnowledgeRefs...),
+		},
+	})
 }

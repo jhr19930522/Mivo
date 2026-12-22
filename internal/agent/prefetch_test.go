@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	agenttools "github.com/Tencent/WeKnora/internal/agent/tools"
+	"github.com/Tencent/WeKnora/internal/event"
 	"github.com/Tencent/WeKnora/internal/models/chat"
 	"github.com/Tencent/WeKnora/internal/types"
 	"github.com/stretchr/testify/assert"
@@ -83,4 +84,122 @@ func TestAgentEnginePrefetchEnablesSingleCallCitedAnswer(t *testing.T) {
 	assert.Contains(t, state.FinalAnswer, wantTag)
 	require.Len(t, state.KnowledgeRefs, 1)
 	assert.Equal(t, "chunk-reg-1", state.KnowledgeRefs[0].ID)
+}
+
+func TestCollectStepKnowledgeRefs_AppendsAndEmitsCumulativeRefs(t *testing.T) {
+	bus := event.NewEventBus()
+	var emitted []event.AgentReferencesData
+	bus.On(event.EventAgentReferences, func(_ context.Context, evt event.Event) error {
+		if data, ok := evt.Data.(event.AgentReferencesData); ok {
+			emitted = append(emitted, data)
+		}
+		return nil
+	})
+
+	engine := &AgentEngine{eventBus: bus}
+	state := &types.AgentState{
+		KnowledgeRefs: []*types.SearchResult{
+			{
+				ID:             "chunk-prefetch",
+				KnowledgeID:    "doc-1",
+				KnowledgeTitle: "Prefetched Doc",
+			},
+		},
+	}
+
+	toolCalls := []types.ToolCall{
+		{
+			Name: agenttools.ToolSearchKnowledge,
+			Result: &types.ToolResult{
+				Success: true,
+				Data: map[string]interface{}{
+					"display_type": "search_results",
+					"results": []map[string]interface{}{
+						{
+							// Existing chunk missing filename/locators should be enriched.
+							"chunk_id":           "chunk-prefetch",
+							"knowledge_id":       "doc-1",
+							"knowledge_base_id":  "kb-1",
+							"knowledge_title":    "Prefetched Doc",
+							"knowledge_filename": "prefetched.pdf",
+							"score":              0.91,
+						},
+						{
+							"chunk_id":           "chunk-react-1",
+							"knowledge_id":       "doc-2",
+							"knowledge_base_id":  "kb-1",
+							"knowledge_title":    "ReAct Doc",
+							"knowledge_filename": "react.pdf",
+							"clause_key":         "s2",
+							"clause_label":       "二、存量同业存款",
+							"content":            "react content",
+							"chunk_index":        3,
+							"score":              0.85,
+						},
+						{
+							"faq_id":          "faq-react-1",
+							"knowledge_id":    "doc-faq",
+							"knowledge_base_id": "kb-faq",
+							"knowledge_title": "FAQ Entry",
+							"chunk_type":      "faq",
+							"content":         "faq answer",
+							"index":           1,
+						},
+					},
+				},
+			},
+		},
+		{
+			Name: agenttools.ToolReadDocument,
+			Result: &types.ToolResult{
+				Success: true,
+				Data: map[string]interface{}{
+					"display_type":      "knowledge_chunks_list",
+					"knowledge_id":      "doc-3",
+					"knowledge_base_id": "kb-1",
+					"knowledge_title":   "Read Doc",
+					"document": map[string]interface{}{
+						"knowledge_id": "doc-3",
+						"file_name":    "A1411_2010.xls",
+					},
+					"chunks": []map[string]interface{}{
+						{
+							"chunk_id":    "chunk-read-1",
+							"chunk_index": 0,
+							"chunk_type":  "text",
+							"content":     "cell data",
+						},
+					},
+				},
+			},
+		},
+		{
+			Name: agenttools.ToolSearchKnowledge,
+			Result: &types.ToolResult{
+				Success: false,
+				Data: map[string]interface{}{
+					"display_type": "search_results",
+					"results": []map[string]interface{}{
+						{"chunk_id": "ignored-failed", "knowledge_id": "doc-x"},
+					},
+				},
+			},
+		},
+	}
+
+	engine.collectStepKnowledgeRefs(context.Background(), state, toolCalls, "sess-1")
+	require.Len(t, state.KnowledgeRefs, 4)
+	assert.Equal(t, "prefetched.pdf", state.KnowledgeRefs[0].KnowledgeFilename)
+	assert.Equal(t, "chunk-react-1", state.KnowledgeRefs[1].ID)
+	assert.Equal(t, "二、存量同业存款", state.KnowledgeRefs[1].ClauseLabel)
+	assert.Equal(t, "faq-react-1", state.KnowledgeRefs[2].ID)
+	assert.Equal(t, "chunk-read-1", state.KnowledgeRefs[3].ID)
+	assert.Equal(t, "A1411_2010.xls", state.KnowledgeRefs[3].KnowledgeFilename)
+
+	require.Len(t, emitted, 1)
+	require.Len(t, emitted[0].References, 4)
+
+	// Calling again with identical chunks should not emit a duplicate event.
+	engine.collectStepKnowledgeRefs(context.Background(), state, toolCalls[:1], "sess-1")
+	assert.Len(t, emitted, 1)
 }
